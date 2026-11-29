@@ -64,7 +64,7 @@ jobs:
       - name: Storm review 29.11 (backtest on IMS archive)
         continue-on-error: true
         run: |
-          python -m rainbot.backtest --start 2026-11-29T05:00 --end 2026-11-29T18:30 --out backtest/day.json > /dev/null
+          python -m rainbot.backtest --start 2026-11-29T00:30 --end 2026-11-29T18:30 --out backtest/day.json > /dev/null
           python scripts/storm_review.py backtest backtest/day.json
 
       - name: Upload backtest report

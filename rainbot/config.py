@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "3.2-beta"
+VERSION = "3.3-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -30,15 +30,16 @@ N_FRAMES = 4        # 4 פריימים = 30 דקות של היסטוריה
 MIN_FRAMES = 3      # 3.1: פריים שחסר לו אריח נזרק, וממשיכים כל עוד נשארו 3
 MAX_FRAME_AGE_MIN = 45
 
-# 3.2: מכ"ם השירות המטאורולוגי (ims_radar.py). גיבוי כברירת מחדל; RADAR_PRIMARY=ims הופך אותו לראשי
-RADAR_PRIMARY = os.environ.get("RADAR_PRIMARY", "rainviewer")
+# 3.3: מכ"ם השירות המטאורולוגי (ims_radar.py) הוא הראשי, RainViewer גיבוי. ב-29.11 RainViewer ראה את
+# הגשם הקרוב 2-7 ק"מ רחוק מדי (ובלילה אפילו 50 ק"מ במקום 7), והמכ"ם הישראלי ראה אותו נכון
+RADAR_PRIMARY = os.environ.get("RADAR_PRIMARY", "ims")
 IMS_RADAR_ENABLED = os.environ.get("IMS_RADAR", "1") != "0"
 IMS_RADAR_INDEX = "https://ims.gov.il/he/radar_satellite"
 IMS_RADAR_BASE = "https://ims.gov.il"
 # גבולות התמונה כפי שהאתר מציג אותה ב-Leaflet: [[lat, lon], [lat, lon]]
 IMS_RADAR_BOUNDS = ((34.5318966003582659, 37.864813247553009), (29.4468656950938161, 31.7662931774178858))
 IMS_RADAR_STEP_MIN = 10      # בוחרים פריים כל 10 דקות (4 פריימים = 30 דקות, כמו RainViewer)
-RADAR_STALE_SWITCH_MIN = 15  # RainViewer ישן מהמכ"ם הישראלי ביותר מזה -> עוברים לישראלי
+RADAR_STALE_SWITCH_MIN = 20  # 3.3: הראשי ישן מהשני ביותר מזה -> עוברים לשני (הישראלי מתפרסם באיחור של 6-17 דק')
 
 # רשת עבודה מקומית (ק"מ ממזרח / מצפון לגבעת שמואל)
 CELL_KM = 2.0
@@ -86,7 +87,13 @@ MIN_SCORE_CELL = 3
 # 29.11: אחרי היום הראשון של הסערה (אף התראה למרות גשם חזק)
 NOW_MIN_SCORE = 2              # גשם מעל הבית: מספיקים 2 מ-3
 NOWCAST_BOOST_P = 0.8          # חיזוי לנקודה בטוח: מספיקים 2 מ-3
-OTHER_RADAR_MAX_AGE_MIN = 20   # מכ"ם שני שרואה גשם מעל הבית, עד 20 דקות
+OTHER_RADAR_MAX_AGE_MIN = 20
+# 3.3: לקחים מ-29.11
+NC_SOLO_RANGE_KM = 60.0        # החיזוי לנקודה רץ לבד כשיש גשם עד 60 ק"מ
+NC_SOLO_P = 0.6                # ומקבע שלב כש-60%+ מהתרחישים פוגעים בבית
+NEAR_HEAVY_KM = 8.0            # גשם חזק ממש קרוב
+NEAR_HEAVY_DBZ = 35.0
+NEAR_HEAVY_VETO_P = 0.2        # אלא אם החיזוי לנקודה בטוח שהוא לא מגיע   # מכ"ם שני שרואה גשם מעל הבית, עד 20 דקות
 MIN_SCORE_CELL_NOW_STRONG = 2
 CELL_NOW_STRONG_DBZ = 28.0
 CELL_SANITY_SPEED_RATIO = 1.6
@@ -158,7 +165,7 @@ STORM_RADIUS_KM = 100.0
 STORM_HOLD_MIN = 30          # מצב הסערה נשאר 30 דקות אחרי הפעם האחרונה שנראה גשם בטווח
 STORM_POLL_S = 45
 STORM_MIN_RUN_GAP_S = 90     # לא יותר מניתוח אחד כל 90 שניות (גם כשהפריים החדש לא נטען)
-STORM_TAIL_MIN = 3           # לא מתחילים ניתוח חדש פחות מ-3 דקות לפני סוף התקציב
+STORM_TAIL_MIN = 0.75        # 3.3: לא מתחילים ניתוח חדש פחות מ-45 שניות לפני סוף התקציב (תקציב 4 דקות)
 STATUS_PUBLISH = os.environ.get("STATUS_PUBLISH") == "1"   # פרסום הדשבורד אחרי כל פריים (ב-workflow)
 
 # 3.2: הודעה חיה. אחרי התראה מוקדמת / מיידית, אותה הודעה מתעדכנת בכל פריים חדש (בלי צלצול).

@@ -119,6 +119,8 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None):
     elif stage == "now" and res["score"] >= NOW_MIN_SCORE:
         # 29.11: גשם מעל הבית הוא גשם, גם כשהתאים קטנים מדי לבדיקת "גודל" (גשם קונבקטיבי)
         res.update(min_score=res["score"], boost="near")
+    elif stage != "now" and res.get("near_heavy") and res["score"] >= 1:
+        res.update(min_score=res["score"], boost="near_heavy")     # 3.3
     elif (stage != "now" and res["src"] == "system" and res["score"] >= 2
           and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):
         # 29.11: החיזוי לנקודה בטוח (80%+ מהתרחישים פוגעים בבית) - לא מחכים לציון 3

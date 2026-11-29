@@ -66,11 +66,16 @@ class StormLoopTests(unittest.TestCase):
 
     def test_storm_analyses_every_new_frame_within_budget(self):
         pubs = []
-        self.loop(30, publish=lambda: pubs.append(self.clock.t))
-        # פריימים ב-0, 10, 20 דקות: 3 ניתוחים, והאחרון לא יותר מ-27 דקות מההתחלה
+        self.loop(25, publish=lambda: pubs.append(self.clock.t))
+        # פריימים ב-0, 10, 20 דקות: 3 ניתוחים, והריצה נגמרת בתוך התקציב
         self.assertEqual(self.runs, 3)
         self.assertEqual(len(pubs), 3)
-        self.assertLessEqual(self.clock.t / 60, 30)
+        self.assertLessEqual(self.clock.t / 60, 25)
+
+    def test_four_minute_budget_ends_before_next_dispatch(self):
+        # 3.3: ריצה של 4 דקות נגמרת לפני ההפעלה הבאה (כל 5 דקות), כך שאין ריצות מבוטלות
+        self.loop(4)
+        self.assertLessEqual(self.clock.t / 60, 4.0)
 
     def test_new_frame_is_picked_up_within_a_minute(self):
         starts = []

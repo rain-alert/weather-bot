@@ -3,7 +3,8 @@ import math
 
 import numpy as np
 
-from .config import (BASE_RADIUS_KM, CELL_DECAY_DBZ, CELL_DECAY_MAX_PEAK, CELL_HIT_BASE_KM,
+from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEAR_HEAVY_DBZ, NEAR_HEAVY_KM, NEAR_HEAVY_VETO_P,
+                     BASE_RADIUS_KM, CELL_DECAY_DBZ, CELL_DECAY_MAX_PEAK, CELL_HIT_BASE_KM,
                      CELL_HIT_SPREAD, CELL_KM, CELL_MAX_CELLS, CELL_MAX_ETA_MIN, CELL_MAX_SPEED_KMH,
                      CELL_MIN_APPROACH_KMH, CELL_MIN_CELLS, CELL_MIN_DBZ, CELL_NOW_STRONG_DBZ,
                      CELL_PEAK_DBZ, CELL_SANITY_ANGLE_DEG, CELL_SANITY_SPEED_RATIO, CELL_ZONE_KM,
@@ -234,19 +235,41 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
     # 3.2: חיזוי לנקודה עצמה (אנסמבל על שדה תנועה מקומי). כשהוא בטוח מספיק, הוא קובע את זמן ההגעה
     # ואת השלב (מוקדמת / מיידית). הגשם ברדיוס 5 ק"מ (החישוב הקודם) עדיין קובע אם יש התראה בכלל
     res["nowcast"] = None
-    if res["stage"] != "now" and res.get("eta_mid") is not None:
+    near_km = res["diag"]["nearest_km"]
+    # 3.3: החיזוי לנקודה רץ גם כשהחישוב הישן (דיסקה לאורך התנועה הכללית) לא רואה גשם בדרך.
+    # ב-29.11 תאים קונבקטיביים התקרבו לאט ולא בדיוק בכיוון התנועה הכללית, ולא היה שלב בכלל
+    solo = res["stage"] is None and res.get("eta_mid") is None and near_km is not None and near_km <= NC_SOLO_RANGE_KM
+    if res["stage"] != "now" and (res.get("eta_mid") is not None or solo):
         nc = point_nowcast(latest, weights, times, motion, spread=spread, rot_deg=rot)
         res["nowcast"] = nc
-        if nc and nc["p"] >= NC_MIN_P and nc["eta_mid"] is not None:
+        if solo:
+            if nc and nc["p"] >= NC_SOLO_P and nc["eta_mid"] is not None and nc["eta_mid"] <= EARLY_MIN:
+                res.update(eta=nc["eta"], eta_mid=nc["eta_mid"], front_km=float(near_km),
+                           peak_dbz=float(nc["peak_dbz"] or THRESH_DBZ), cluster_km2=0.0, by_nowcast=True,
+                           stage="imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early")
+        elif nc and nc["p"] >= NC_MIN_P and nc["eta_mid"] is not None:
             res["eta_disc"] = res["eta"]
             res["eta"], res["eta_mid"] = nc["eta"], nc["eta_mid"]
             if res["stage"]:
                 res["stage"] = "imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early"
 
+    # 3.3: גשם חזק ממש קרוב (35+ dBZ עד 8 ק"מ) - "עלול להתחיל בכל רגע", גם בלי תנועה ברורה.
+    # ב-29.11 היה גשם של 43 dBZ במרחק 7 ק"מ במשך 20 דקות לפני שהגיע, והבוט לא ראה שלב בכלל
+    if res["stage"] is None:
+        close = (dist <= NEAR_HEAVY_KM) & (raw >= NEAR_HEAVY_DBZ)
+        nc = res.get("nowcast")
+        if close.any() and not (nc and nc["p"] < NEAR_HEAVY_VETO_P):
+            res.update(stage="imminent", eta=(0, 30), eta_mid=10, front_km=float(dist[close].min()),
+                       peak_dbz=float(raw[close].max()), cluster_km2=0.0, near_heavy=True)
+
     # 3.1: מגמת עוצמה של הגשם הרלוונטי (מעל הגבעה, או זה שבדרך אליה)
     if res["stage"] == "now":
         near = disc(0, 0, NOW_RADIUS_KM + 4.0)
         res["peaks"] = [_peak_in(f, near) for f in fields]
+    elif res.get("near_heavy") or not (motion and motion["speed"] > 0):
+        if res.get("eta_mid") is not None:
+            near = disc(0, 0, NEAR_HEAVY_KM + 4.0)
+            res["peaks"] = [_peak_in(f, near) for f in fields]
     elif res.get("eta_mid") is not None:
         res["peaks"] = system_peaks(fields, times, motion, res["eta_mid"])
     if res.get("peaks"):
