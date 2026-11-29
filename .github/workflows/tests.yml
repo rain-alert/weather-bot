@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
 
@@ -47,6 +47,13 @@ jobs:
       - name: Backtest on real events (IMS archive)
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
+
+      # 3.3: הגשם של 29.11 (הבוט החי לא התריע עד 18:10). בדיקה לאחור: מתי 3.3 הייתה מתריעה
+      - name: Storm review 29.11 (backtest on IMS archive)
+        continue-on-error: true
+        run: |
+          python -m rainbot.backtest --start 2026-11-29T00:30 --end 2026-11-29T18:30 --out backtest/day.json > /dev/null
+          python scripts/storm_review.py backtest backtest/day.json
 
       - name: Upload backtest report
         if: ${{ always() && hashFiles('backtest/*') != '' }}

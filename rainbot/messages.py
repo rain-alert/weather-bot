@@ -27,7 +27,7 @@ TREND_WORD = {"up": "ומתחזק 📈", "down": "ונחלש 📉", "steady": "�
 CONF_WORD = {3: "ודאות גבוהה 🟢", 2: "ודאות בינונית 🟡"}
 BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם", "near": "הגשם כבר מעל הבית",
               "nowcast": "החיזוי לנקודה בטוח", "radar_ims": "מכ\"ם השירות המטאורולוגי רואה גשם מעל הבית",
-              "radar_rainviewer": "RainViewer רואה גשם מעל הבית"}
+              "radar_rainviewer": "RainViewer רואה גשם מעל הבית", "nearby": "גשם באזור"}
 TIP = {"early": "💡 יש זמן להתארגן: כביסה, חלונות, מטרייה.",
        "imminent": "☂️ זה הזמן להכניס כביסה ולקחת מטרייה."}
 
@@ -123,6 +123,8 @@ def build_message(res, radar_time, now, gauge=None, why=None):
                 else "⚡ <b>תא גשם נוצר ממש ליד גבעת שמואל</b>")
     elif stage == "now":
         head = "☔ <b>יורד גשם בגבעת שמואל</b>" if not is_cell else "☔ <b>תא גשם מעל גבעת שמואל</b>"
+    elif res.get("nearby"):
+        head = f"🌦️ <b>גשם באזור, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
     elif stage == "imminent":
         head = "⚠️ <b>גשם בעוד כמה דקות</b>" if not is_cell else "⚠️ <b>תא גשם מגיע בעוד כמה דקות</b>"
     else:
@@ -131,6 +133,8 @@ def build_message(res, radar_time, now, gauge=None, why=None):
 
     if popup and stage != "now":
         lines.append(f"⏱️ <b>עלול להתחיל בכל רגע</b> · התא נמצא {res['front_km']:.0f} ק\"מ מכאן")
+    elif res.get("nearby"):
+        lines.append("⏱️ <b>עלול להגיע בכל רגע</b> · הגשם לא זז בכיוון ברור, אז אין זמן הגעה מדויק")
     elif stage != "now":
         lo, hi = (max(0, int(round(x - age_min))) for x in res["eta"])
         lines.append(f"⏱️ מגיע <b>{arrival_text(now, lo, hi)}</b> ({minutes_text(lo, hi)})")
