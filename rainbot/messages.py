@@ -25,7 +25,9 @@ def set_source(name):
     _SOURCE["name"] = name if name in FOOTERS else "rainviewer"
 TREND_WORD = {"up": "ומתחזק 📈", "down": "ונחלש 📉", "steady": "ויציב"}
 CONF_WORD = {3: "ודאות גבוהה 🟢", 2: "ודאות בינונית 🟡"}
-BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם"}
+BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם", "near": "הגשם כבר מעל הבית",
+              "nowcast": "החיזוי לנקודה בטוח", "radar_ims": "מכ\"ם השירות המטאורולוגי רואה גשם מעל הבית",
+              "radar_rainviewer": "RainViewer רואה גשם מעל הבית"}
 TIP = {"early": "💡 יש זמן להתארגן: כביסה, חלונות, מטרייה.",
        "imminent": "☂️ זה הזמן להכניס כביסה ולקחת מטרייה."}
 
@@ -111,7 +113,7 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     popup = is_cell and cell.get("popup")
     stage = res["stage"]
     m = res.get("motion_used")
-    dbz = res.get("peak_dbz", THRESH_DBZ)
+    dbz = res.get("peak_dbz") or THRESH_DBZ
     age_min = max(0.0, (now - radar_time).total_seconds() / 60.0)
 
     if why == "intensify":
