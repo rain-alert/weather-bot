@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
 
@@ -47,6 +47,25 @@ jobs:
       - name: Backtest on real events (IMS archive)
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
+
+      # 3.3: הפקת לקחים מהגשם של 29.11 - כל ריצה של הבוט החי (מה-cache של main) והרצה מחדש של היום
+      - name: Restore live bot state (read only)
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: rain-state-none
+          restore-keys: rain-state-
+
+      - name: Storm review 29.11 (live runs)
+        continue-on-error: true
+        run: python scripts/storm_review.py history state/history.jsonl 2026-11-29
+
+      - name: Storm review 29.11 (backtest on IMS archive)
+        continue-on-error: true
+        run: |
+          python -m rainbot.backtest --start 2026-11-29T05:00 --end 2026-11-29T18:30 --out backtest/day.json > /dev/null
+          python scripts/storm_review.py backtest backtest/day.json
 
       - name: Upload backtest report
         if: ${{ always() && hashFiles('backtest/*') != '' }}
