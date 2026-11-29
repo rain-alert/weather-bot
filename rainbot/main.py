@@ -31,7 +31,8 @@ def _quick_diag(fields, frames, now):
     m = raw >= 20.0
     return {"age": round((now.timestamp() - frames[-1]["time"]) / 60.0, 1),
             "near": round(float(dist[m].min()), 1) if m.any() else None,
-            "at": bool(learn.point_wet(raw))}
+            "at": bool(learn.point_wet(raw)),
+            "pk": round(float(raw[dist <= 4.0].max()), 1)}
 
 
 def get_radar(session, now):
@@ -158,7 +159,7 @@ def run(dry_run=False, png=None, save_frames=None):
     lp = learn.params(state)["system"]
     res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
-    alerts.apply_sources(res, fc, gauge, radar_time)
+    alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"))
     raw = fields[-1]
 
     if health == "up":

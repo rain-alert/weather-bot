@@ -3,7 +3,8 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims
-from .config import (CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
+from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, THRESH_DBZ,
+                     CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
                      HEAVY_PREV_MAX_DBZ, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
                      RAIN_END_MAX_AGE_H, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
@@ -70,7 +71,18 @@ def update_state(state, res, now, radar_time, sent, delivery=None):
 
 # ------------------------------------------------------------------ מקורות נוספים
 
-def apply_sources(res, fc, gauge, radar_time):
+def _radar_override(res, cmp):
+    """29.11: מכ"ם אחד רואה גשם ממש מעל הבית (בטווח 2.5 ק"מ) והשני לא. ביום הראשון של הסערה
+    RainViewer ראה את הגשם 7 ק"מ מכאן, בזמן שבמכ"ם השירות המטאורולוגי (ובחלון) כבר ירד גשם"""
+    if not cmp:
+        return None
+    for name, d in cmp.items():
+        if d and d.get("at") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN:
+            return name, d
+    return None
+
+
+def apply_sources(res, fc, gauge, radar_time, cmp=None):
     """3.1: מצרף לתוצאה את התחזית ומד הגשם, ומחזק ודאות במקרים מוגדרים בלבד:
       - "כעת" שחסרה לו נקודת ודאות אחת, ומד הגשם מודד גשם עכשיו  -> boost="ims"
       - מערכת בציון 2 עם תנועה עקבית (חסר רק גודל או יציבות), שהתחזית צופה לה גשם
@@ -79,6 +91,14 @@ def apply_sources(res, fc, gauge, radar_time):
     res["boost"] = None
     res["forecast_agree"] = None
     res["gauge_wet"] = ims.is_wet(gauge)
+    hit = _radar_override(res, cmp)
+    if hit and res["stage"] != "now":
+        name, d = hit
+        res.update(stage="now", eta=(0, 0), eta_mid=0, src=res.get("src") or "system",
+                   peak_dbz=max(float(d.get("pk") or 0.0), res.get("peak_dbz") or 0.0) or THRESH_DBZ,
+                   score=max(res.get("score") or 0, 2), min_score=max(res.get("score") or 0, 2),
+                   boost="radar_" + name, checks=res.get("checks") or {})
+        return res
     stage = res["stage"]
     w = res.get("watch")
     if w:
@@ -94,6 +114,15 @@ def apply_sources(res, fc, gauge, radar_time):
         return res
     if stage == "now" and res["gauge_wet"] and res["score"] >= res["min_score"] - 1:
         res.update(min_score=res["score"], boost="ims")
+    elif stage == "now" and hit:
+        res.update(min_score=res["score"], boost="radar_" + hit[0])
+    elif stage == "now" and res["score"] >= NOW_MIN_SCORE:
+        # 29.11: גשם מעל הבית הוא גשם, גם כשהתאים קטנים מדי לבדיקת "גודל" (גשם קונבקטיבי)
+        res.update(min_score=res["score"], boost="near")
+    elif (stage != "now" and res["src"] == "system" and res["score"] >= 2
+          and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):
+        # 29.11: החיזוי לנקודה בטוח (80%+ מהתרחישים פוגעים בבית) - לא מחכים לציון 3
+        res.update(min_score=res["score"], boost="nowcast")
     elif (stage != "now" and res["src"] == "system" and res["score"] == 2
           and res.get("checks", {}).get("motion") and res.get("eta")):
         lo, hi = res["eta"]

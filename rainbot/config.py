@@ -83,6 +83,10 @@ CELL_MIN_APPROACH_KMH = 5.0
 CELL_HIT_BASE_KM = 4.0
 CELL_HIT_SPREAD = 0.10
 MIN_SCORE_CELL = 3
+# 29.11: אחרי היום הראשון של הסערה (אף התראה למרות גשם חזק)
+NOW_MIN_SCORE = 2              # גשם מעל הבית: מספיקים 2 מ-3
+NOWCAST_BOOST_P = 0.8          # חיזוי לנקודה בטוח: מספיקים 2 מ-3
+OTHER_RADAR_MAX_AGE_MIN = 20   # מכ"ם שני שרואה גשם מעל הבית, עד 20 דקות
 MIN_SCORE_CELL_NOW_STRONG = 2
 CELL_NOW_STRONG_DBZ = 28.0
 CELL_SANITY_SPEED_RATIO = 1.6

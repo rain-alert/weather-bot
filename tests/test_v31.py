@@ -257,9 +257,49 @@ class SourceBoostTests(unittest.TestCase):
         self.assertTrue(alerts.qualifies(r))
         self.assertEqual(r["score"], 2)            # הציון נשאר כן
 
-    def test_dry_gauge_does_not_boost(self):
+    def test_now_score_2_alerts_even_with_dry_gauge(self):
+        # 29.11: גשם מעל הבית הוא גשם. מד הגשם היבש לא מבטל, וההודעה אומרת למה
         r = alerts.apply_sources(res_for("now", score=2), None, {"ok": True, "mm": 0.0}, self.RT)
-        self.assertFalse(alerts.qualifies(r))
+        self.assertTrue(alerts.qualifies(r))
+        self.assertEqual(r["boost"], "near")
+        self.assertEqual(r["score"], 2)
+
+    def test_second_radar_sees_rain_over_the_house(self):
+        # 29.11 17:50: RainViewer ראה גשם 7 ק"מ מכאן, מכ"ם השירות המטאורולוגי ראה גשם מעל הבית
+        r = res_for("early", score=2, eta=(20, 48), checks={"motion": True, "size": False, "persist": True})
+        cmp = {"rainviewer": {"age": 1.1, "near": 7.1, "at": False, "pk": 0.0},
+               "ims": {"age": 6.1, "near": 1.4, "at": True, "pk": 41.0}}
+        alerts.apply_sources(r, None, None, self.RT, cmp)
+        self.assertTrue(alerts.qualifies(r))
+        self.assertEqual((r["stage"], r["boost"], r["peak_dbz"]), ("now", "radar_ims", 41.0))
+
+    def test_second_radar_too_old_is_ignored(self):
+        r = res_for("early", score=1, eta=(20, 48))
+        cmp = {"ims": {"age": 35.0, "near": 1.4, "at": True, "pk": 41.0}}
+        self.assertFalse(alerts.qualifies(alerts.apply_sources(r, None, None, self.RT, cmp)))
+
+    def test_second_radar_rescues_no_stage(self):
+        r = res_for("early", score=0)
+        r.update(stage=None, eta=None, eta_mid=None, peak_dbz=None)
+        cmp = {"ims": {"age": 8.0, "near": 0.0, "at": True, "pk": 35.0}}
+        alerts.apply_sources(r, None, None, self.RT, cmp)
+        self.assertTrue(alerts.qualifies(r))
+        self.assertEqual(r["stage"], "now")
+        msg = messages.build_message(r, self.RT, self.RT, None, "first")
+        self.assertIn("יורד גשם", msg)
+
+    def test_confident_nowcast_alerts_with_score_2(self):
+        # 29.11 17:50: ציון 2, אבל 100% מהתרחישים של החיזוי לנקודה פגעו בבית
+        r = res_for("early", score=2, eta=(22, 53), checks={"motion": False, "size": False, "persist": True})
+        r["nowcast"] = {"p": 1.0, "eta": (22, 53), "eta_mid": 36}
+        alerts.apply_sources(r, None, None, self.RT)
+        self.assertTrue(alerts.qualifies(r))
+        self.assertEqual(r["boost"], "nowcast")
+
+    def test_unsure_nowcast_does_not_boost(self):
+        r = res_for("early", score=2, eta=(43, 73), checks={"motion": False, "size": False, "persist": True})
+        r["nowcast"] = {"p": 0.57}
+        self.assertFalse(alerts.qualifies(alerts.apply_sources(r, None, None, self.RT)))
 
     def test_gauge_does_not_rescue_score_1(self):
         r = alerts.apply_sources(res_for("now", score=1), None, self.WET, self.RT)
