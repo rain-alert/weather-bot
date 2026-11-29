@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims
-from .config import (CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
+from .config import (NC_SOLO_MIN_SCORE, NC_SOLO_P, CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
                      HEAVY_PREV_MAX_DBZ, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
                      RAIN_END_MAX_AGE_H, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
@@ -92,7 +92,12 @@ def apply_sources(res, fc, gauge, radar_time):
         res["forecast_agree"] = fcst.rain_between(fc, t0, t1)
     if qualifies(res):
         return res
-    if stage == "now" and res["gauge_wet"] and res["score"] >= res["min_score"] - 1:
+    nc = res.get("nowcast")
+    if (stage != "now" and res["src"] == "system" and nc and nc.get("p", 0) >= NC_SOLO_P
+            and res["score"] >= NC_SOLO_MIN_SCORE):
+        # 29.11: רוב 40 התרחישים מביאים גשם לנקודה. זה עדיף על "ציון" שבנוי על מערכת שזזה בעקביות
+        res.update(min_score=res["score"], boost="nowcast")
+    elif stage == "now" and res["gauge_wet"] and res["score"] >= res["min_score"] - 1:
         res.update(min_score=res["score"], boost="ims")
     elif (stage != "now" and res["src"] == "system" and res["score"] == 2
           and res.get("checks", {}).get("motion") and res.get("eta")):

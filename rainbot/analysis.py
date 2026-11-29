@@ -12,7 +12,7 @@ from .config import (BASE_RADIUS_KM, CELL_DECAY_DBZ, CELL_DECAY_MAX_PEAK, CELL_H
                      MIN_SPEED_KMH, NOW_RADIUS_KM, PERSIST_MIN_CELLS, POPUP_CLEAR_DBZ, POPUP_EDGE_KM,
                      POPUP_MAX_SPEED_KMH, POPUP_PEAK_DBZ, SPEED_UNCERTAINTY, SPREAD_PER_KM, STAGE_RANK,
                      STEP_MIN, SUSPICIOUS_MIN_DBZ, SUSPICIOUS_RADIUS_KM, THRESH_DBZ, TREND_DBZ,
-                     WATCH_MAX_MIN, NC_MIN_P)
+                     WATCH_MAX_MIN, NC_MIN_P, NC_SOLO_P)
 from .nowcast import point_nowcast
 from .radar import XX, YY
 
@@ -241,6 +241,10 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
             res["eta_disc"] = res["eta"]
             res["eta"], res["eta_mid"] = nc["eta"], nc["eta_mid"]
             if res["stage"]:
+                res["stage"] = "imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early"
+            elif nc["p"] >= NC_SOLO_P and nc["eta_mid"] <= EARLY_MIN:
+                # 29.11: מקלחות שנוצרות סביב הנקודה (כמעט בלי תנועה). החזית ברדיוס 5 ק"מ לא "מגיעה",
+                # אבל רוב התרחישים מביאים גשם לנקודה - זה מספיק להתראה
                 res["stage"] = "imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early"
 
     # 3.1: מגמת עוצמה של הגשם הרלוונטי (מעל הגבעה, או זה שבדרך אליה)

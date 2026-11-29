@@ -25,7 +25,7 @@ def set_source(name):
     _SOURCE["name"] = name if name in FOOTERS else "rainviewer"
 TREND_WORD = {"up": "ומתחזק 📈", "down": "ונחלש 📉", "steady": "ויציב"}
 CONF_WORD = {3: "ודאות גבוהה 🟢", 2: "ודאות בינונית 🟡"}
-BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם"}
+BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם", "nowcast": "רוב התרחישים מביאים גשם אליך"}
 TIP = {"early": "💡 יש זמן להתארגן: כביסה, חלונות, מטרייה.",
        "imminent": "☂️ זה הזמן להכניס כביסה ולקחת מטרייה."}
 
