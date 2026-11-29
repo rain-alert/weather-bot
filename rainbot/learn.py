@@ -26,7 +26,7 @@ from .config import (IMMINENT_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      THRESH_DBZ)
 from . import verify
-from .config import LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, USER_MATCH_MIN, VERIFY_WEIGHT
+from .config import LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, USER_MATCH_MIN, USER_SAME_EVENT_MIN, VERIFY_WEIGHT
 from .radar import XX, YY
 from .storage import parse_ts
 
@@ -253,6 +253,66 @@ def _recent_user(lr, kind, t, minutes=USER_MATCH_MIN):
     return None
 
 
+def _user_rain_before(lr, t, minutes=USER_SAME_EVENT_MIN):
+    """הדיווח "גשם" האחרון שלך עד minutes לפני t, אם לא דיווחת "יבש" אחריו. אחרת None"""
+    for u in reversed(lr.get("user", [])):
+        ut = parse_ts(u.get("t"))
+        if not ut or ut > t:
+            continue
+        if t - ut > timedelta(minutes=minutes):
+            return None
+        if u.get("kind") == "dry":
+            return None
+        if u.get("kind") == "rain":
+            return u
+    return None
+
+
+def repair(state):
+    """29.11: מתקן פעם אחת מצב שנשמר לפני התיקון:
+    - אירוע כפול: "גשם" שני שלך עד 90 דקות אחרי הקודם, בלי "יבש" ביניהם, נספר כהתחלת גשם חדשה
+      (פספוס שני ודגימות שגויות). האירוע הכפול והדגימות שלו נמחקים, והכיול מחושב מחדש.
+    - "יבש" שלך באמצע סערה (ירד אצלך בשעה וחצי שלפני) שנספר כהתראת שווא.
+    מחזיר תיאור קצר, או None אם לא היה מה לתקן"""
+    lr = state.get("learn")
+    if not lr or lr.get("repaired") == 1:
+        return None
+    lr = _learn(state)
+    lr["repaired"] = 1
+    fixed, kept = [], []
+    for ev in lr["events"]:
+        on = parse_ts(ev.get("onset"))
+        prev = kept[-1] if kept else None
+        pon = parse_ts(prev.get("onset")) if prev else None
+        dry_between = any(u.get("kind") == "dry" and parse_ts(u.get("t")) and pon <= parse_ts(u["t"]) <= on
+                          for u in lr["user"]) if (on and pon) else True
+        if (prev and ev.get("by") == "user" and prev.get("by") == "user" and not dry_between
+                and timedelta(0) < on - pon <= timedelta(minutes=USER_SAME_EVENT_MIN)):
+            if ev.get("alert_lead") is None and lr["misses"] > 0:
+                lr["misses"] -= 1
+            lr["samples"] = [x for x in lr["samples"] if not (
+                parse_ts(x.get("m")) and abs((parse_ts(x["m"]) + timedelta(minutes=x["obs"]) - on).total_seconds()) < 90)]
+            fixed.append(f"אירוע כפול {ev['onset'][11:16]}")
+            continue
+        kept.append(ev)
+    if len(kept) != len(lr["events"]):
+        lr["events"] = kept
+        lr["last_event"] = dict(kept[-1]) if kept else None
+        if lr.get("reported") and kept:
+            lr["reported"] = kept[-1]["onset"]
+        _refit(lr, update_spread=False)
+    alerts = [parse_ts(x.get("t")) for x in state.get("alerts", [])]
+    for i, u in enumerate(lr["user"]):
+        ut = parse_ts(u.get("t"))
+        if (u.get("kind") == "dry" and ut and not u.get("paused") and lr.get("user_false", 0) > 0
+                and any(x and timedelta(0) <= ut - x <= timedelta(minutes=60) for x in alerts)
+                and _user_rain_before({"user": lr["user"][:i]}, ut) is not None):
+            lr["user_false"] -= 1
+            u["paused"] = True
+            fixed.append(f"'יבש' באמצע סערה {u['t'][11:16]}")
+    return ", ".join(fixed) or None
+
+
 def user_report(state, kind, t, alert_times=()):
     """דיווח שלך: "rain" (התחיל לרדת אצלי) או "dry" (לא יורד אצלי). מחזיר תיאור קצר למה שנעשה.
     rain: אם המכ"ם עוד לא ראה גשם אצלך, זו התחלת הגשם לכל דבר (החיזויים נבדקים מול השעה שלך).
@@ -260,7 +320,13 @@ def user_report(state, kind, t, alert_times=()):
     dry:  נספר כהתראת שווא אם הייתה התראה בשעה האחרונה"""
     lr = _learn(state)
     entry = {"t": t.isoformat(timespec="seconds"), "kind": kind}
+    prev_rain = _user_rain_before(lr, t)
     lr["user"] = (lr["user"] + [entry])[-100:]
+    if kind == "rain" and prev_rain is not None and not lr.get("wet"):
+        # 29.11: "גשם" שני ב-17:58 אחרי "גשם" ב-17:43 נספר כהתחלה חדשה (ופספוס שני). זה אותו גשם
+        entry["evaluated"] = True
+        entry["same_as"] = prev_rain["t"]
+        return "continued"
     if kind == "rain":
         if lr.get("wet"):
             ev = lr.get("last_event")
@@ -275,9 +341,12 @@ def user_report(state, kind, t, alert_times=()):
         return "onset"
     if kind == "dry":
         recent = [a for a in alert_times if a and timedelta(0) <= t - a <= timedelta(minutes=60)]
-        if recent:
+        if recent and prev_rain is None:
             lr["user_false"] = lr.get("user_false", 0) + 1
+            entry["false"] = True
             return "false_alarm"
+        if recent:      # ירד אצלך בשעה וחצי האחרונות: הגשם נעצר באמצע סערה, ההתראה לא הייתה שווא
+            return "paused"
         return "noted"
     return "unknown"
 
