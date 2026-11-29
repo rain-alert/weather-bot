@@ -401,6 +401,11 @@ function render(s) {
   }
   $('foot').innerHTML = `עודכן ב-${bdi(hm(new Date(s.updated)))} ${s.radar ? ` · תמונת מכ״ם מ-${bdi(hm(new Date(s.radar)))}` : ''}`;
   $('ver').innerHTML = `בוט התראות גשם · גרסה ${bdi(s.version || '-')}`;
+  // 3.3: הספים שהבוט למד
+  const th = s.learning && s.learning.thr && s.learning.thr.values;
+  if (th && th.nearby_dbz != null && th.solo_p != null) {
+    $('ver').innerHTML += ` · ספים שנלמדו: גשם באזור ${bdi(Math.round(th.nearby_dbz) + ' dBZ')}, חיזוי לנקודה ${bdi(Math.round(th.solo_p * 100) + '%')}`;
+  }
   renderAlerts((s.alerts || []).slice().reverse().slice(0, 10));
   drawTrend(s.trend || []);
 }

@@ -175,7 +175,7 @@ def system_peaks(fields, times, motion, tau0):
     return peaks
 
 
-def analyze_system(fields, times, spread=1.0, rot=0.0):
+def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     """מסלול המערכות: שדות dBZ גולמיים (ישן->חדש) וזמנים -> תוצאה מובנית"""
     cleaned, labels, sizes = [], None, None
     for f in fields:
@@ -185,7 +185,10 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
     latest = cleaned[-1]
 
     res = {"rain_cells": int((latest > 0).sum()), "stage": None, "motion": None,
-           "eta": None, "score": 0, "checks": {}}
+           "eta": None, "score": 0, "checks": {}, "thr_sig": {}}
+    thr = thr or {}
+    nearby_dbz = float(thr.get("nearby_dbz", NEARBY_DBZ))
+    solo_p = float(thr.get("solo_p", NC_SOLO_P))
 
     dist = np.hypot(XX, YY)
     raw = fields[-1]
@@ -243,7 +246,9 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
         nc = point_nowcast(latest, weights, times, motion, spread=spread, rot_deg=rot)
         res["nowcast"] = nc
         if solo:
-            if nc and nc["p"] >= NC_SOLO_P and nc["eta_mid"] is not None and nc["eta_mid"] <= EARLY_MIN:
+            if nc and nc["eta_mid"] is not None and nc["eta_mid"] <= EARLY_MIN:
+                res["thr_sig"]["solo_p"] = round(float(nc["p"]), 3)    # האות ללמידת הסף (גם מתחת לסף)
+            if nc and nc["p"] >= solo_p and nc["eta_mid"] is not None and nc["eta_mid"] <= EARLY_MIN:
                 res.update(eta=nc["eta"], eta_mid=nc["eta_mid"], front_km=float(near_km),
                            peak_dbz=float(nc["peak_dbz"] or THRESH_DBZ), cluster_km2=0.0, by_nowcast=True,
                            stage="imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early")
@@ -257,8 +262,12 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
     # קונבקטיביים ריחפו 5-14 ק"מ מהבית במשך שעתיים, נוצרו ונעלמו בלי תנועה עקבית, ואז ירדו עלינו.
     # החיזוי לפי תנועה לא יכול לראות דבר כזה, אז מתריעים "גשם באזור, עלול להגיע"
     if res["stage"] is None and len(fields) >= 2:
-        close = (dist <= NEARBY_KM) & (raw >= NEARBY_DBZ)
-        before = (dist <= NEARBY_KM + 2.0) & (fields[-2] >= NEARBY_DBZ)
+        # האות ללמידת הסף: העוצמה שעוברת את שני הפריימים (גשם באזור מופעל בדיוק כשהיא >= הסף)
+        sig = min(float(raw[dist <= NEARBY_KM].max()), float(fields[-2][dist <= NEARBY_KM + 2.0].max()))
+        if sig >= THRESH_DBZ - 5:
+            res["thr_sig"]["nearby_dbz"] = round(sig, 1)
+        close = (dist <= NEARBY_KM) & (raw >= nearby_dbz)
+        before = (dist <= NEARBY_KM + 2.0) & (fields[-2] >= nearby_dbz)
         if close.any() and before.any():
             res.update(stage="early", eta=(0, 60), eta_mid=30, front_km=float(dist[close].min()),
                        peak_dbz=float(raw[close].max()), cluster_km2=0.0, nearby=True)
@@ -515,9 +524,10 @@ def analyze_cells(fields, times, gmotion=None):
     return out
 
 
-def analyze(fields, times, spread=1.0, rot=0.0):
-    """מאחד את שני המסלולים. התראה נשלחת אם qualifies(res). spread: רוחב האנסמבל מהלמידה, rot: סיבוב שנלמד"""
-    res = analyze_system(fields, times, spread, rot)
+def analyze(fields, times, spread=1.0, rot=0.0, thr=None):
+    """מאחד את שני המסלולים. התראה נשלחת אם qualifies(res). spread: רוחב האנסמבל מהלמידה, rot: סיבוב שנלמד,
+    thr: הספים שנלמדו (thresholds.current), ברירת מחדל מ-config"""
+    res = analyze_system(fields, times, spread, rot, thr)
     res.setdefault("trend", None)
     res.update(src="system" if res["stage"] else None, min_score=MIN_SCORE_SYSTEM, boost=None,
                motion_used=res["motion"], cell=None)

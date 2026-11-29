@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import alerts, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram
+from . import alerts, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram, thresholds
 from .analysis import analyze
 from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
@@ -160,7 +160,7 @@ def run(dry_run=False, png=None, save_frames=None):
     radar_iso = radar_time.isoformat(timespec="seconds")
     age_min = (now - radar_time).total_seconds() / 60.0
     lp = learn.params(state)["system"]
-    res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0))
+    res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
     alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"))
     raw = fields[-1]
@@ -202,7 +202,7 @@ def run(dry_run=False, png=None, save_frames=None):
             live_act = live.update(state, res, radar_time, now, radar_iso, gauge)
 
     # ---------------------------------------------------------- למידה (3.2)
-    learn_ev, verify_s = None, None
+    learn_ev, verify_s, thr_ch = None, None, None
     if not dry_run:
         alert_times = [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
         if sent:
@@ -211,6 +211,7 @@ def run(dry_run=False, png=None, save_frames=None):
         learn.record(state, res, radar_time, sent)
         # 3.2: למידה מכל פריים - גם מגשם חלש ורחוק (בודק את התנועה של לפני 30 דקות מול עכשיו)
         verify_s = learn.verify_step(state, raw, radar_time, res.get("motion"))
+        thr_ch = thresholds.step(state, res, radar_time, learn.point_wet(raw))   # 3.3: הספים לומדים
 
     # ---------------------------------------------------------- הודעות נוספות (3.1)
     if not sent and alerts.rain_end_decision(state, res, now):
@@ -267,6 +268,10 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["learn"] = learn_ev
     if verify_s:
         summary["verify"] = verify_s
+    if res.get("thr_sig"):
+        summary["sig"] = res["thr_sig"]
+    if thr_ch:
+        summary["thr"] = thr_ch
     if fb:
         summary["user"] = fb
     if res.get("learn_scale") not in (None, 1.0):

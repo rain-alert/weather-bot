@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 import requests
 
-from . import alerts, learn
+from . import alerts, learn, thresholds
 from .analysis import analyze
 from .config import TZ
 from .ims_radar import HEADERS, IMS_RADAR_BASE, decode_image
@@ -50,7 +50,7 @@ def run(start, end, step=10, state=None, frames=None, log=print):
                 t += timedelta(minutes=step)
                 continue
             times = [int(x.timestamp()) for x in ts]
-            res = analyze(fields, times, spread=learn.params(state)["system"]["spread"])
+            res = analyze(fields, times, spread=learn.params(state)["system"]["spread"], thr=thresholds.current(state))
             learn.apply(res, state)
             alerts.apply_sources(res, None, None, t)
             sent, why = False, None
@@ -63,6 +63,7 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             ev = learn.observe(state, fields[-1], t, alert_times)
             learn.record(state, res, t, sent)
             learn.verify_step(state, fields[-1], t, res.get("motion"))
+            thr_ch = thresholds.step(state, res, t, learn.point_wet(fields[-1]))
             nc = res.get("nowcast") or {}
             row = {"t": t.strftime("%m-%d %H:%M"), "stage": res["stage"], "src": res["src"], "eta": res["eta"],
                    "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None,
@@ -70,7 +71,9 @@ def run(start, end, step=10, state=None, frames=None, log=print):
                    "score": res.get("score"), "spd": round((res.get("motion") or {}).get("speed") or 0, 1),
                    "nh": bool(res.get("nearby")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost")}
             rows.append(row)
-            if sent or ev:
+            if thr_ch:
+                row["thr"] = thr_ch
+            if sent or ev or thr_ch:
                 log(json.dumps({**row, "event": ev}, ensure_ascii=False))
             t += timedelta(minutes=step)
     return state, rows
@@ -80,7 +83,8 @@ def report(state):
     lr = state.get("learn") or {}
     ss = lr.get("samples", [])
     out = {"events": lr.get("events", []), "params": learn.params(state),
-           "false_alarms": lr.get("false_alarms", 0), "misses": lr.get("misses", 0), "by_lead": {}}
+           "false_alarms": lr.get("false_alarms", 0), "misses": lr.get("misses", 0), "by_lead": {},
+           "thresholds": thresholds.public(state)}
     for lo, hi in ((0, 15), (15, 30), (30, 45), (45, 60), (60, 120)):
         e = [s["err"] for s in ss if lo <= s["obs"] < hi]
         if e:
