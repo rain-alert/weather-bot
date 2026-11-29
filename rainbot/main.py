@@ -117,6 +117,9 @@ def run(dry_run=False, png=None, save_frames=None):
     state = storage.load_state()
     if learn.restore_from_status(state, os.path.join(STATE_DIR, "published_status.json")):
         print("הלמידה שוחזרה מ-status.json")
+    fixed = learn.repair(state)
+    if fixed:
+        print(f"תיקון הלמידה: {fixed}")
     fb = None
     if not dry_run:     # 3.2: הדיווחים שלך מטלגרם ("גשם" / "יבש")
         fb = feedback.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])

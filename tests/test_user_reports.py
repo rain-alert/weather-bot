@@ -1,0 +1,116 @@
+"""בדיקות לדיווחים שלך מטלגרם אחרי 29.11: "גשם" שני הוא אותו גשם, "יבש" באמצע סערה אינו התראת שווא,
+ותיקון חד-פעמי של המצב שנשמר באותו ערב. בלי רשת"""
+import copy
+import os
+import sys
+import unittest
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from rainbot import learn  # noqa: E402
+from rainbot.config import TZ  # noqa: E402
+
+T = datetime(2026, 11, 29, 17, 43, 51, tzinfo=TZ)
+
+# המצב שנשמר ב-29.11 בערב (status.json), מקוצר לשדות שהתיקון נוגע בהם
+SAVED_2911 = {
+    "alerts": [{"t": "2026-11-29T18:10:45+02:00", "stage": "now"},
+               {"t": "2026-11-29T19:00:39+02:00", "stage": "early", "boost": "nearby"}],
+    "learn": {
+        "params": {"system": {"eta_scale": 0.9042, "spread": 1.3, "n": 3, "rot": 0.0, "nv": 0},
+                   "cell": {"eta_scale": 1.0, "spread": 1.0, "n": 0, "rot": 0.0, "nv": 0}},
+        "samples": [
+            {"m": "2026-11-29T15:30:00+02:00", "src": "system", "obs": 133.8, "pred": 83, "raw": 83, "err": 50.8,
+             "inside": False, "alert": None},
+            {"m": "2026-11-29T17:00:00+02:00", "src": "system", "obs": 43.9, "pred": 14, "raw": 15, "err": 29.9,
+             "inside": False, "alert": None},
+            {"m": "2026-11-29T17:50:00+02:00", "src": "system", "obs": 8.1, "pred": 32, "raw": 36, "err": -23.9,
+             "inside": False, "alert": None}],
+        "events": [
+            {"onset": "2026-11-29T17:43+02:00", "n": 2, "alert_lead": None, "by": "user",
+             "scale": [0.9, 0.9], "spread": [1.3, 1.3]},
+            {"onset": "2026-11-29T17:58+02:00", "n": 1, "alert_lead": None, "by": "user",
+             "scale": [0.9, 0.991], "spread": [1.3, 1.3]}],
+        "false_alarms": 0, "misses": 2, "verify": [],
+        "user": [{"t": "2026-11-28T22:48:02+02:00", "kind": "dry"},
+                 {"t": "2026-11-29T17:43:51+02:00", "kind": "rain", "evaluated": True},
+                 {"t": "2026-11-29T17:58:07+02:00", "kind": "rain", "evaluated": True},
+                 {"t": "2026-11-29T19:05:05+02:00", "kind": "dry"}],
+        "user_false": 1}}
+
+
+class SecondRainReportTests(unittest.TestCase):
+    def test_second_rain_report_is_same_rain(self):
+        state = {}
+        self.assertEqual(learn.user_report(state, "rain", T), "onset")
+        self.assertEqual(learn.user_report(state, "rain", T + timedelta(minutes=15)), "continued")
+        lr = state["learn"]
+        self.assertEqual(len(lr["events"]), 1)
+        self.assertEqual(lr["misses"], 1)
+        self.assertTrue(lr["user"][-1]["evaluated"])
+
+    def test_rain_after_dry_is_new_rain(self):
+        state = {}
+        learn.user_report(state, "rain", T)
+        learn.user_report(state, "dry", T + timedelta(minutes=20))
+        self.assertEqual(learn.user_report(state, "rain", T + timedelta(minutes=50)), "onset")
+        self.assertEqual(len(state["learn"]["events"]), 2)
+
+    def test_rain_long_after_is_new_rain(self):
+        state = {}
+        learn.user_report(state, "rain", T)
+        self.assertEqual(learn.user_report(state, "rain", T + timedelta(minutes=120)), "onset")
+
+    def test_radar_does_not_count_continued_report_again(self):
+        state = {}
+        learn.user_report(state, "rain", T)
+        learn.user_report(state, "rain", T + timedelta(minutes=15))
+        u = learn._recent_user(state["learn"], "rain", T + timedelta(minutes=25))
+        self.assertTrue(u.get("evaluated"))
+
+
+class DryInStormTests(unittest.TestCase):
+    def test_dry_during_storm_is_not_false_alarm(self):
+        state = {}
+        learn.user_report(state, "rain", T)
+        alert = T + timedelta(minutes=77)
+        self.assertEqual(learn.user_report(state, "dry", T + timedelta(minutes=82), [alert]), "paused")
+        self.assertEqual(state["learn"].get("user_false", 0), 0)
+
+    def test_dry_without_recent_rain_is_still_false_alarm(self):
+        state = {}
+        self.assertEqual(learn.user_report(state, "dry", T, [T - timedelta(minutes=20)]), "false_alarm")
+        self.assertEqual(state["learn"]["user_false"], 1)
+
+
+class RepairTests(unittest.TestCase):
+    def test_repair_29_11_state(self):
+        state = copy.deepcopy(SAVED_2911)
+        self.assertIsNotNone(learn.repair(state))
+        lr = state["learn"]
+        self.assertEqual([e["onset"] for e in lr["events"]], ["2026-11-29T17:43+02:00"])
+        self.assertEqual(lr["misses"], 1)
+        self.assertEqual(lr["user_false"], 0)
+        self.assertEqual(len(lr["samples"]), 2)            # הדגימה של 17:50 (מול 17:58) נמחקה
+        self.assertEqual(lr["last_event"]["onset"], "2026-11-29T17:43+02:00")
+
+    def test_repair_runs_once(self):
+        state = copy.deepcopy(SAVED_2911)
+        learn.repair(state)
+        after = copy.deepcopy(state)
+        self.assertIsNone(learn.repair(state))
+        self.assertEqual(state, after)
+
+    def test_repair_keeps_separate_rains(self):
+        state = copy.deepcopy(SAVED_2911)
+        state["learn"]["user"].insert(3, {"t": "2026-11-29T17:50:00+02:00", "kind": "dry"})
+        learn.repair(state)
+        self.assertEqual(len(state["learn"]["events"]), 2)
+        self.assertEqual(state["learn"]["misses"], 2)
+
+    def test_repair_on_empty_state(self):
+        self.assertIsNone(learn.repair({}))
+
+
+if __name__ == "__main__":
+    unittest.main()
