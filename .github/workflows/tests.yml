@@ -48,19 +48,7 @@ jobs:
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
 
-      # 3.3: הפקת לקחים מהגשם של 29.11 - כל ריצה של הבוט החי (מה-cache של main) והרצה מחדש של היום
-      - name: Restore live bot state (read only)
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: state
-          key: rain-state-none
-          restore-keys: rain-state-
-
-      - name: Storm review 29.11 (live runs)
-        continue-on-error: true
-        run: python scripts/storm_review.py history state/history.jsonl 2026-11-29
-
+      # 3.3: הגשם של 29.11 (הבוט החי לא התריע עד 18:10). בדיקה לאחור: מתי 3.3 הייתה מתריעה
       - name: Storm review 29.11 (backtest on IMS archive)
         continue-on-error: true
         run: |
