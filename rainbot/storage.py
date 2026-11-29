@@ -101,6 +101,9 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     lr = state.get("learn")
     status["learning"] = ({k: lr.get(k) for k in ("params", "samples", "events", "false_alarms", "misses",
                                                    "verify", "user", "user_false")} if lr else None)
+    if lr and lr.get("thr"):
+        from . import thresholds        # 3.3: הספים שנלמדו (גם גיבוי)
+        status["learning"]["thr"] = thresholds.public(state)
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]

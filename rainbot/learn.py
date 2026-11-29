@@ -373,6 +373,12 @@ def summary_lines(state):
     s0, s1 = ev["scale"]
     if abs(s1 - s0) >= 0.01:
         lines.append(f"• כיול זמני ההגעה עודכן: {s0:.2f} ← {s1:.2f}")
+    names = {"nearby_dbz": ("סף \"גשם באזור\"", " dBZ"), "solo_p": ("סף החיזוי לנקודה", "")}
+    for ch in ((lr.get("thr") or {}).get("changes") or []):
+        if ch.get("t", "") >= ev["onset"] and ch["k"] in names:
+            name, unit = names[ch["k"]]
+            fmt = (lambda v: f"{v:.0f}{unit}") if ch["k"] == "nearby_dbz" else (lambda v: f"{round(v * 100)}%")
+            lines.append(f"• {name} עודכן: {fmt(ch['from'])} ← {fmt(ch['to'])}")
     if lr.get("false_alarms"):
         lines.append(f"• התראות שווא העונה: {lr['false_alarms']} · פספוסים: {lr.get('misses', 0)}")
     return lines
@@ -406,4 +412,8 @@ def restore_from_status(state, path):
     for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user", "user_false"):
         if saved.get(k) is not None:
             lr[k] = saved[k]
+    if saved.get("thr"):
+        from . import thresholds
+        thresholds.restore(state, saved["thr"])
+        lr["thr"]["last_onset"] = (saved.get("events") or [{}])[-1].get("onset")
     return True
