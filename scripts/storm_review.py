@@ -36,7 +36,7 @@ def history(path, day):
 def backtest(path):
     d = json.load(open(path))
     for r in d["rows"]:
-        if r.get("stage") or r.get("at") or r.get("sent"):
+        if r.get("stage") or r.get("at") or r.get("sent") or (r.get("near") or 999) <= 30:
             print(json.dumps(r, ensure_ascii=False))
     print(json.dumps(d["report"].get("by_lead"), ensure_ascii=False))
     print("events", json.dumps(d["report"].get("events"), ensure_ascii=False))

@@ -65,7 +65,10 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             learn.verify_step(state, fields[-1], t, res.get("motion"))
             nc = res.get("nowcast") or {}
             row = {"t": t.strftime("%m-%d %H:%M"), "stage": res["stage"], "src": res["src"], "eta": res["eta"],
-                   "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None}
+                   "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None,
+                   "near": (res.get("diag") or {}).get("nearest_km"), "d10": (res.get("diag") or {}).get("max_dbz_10km"),
+                   "score": res.get("score"), "spd": round((res.get("motion") or {}).get("speed") or 0, 1),
+                   "nh": bool(res.get("near_heavy")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost")}
             rows.append(row)
             if sent or ev:
                 log(json.dumps({**row, "event": ev}, ensure_ascii=False))
