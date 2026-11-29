@@ -91,9 +91,8 @@ OTHER_RADAR_MAX_AGE_MIN = 20
 # 3.3: לקחים מ-29.11
 NC_SOLO_RANGE_KM = 60.0        # החיזוי לנקודה רץ לבד כשיש גשם עד 60 ק"מ
 NC_SOLO_P = 0.6                # ומקבע שלב כש-60%+ מהתרחישים פוגעים בבית
-NEAR_HEAVY_KM = 8.0            # גשם חזק ממש קרוב
-NEAR_HEAVY_DBZ = 35.0
-NEAR_HEAVY_VETO_P = 0.2        # אלא אם החיזוי לנקודה בטוח שהוא לא מגיע   # מכ"ם שני שרואה גשם מעל הבית, עד 20 דקות
+NEARBY_KM = 10.0               # גשם באזור: עד 10 ק"מ מהבית
+NEARBY_DBZ = 25.0              # גשם ממשי (~1.5 מ"מ/שעה), בשני פריימים רצופים   # מכ"ם שני שרואה גשם מעל הבית, עד 20 דקות
 MIN_SCORE_CELL_NOW_STRONG = 2
 CELL_NOW_STRONG_DBZ = 28.0
 CELL_SANITY_SPEED_RATIO = 1.6

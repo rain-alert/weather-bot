@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEAR_HEAVY_DBZ, NEAR_HEAVY_KM, NEAR_HEAVY_VETO_P,
+from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEARBY_DBZ, NEARBY_KM,
                      BASE_RADIUS_KM, CELL_DECAY_DBZ, CELL_DECAY_MAX_PEAK, CELL_HIT_BASE_KM,
                      CELL_HIT_SPREAD, CELL_KM, CELL_MAX_CELLS, CELL_MAX_ETA_MIN, CELL_MAX_SPEED_KMH,
                      CELL_MIN_APPROACH_KMH, CELL_MIN_CELLS, CELL_MIN_DBZ, CELL_NOW_STRONG_DBZ,
@@ -253,22 +253,23 @@ def analyze_system(fields, times, spread=1.0, rot=0.0):
             if res["stage"]:
                 res["stage"] = "imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early"
 
-    # 3.3: גשם חזק ממש קרוב (35+ dBZ עד 8 ק"מ) - "עלול להתחיל בכל רגע", גם בלי תנועה ברורה.
-    # ב-29.11 היה גשם של 43 dBZ במרחק 7 ק"מ במשך 20 דקות לפני שהגיע, והבוט לא ראה שלב בכלל
-    if res["stage"] is None:
-        close = (dist <= NEAR_HEAVY_KM) & (raw >= NEAR_HEAVY_DBZ)
-        nc = res.get("nowcast")
-        if close.any() and not (nc and nc["p"] < NEAR_HEAVY_VETO_P):
-            res.update(stage="imminent", eta=(0, 30), eta_mid=10, front_km=float(dist[close].min()),
-                       peak_dbz=float(raw[close].max()), cluster_km2=0.0, near_heavy=True)
+    # 3.3: גשם באזור - 25+ dBZ עד 10 ק"מ מהבית, בשני פריימים רצופים (20 דקות). ב-29.11 תאים
+    # קונבקטיביים ריחפו 5-14 ק"מ מהבית במשך שעתיים, נוצרו ונעלמו בלי תנועה עקבית, ואז ירדו עלינו.
+    # החיזוי לפי תנועה לא יכול לראות דבר כזה, אז מתריעים "גשם באזור, עלול להגיע"
+    if res["stage"] is None and len(fields) >= 2:
+        close = (dist <= NEARBY_KM) & (raw >= NEARBY_DBZ)
+        before = (dist <= NEARBY_KM + 2.0) & (fields[-2] >= NEARBY_DBZ)
+        if close.any() and before.any():
+            res.update(stage="early", eta=(0, 60), eta_mid=30, front_km=float(dist[close].min()),
+                       peak_dbz=float(raw[close].max()), cluster_km2=0.0, nearby=True)
 
     # 3.1: מגמת עוצמה של הגשם הרלוונטי (מעל הגבעה, או זה שבדרך אליה)
     if res["stage"] == "now":
         near = disc(0, 0, NOW_RADIUS_KM + 4.0)
         res["peaks"] = [_peak_in(f, near) for f in fields]
-    elif res.get("near_heavy") or not (motion and motion["speed"] > 0):
+    elif res.get("nearby") or not (motion and motion["speed"] > 0):
         if res.get("eta_mid") is not None:
-            near = disc(0, 0, NEAR_HEAVY_KM + 4.0)
+            near = disc(0, 0, NEARBY_KM + 2.0)
             res["peaks"] = [_peak_in(f, near) for f in fields]
     elif res.get("eta_mid") is not None:
         res["peaks"] = system_peaks(fields, times, motion, res["eta_mid"])
