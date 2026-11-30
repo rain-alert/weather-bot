@@ -406,6 +406,11 @@ function render(s) {
   if (th && th.nearby_dbz != null && th.solo_p != null) {
     $('ver').innerHTML += ` · ספים שנלמדו: גשם באזור ${bdi(Math.round(th.nearby_dbz) + ' dBZ')}, חיזוי לנקודה ${bdi(Math.round(th.solo_p * 100) + '%')}`;
   }
+  // 30.11: דיווחי המשפחה מהכפתור (report.html), בלי שמות
+  if (s.family && s.family.reports) {
+    $('ver').innerHTML += ` · דיווחי משפחה: ${bdi(s.family.reports)}` +
+      (s.family.last ? ` (אחרון ${bdi(hm(new Date(s.family.last)))})` : '');
+  }
   renderAlerts((s.alerts || []).slice().reverse().slice(0, 10));
   drawTrend(s.trend || []);
 }

@@ -215,6 +215,12 @@ USER_CONTINUE_MIN = 20       # 30.11: "גשם" שני עד 20 דקות אחרי 
                              # ראה גשם מעל הבית ב-15 הדקות שלפני (אחרת הייתה הפוגה, וזה גשם חדש)
 USER_SAME_EVENT_MIN = 90     # 29.11: "גשם" שני עד 90 דקות אחרי הקודם (בלי "יבש" ביניהם) = אותו גשם, לא התחלה חדשה
 
+# 30.11: דיווחי משפחה (family.py, docs/report.html). שני הסודות ב-GitHub; בלעדיהם כבוי
+FAMILY_CSV_URL = os.environ.get("FAMILY_CSV_URL")   # גיליון התשובות של טופס Google כ-CSV
+FAMILY_CODES = os.environ.get("FAMILY_CODES")       # "אמא:k3x9,אבא:p2m7" - רק קודים ברשימה נספרים
+FAMILY_RATE_MIN = 10         # לחיצה אחת לאדם כל 10 דקות
+FAMILY_NEAR_KM = 10.0        # לחיצה בודדת כשהמכ"ם לא רואה גשם עד 10 ק"מ ממתינה לאישור של עוד מישהו
+
 # ------------------------------------------------------------------ Open-Meteo (תחזית)
 
 FORECAST_ENABLED = os.environ.get("FORECAST", "1") != "0"

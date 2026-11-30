@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import alerts, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram, thresholds
+from . import alerts, family, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram, thresholds
 from .analysis import analyze
 from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
@@ -125,6 +125,10 @@ def run(dry_run=False, png=None, save_frames=None):
         fb = feedback.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])
         if fb:
             print(f"דיווחים מטלגרם: {fb}")
+        fam = family.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])
+        if fam:     # 30.11: כפתור "יורד גשם" של המשפחה. בלוג רק התוצאות, בלי קודים
+            print(f"דיווחי משפחה: {fam}")
+            fb = (fb or []) + [("family", x) for x in fam]
     with requests.Session() as session:
         fields, frames, radar_err = get_radar(session, now)
         fc = forecast.get_forecast(session, state, now)
@@ -287,6 +291,7 @@ def run(dry_run=False, png=None, save_frames=None):
         if storm_weather(res):
             state["storm_seen"] = now.isoformat(timespec="seconds")
         state["last_radar"] = radar_iso
+        state["last_near"] = {"km": res["diag"].get("nearest_km"), "t": radar_iso}   # לדיווחי משפחה
         storage.save_state(state)
         storage.append_history(summary)
         storage.write_status(res, summary, state, radar_time, now,
