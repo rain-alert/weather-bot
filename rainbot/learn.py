@@ -464,7 +464,34 @@ def undo_report(state, t, target=None):
     idx = [i for i, e in enumerate(lr["events"]) if e.get("onset") == on and e.get("by") == "user"]
     if not idx:
         return "undone"
-    ev = lr["events"].pop(idx[-1])
+    _undo_event(state, lr, ut, idx[-1])
+    _promote_after(state, lr, u["t"])
+    return "undone"
+
+
+def _promote_after(state, lr, undone_t):
+    """1.12: לחיצת משפחה ב-00:07 ו"גשם" ב-00:09 נרשמו כ"אותו גשם" של 23:53 שבוטל, ונשארו בלי אירוע.
+    הדיווח המוקדם ביותר שנשען (גם דרך שרשרת) על הדיווח שבוטל הופך להתחלת הגשם, והשאר מצביעים עליו"""
+    chain, first = {undone_t}, None
+    for x in lr["user"]:
+        if x.get("undone") or x.get("kind") != "rain" or x.get("same_as") not in chain:
+            continue
+        chain.add(x["t"])
+        if first is None:
+            first = x
+            x.pop("same_as", None)
+        else:
+            x["same_as"] = first["t"]
+    if first is None:
+        return
+    ft = parse_ts(first["t"])
+    alerts = [parse_ts(a.get("t")) for a in state.get("alerts", [])]
+    ev = _evaluate(lr, ft, [a for a in alerts if a and a <= ft])
+    ev["by"] = "family" if first.get("src") == "family" else "user"
+
+
+def _undo_event(state, lr, ut, i):
+    ev = lr["events"].pop(i)
     if ev.get("alert_lead") is None and lr.get("misses", 0) > 0:
         lr["misses"] -= 1
     lr["samples"] = [x for x in lr["samples"] if not (
@@ -476,7 +503,6 @@ def undo_report(state, t, target=None):
     lr["last_event"] = dict(lr["events"][-1]) if lr["events"] else None
     if lr.get("reported") == ev["onset"]:
         lr["reported"] = lr["last_event"]["onset"] if lr["last_event"] else None
-    return "undone"
 
 
 # ------------------------------------------------------------------ סיכום וגיבוי

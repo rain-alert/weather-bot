@@ -228,3 +228,23 @@ class UndoTests(unittest.TestCase):
         from rainbot import feedback
         self.assertEqual(feedback.classify("בטל"), "undo")
         self.assertEqual(feedback.classify("גשם"), "rain")
+
+
+class UndoPromoteTests(unittest.TestCase):
+    """1.12: אחרי "גשם" 23:53 (בוטל) הגיעו לחיצת משפחה 00:07 ו"גשם" 00:09, שנרשמו כ"אותו גשם\""""
+    T1 = datetime(2026, 11, 30, 23, 53, 50, tzinfo=TZ)
+
+    def test_next_report_becomes_the_onset(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1)
+        lr = state["learn"]
+        lr["user"].append({"t": "2026-12-01T00:07:57+02:00", "kind": "rain", "src": "family", "evaluated": True,
+                           "same_as": "2026-11-30T23:53:50+02:00"})
+        lr["user"].append({"t": "2026-12-01T00:09:06+02:00", "kind": "rain", "evaluated": True,
+                           "same_as": "2026-12-01T00:07:57+02:00"})
+        self.assertEqual(learn.undo_report(state, self.T1 + timedelta(minutes=1), "2026-11-30T23:53:50+02:00"),
+                         "undone")
+        self.assertEqual([(e["onset"][11:16], e["by"]) for e in lr["events"]], [("00:07", "family")])
+        self.assertNotIn("same_as", lr["user"][-2])
+        self.assertEqual(lr["user"][-1]["same_as"], "2026-12-01T00:07:57+02:00")
+        self.assertEqual(lr["misses"], 1)
