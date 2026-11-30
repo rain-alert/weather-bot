@@ -259,6 +259,8 @@ def verify_step(state, raw, radar_time, motion):
 
 def _recent_user(lr, kind, t, minutes=USER_MATCH_MIN):
     for u in reversed(lr.get("user", [])):
+        if u.get("undone"):
+            continue
         ut = parse_ts(u.get("t"))
         if u.get("kind") == kind and ut and abs((t - ut).total_seconds()) <= minutes * 60:
             return u
@@ -268,6 +270,8 @@ def _recent_user(lr, kind, t, minutes=USER_MATCH_MIN):
 def _user_rain_before(lr, t, minutes=USER_SAME_EVENT_MIN):
     """הדיווח "גשם" האחרון שלך עד minutes לפני t, אם לא דיווחת "יבש" אחריו. אחרת None"""
     for u in reversed(lr.get("user", [])):
+        if u.get("undone"):
+            continue
         ut = parse_ts(u.get("t"))
         if not ut or ut > t:
             continue
@@ -330,6 +334,13 @@ def _repair_leads(state, lr):
     return fixed
 
 
+def _repair_undo(state):
+    t = parse_ts(UNDO_2330)
+    if undo_report(state, t + timedelta(minutes=1), UNDO_2330) == "undone":
+        return ["ביטול 'גשם' 23:53"]
+    return []
+
+
 def repair(state):
     """29.11: מתקן פעם אחת מצב שנשמר לפני התיקון:
     - אירוע כפול: "גשם" שני שלך עד 90 דקות אחרי הקודם, בלי "יבש" ביניהם, נספר כהתחלת גשם חדשה
@@ -337,15 +348,16 @@ def repair(state):
     - "יבש" שלך באמצע סערה (ירד אצלך בשעה וחצי שלפני) שנספר כהתראת שווא.
     מחזיר תיאור קצר, או None אם לא היה מה לתקן"""
     lr = state.get("learn")
-    if not lr or (lr.get("repaired") or 0) >= 3:
+    if not lr or (lr.get("repaired") or 0) >= 4:
         return None
     lr = _learn(state)
     if (lr.get("repaired") or 0) >= 1:
         done = lr["repaired"]
-        lr["repaired"] = 3
+        lr["repaired"] = 4
         fixed = _repair_lull(state, lr) if done < 2 else []
-        return ", ".join(fixed + _repair_leads(state, lr)) or None
-    lr["repaired"] = 3
+        fixed += _repair_leads(state, lr) if done < 3 else []
+        return ", ".join(fixed + _repair_undo(state)) or None
+    lr["repaired"] = 4
     fixed, kept = [], []
     for ev in lr["events"]:
         on = parse_ts(ev.get("onset"))
@@ -379,6 +391,7 @@ def repair(state):
             fixed.append(f"'יבש' באמצע סערה {u['t'][11:16]}")
     fixed += _repair_lull(state, lr)
     fixed += _repair_leads(state, lr)
+    fixed += _repair_undo(state)
     return ", ".join(fixed) or None
 
 
@@ -418,6 +431,52 @@ def user_report(state, kind, t, alert_times=()):
             return "paused"
         return "noted"
     return "unknown"
+
+
+UNDO_MAX_H = 12
+UNDO_2330 = "2026-11-30T23:53:50+02:00"    # 30.11: "גשם" על ענן קטן וזניח, ביקשת למחוק
+
+
+def undo_report(state, t, target=None):
+    """30.11: ביטול דיווח שלך ("בטל" בטלגרם). מבטל את הדיווח האחרון (או את target) עד UNDO_MAX_H שעות
+    לפני t: הדיווח נשאר ברשימה עם undone, ואם הוא פתח גשם - האירוע, הפספוס, הדגימות שלו ורוחב הטווח
+    שהוא שינה חוזרים למה שהיו. מחזיר undone או nothing"""
+    lr = _learn(state)
+    u = None
+    for x in reversed(lr["user"]):
+        xt = parse_ts(x.get("t"))
+        if x.get("undone") or xt is None or xt > t or x.get("src") == "family":
+            continue
+        if target is not None and x.get("t") != target:
+            continue
+        if t - xt <= timedelta(hours=UNDO_MAX_H):
+            u = x
+        break
+    if u is None:
+        return "nothing"
+    u["undone"] = True
+    ut = parse_ts(u["t"])
+    if u.get("kind") == "dry" and u.get("false"):
+        lr["user_false"] = max(0, lr.get("user_false", 0) - 1)
+    if u.get("kind") != "rain" or u.get("same_as"):
+        return "undone"
+    on = ut.isoformat(timespec="minutes")
+    idx = [i for i, e in enumerate(lr["events"]) if e.get("onset") == on and e.get("by") == "user"]
+    if not idx:
+        return "undone"
+    ev = lr["events"].pop(idx[-1])
+    if ev.get("alert_lead") is None and lr.get("misses", 0) > 0:
+        lr["misses"] -= 1
+    lr["samples"] = [x for x in lr["samples"] if not (
+        parse_ts(x.get("m")) and abs((parse_ts(x["m"]) + timedelta(minutes=x["obs"]) - ut).total_seconds()) < 90)]
+    sys_p = lr["params"].setdefault("system", {})
+    if ev.get("spread") and abs(float(sys_p.get("spread", 0)) - ev["spread"][1]) < 1e-3:
+        sys_p["spread"] = ev["spread"][0]       # רק אם שום אירוע אחר לא שינה אותו מאז
+    _refit(lr, update_spread=False)
+    lr["last_event"] = dict(lr["events"][-1]) if lr["events"] else None
+    if lr.get("reported") == ev["onset"]:
+        lr["reported"] = lr["last_event"]["onset"] if lr["last_event"] else None
+    return "undone"
 
 
 # ------------------------------------------------------------------ סיכום וגיבוי

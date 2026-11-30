@@ -180,3 +180,51 @@ class EveningSummaryTests(unittest.TestCase):
         self.assertEqual(learn.repair(state), "התראה לגשם 20:03")
         self.assertIsNone(lr["events"][-1]["alert_lead"])
         self.assertIsNone(learn.repair(state))
+
+
+class UndoTests(unittest.TestCase):
+    """30.11 23:53: "גשם" על ענן קטן וזניח. "בטל" בטלגרם מבטל את הדיווח האחרון"""
+    T1 = datetime(2026, 11, 30, 23, 53, 50, tzinfo=TZ)
+
+    def test_undo_rain_removes_event_and_miss(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1 - timedelta(hours=4))
+        lr = state["learn"]
+        before = (len(lr["events"]), lr["misses"], lr["params"]["system"]["spread"])
+        learn.user_report(state, "rain", self.T1)
+        self.assertEqual(len(lr["events"]), before[0] + 1)
+        self.assertEqual(learn.undo_report(state, self.T1 + timedelta(minutes=6)), "undone")
+        self.assertEqual((len(lr["events"]), lr["misses"], lr["params"]["system"]["spread"]), before)
+        self.assertTrue(lr["user"][-1]["undone"])
+        self.assertEqual(lr["last_event"]["onset"], lr["events"][-1]["onset"])
+
+    def test_undone_report_is_not_the_previous_rain(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1)
+        learn.undo_report(state, self.T1 + timedelta(minutes=2))
+        self.assertEqual(learn.user_report(state, "rain", self.T1 + timedelta(minutes=10)), "onset")
+
+    def test_undo_dry_false_alarm(self):
+        state = {}
+        learn.user_report(state, "dry", self.T1, [self.T1 - timedelta(minutes=10)])
+        self.assertEqual(state["learn"]["user_false"], 1)
+        learn.undo_report(state, self.T1 + timedelta(minutes=1))
+        self.assertEqual(state["learn"]["user_false"], 0)
+
+    def test_nothing_to_undo(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1 - timedelta(hours=13))
+        self.assertEqual(learn.undo_report(state, self.T1), "nothing")
+
+    def test_repair_undoes_2353_once(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1)
+        state["learn"]["repaired"] = 3
+        self.assertEqual(learn.repair(state), "ביטול 'גשם' 23:53")
+        self.assertEqual(state["learn"]["events"], [])
+        self.assertIsNone(learn.repair(state))
+
+    def test_telegram_word(self):
+        from rainbot import feedback
+        self.assertEqual(feedback.classify("בטל"), "undo")
+        self.assertEqual(feedback.classify("גשם"), "rain")
