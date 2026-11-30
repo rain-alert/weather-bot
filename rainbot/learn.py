@@ -354,18 +354,18 @@ def repair(state):
     - "יבש" שלך באמצע סערה (ירד אצלך בשעה וחצי שלפני) שנספר כהתראת שווא.
     מחזיר תיאור קצר, או None אם לא היה מה לתקן"""
     lr = state.get("learn")
-    if not lr or (lr.get("repaired") or 0) >= 4:
+    if not lr or (lr.get("repaired") or 0) >= 5:
         return None
     lr = _learn(state)
     if (lr.get("repaired") or 0) >= 1:
         done = lr["repaired"]
-        lr["repaired"] = 4
+        lr["repaired"] = 5
         fixed = _repair_lull(state, lr) if done < 2 else []
         fixed += _repair_leads(state, lr) if done < 3 else []
-        fixed += _repair_undo(state)
-        fixed += _repair_leads(state, lr) if done == 3 else []      # 1.12: "יורד גשם" לא נספרת מראש
-        return ", ".join(fixed) or None
-    lr["repaired"] = 4
+        fixed += _repair_undo(state) if done < 4 else []
+        fixed += _repair_leads(state, lr)      # 1.12: "יורד גשם" (00:03) לא נספרת כהתראה מראש
+        return ", ".join(dict.fromkeys(fixed)) or None
+    lr["repaired"] = 5
     fixed, kept = [], []
     for ev in lr["events"]:
         on = parse_ts(ev.get("onset"))
