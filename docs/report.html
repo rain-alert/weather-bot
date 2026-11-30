@@ -51,9 +51,9 @@ button#rain:focus-visible { outline: 3px solid var(--text); outline-offset: 6px;
 </main>
 <script>
 // הטופס (Google Forms) שאליו נשלחות הלחיצות. הבוט קורא את התשובות שלו. ראו README, "דיווחי משפחה"
-const FORM_ACTION = '';          // https://docs.google.com/forms/d/e/<id>/formResponse
-const ENTRY_CODE = '';           // entry.123456789 - השאלה "קוד"
-const ENTRY_TIME = '';           // entry.987654321 - השאלה "זמן"
+const FORM_ACTION = 'https://docs.google.com/forms/d/e/1FAIpQLSfXIKPBJ48RkQ68uSadcXUz1qzMcKLNvUmATQSH7QjJ-BH98A/formResponse';
+const ENTRY_CODE = 'entry.735531851';   // השאלה "קוד"
+const ENTRY_TIME = 'entry.236629925';   // השאלה "זמן"
 const RATE_MIN = 10;
 
 const $ = id => document.getElementById(id);
@@ -96,7 +96,7 @@ $('rain').addEventListener('click', async () => {
   const now = Date.now();
   const body = new URLSearchParams();
   body.set(ENTRY_CODE, code);
-  if (ENTRY_TIME) body.set(ENTRY_TIME, String(now));
+  if (ENTRY_TIME) body.set(ENTRY_TIME, 't' + now);   // 't' כדי שהגיליון ישמור כטקסט ולא כמספר מעוגל
   try {
     // Google Forms לא מחזיר תשובה שאפשר לקרוא (no-cors). אם אין שגיאת רשת, הלחיצה הגיעה
     await fetch(FORM_ACTION, {method: 'POST', mode: 'no-cors', body});

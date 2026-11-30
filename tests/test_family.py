@@ -30,6 +30,9 @@ class ParseTests(unittest.TestCase):
     def test_codes(self):
         self.assertEqual(family.parse_codes("אמא:AA11, bb22\ncc33"), {"aa11", "bb22", "cc33"})
         self.assertEqual(family.parse_codes(None), set())
+        # הצורה שבסוד בפועל: קוד ואחריו שם בעברית, שורה לכל אחד, ושורה בלי שם
+        self.assertEqual(family.parse_codes("ab1cd2 אמ\nef3gh4 אב\nij5kl6\n"), {"ab1cd2", "ef3gh4", "ij5kl6"})
+        self.assertEqual(family.parse_codes("mom: ab1cd2, dad - ef3gh4"), {"ab1cd2", "ef3gh4"})
 
     def test_unknown_code_ignored(self):
         rows = family.parse_rows(csv_text([("zz99", T), ("aa11", T)]), {"aa11"}, T)
@@ -38,6 +41,10 @@ class ParseTests(unittest.TestCase):
     def test_sheet_time_without_client_time(self):
         text = "Timestamp,קוד\n01/12/2026 18:00:00,aa11"
         self.assertEqual(family.parse_rows(text, {"aa11"}, T)[0][2], T)
+
+    def test_quoted_gviz_csv_with_t_prefix(self):
+        text = f'"Timestamp","קוד","זמן"\n"12/1/2026 18:00:00","ab1cd2","t{int(T.timestamp() * 1000)}"'
+        self.assertEqual(family.parse_rows(text, {"ab1cd2"}, T)[0][1:], ("ab1cd2", T))
 
     def test_wrong_phone_clock_uses_sheet_time(self):
         text = f"Timestamp,קוד,זמן\n01/12/2026 18:00:00,aa11,{int((T + timedelta(hours=3)).timestamp() * 1000)}"

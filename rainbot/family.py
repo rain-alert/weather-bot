@@ -14,6 +14,7 @@
 """
 import csv
 import io
+import re
 from datetime import datetime, timedelta
 
 import requests
@@ -30,12 +31,13 @@ TS_FORMATS = ("%d/%m/%Y %H:%M:%S", "%d.%m.%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%m
 
 
 def parse_codes(raw):
-    """"אמא:k3x9, אבא:p2m7" או "k3x9,p2m7" -> קבוצת קודים (השמות רק בשבילך, לא נשמרים)"""
+    """קודים מהסוד, בכל צורה: "אמא:k3x9,אבא:p2m7", "k3x9 אמא" בשורה לכל אחד, או רק "k3x9,p2m7".
+    קוד = מילה באותיות לטיניות וספרות (4+ תווים, עם ספרה). השמות רק בשבילך, לא נשמרים"""
     out = set()
-    for part in (raw or "").replace("\n", ",").split(","):
-        code = part.split(":")[-1].strip().lower()
-        if code:
-            out.add(code)
+    for part in re.split(r"[,\n;]+", raw or ""):
+        words = [w.lower() for w in re.split(r"[\s:=\-]+", part) if re.fullmatch(r"[A-Za-z0-9]{4,}", w)]
+        with_digit = [w for w in words if any(c.isdigit() for c in w)]
+        out.update(with_digit or words[:1])
     return out
 
 
@@ -51,6 +53,17 @@ def _sheet_time(text, now):
     return None
 
 
+def _sheet_candidates(text):
+    """כל הקריאות האפשריות של חותמת הזמן (12/1 יכול להיות 12 בינואר או 1 בדצמבר)"""
+    out = []
+    for fmt in TS_FORMATS:
+        try:
+            out.append(datetime.strptime((text or "").strip(), fmt).replace(tzinfo=TZ))
+        except ValueError:
+            pass
+    return out
+
+
 def parse_rows(text, codes, now):
     """CSV של גיליון התשובות -> [(key, code, t)]. עמודה 1: חותמת הזמן של Google, ואז קוד ושעה בטלפון
     (מילישניות), בכל סדר. שורה בלי קוד מוכר נזרקת"""
@@ -63,13 +76,15 @@ def parse_rows(text, codes, now):
         code, client_t = None, None
         for cell in r[1:]:
             c = cell.strip()
-            if c.isdigit() and len(c) >= 12:
-                client_t = datetime.fromtimestamp(int(c) / 1000, TZ)
+            ms = c[1:] if c[:1] in ("t", "T") else c      # הדף שולח "t1764531600000"
+            if ms.isdigit() and len(ms) >= 12:
+                client_t = datetime.fromtimestamp(int(ms) / 1000, TZ)
             elif c.lower() in codes:
                 code = c.lower()
         if code is None:
             continue
-        if client_t and (sheet_t is None or abs(client_t - sheet_t) <= timedelta(minutes=CLOCK_TOLERANCE_MIN)):
+        tol = timedelta(minutes=CLOCK_TOLERANCE_MIN)
+        if client_t and (sheet_t is None or any(abs(client_t - c) <= tol for c in _sheet_candidates(r[0]))):
             t = client_t        # השעה בטלפון מדויקת יותר מהגיליון (שמעוגל לשנייה ותלוי בהגדרות אזור)
         else:
             t = sheet_t
