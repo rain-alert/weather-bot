@@ -6,7 +6,7 @@ from . import ims
 from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, THRESH_DBZ,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
-                     HEAVY_PREV_MAX_DBZ, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
+                     HEAVY_PREV_MAX_DBZ, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
                      RAIN_END_MAX_AGE_H, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
                      WATCH_MIN_QUALITY)
 from .storage import parse_ts
@@ -37,6 +37,12 @@ def send_decision(state, stage, now, radar_iso=None, peak=None):
         now_seen = parse_ts(state.get("last_now_seen")) or last
         if now - now_seen >= timedelta(minutes=NOW_CLEAR_MIN):
             return True, "new_wave"
+        # 30.11: לפי זמני הפריימים, לא זמני הריצות. המכ"ם הישראלי מגיע באיחור של 7-17 דקות, והבוט
+        # ראה "כעת" על פריים 19:35 עד 19:47, אז הגל השני (פריים 19:50) נחסם. 3 פריימים יבשים = גל חדש
+        now_radar = parse_ts(state.get("last_now_radar"))
+        if (radar_iso and now_radar is not None
+                and parse_ts(radar_iso) - now_radar >= timedelta(minutes=NOW_CLEAR_FRAMES_MIN)):
+            return True, "new_wave"
     if now - last >= timedelta(minutes=COOLDOWN_MIN):
         return True, "cooldown_over"
     # 3.2: באמצע הגשם הוא הפך לחזק, וההתראה האחרונה הייתה על גשם חלש/בינוני
@@ -53,6 +59,7 @@ def update_state(state, res, now, radar_time, sent, delivery=None):
         state["last_rain_seen"] = now.isoformat()    # רק זיהוי שעובר את הסף ממשיך את האירוע
         if stage == "now":
             state["last_now_seen"] = now.isoformat()
+            state["last_now_radar"] = radar_time.isoformat(timespec="seconds")
     if sent:
         state.update(last_alert=now.isoformat(), last_stage=stage,
                      last_alert_radar=radar_time.isoformat(timespec="seconds"),
@@ -119,7 +126,7 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None):
     elif stage == "now" and res["score"] >= NOW_MIN_SCORE:
         # 29.11: גשם מעל הבית הוא גשם, גם כשהתאים קטנים מדי לבדיקת "גודל" (גשם קונבקטיבי)
         res.update(min_score=res["score"], boost="near")
-    elif stage != "now" and res.get("nearby") and res["score"] >= 1:
+    elif stage != "now" and (res.get("nearby") or res.get("nearby_also")) and res["score"] >= 1:
         res.update(min_score=res["score"], boost="nearby")     # 3.3
     elif (stage != "now" and res["src"] == "system" and res["score"] >= 2
           and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):

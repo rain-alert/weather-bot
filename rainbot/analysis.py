@@ -261,16 +261,22 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     # 3.3: גשם באזור - 25+ dBZ עד 10 ק"מ מהבית, בשני פריימים רצופים (20 דקות). ב-29.11 תאים
     # קונבקטיביים ריחפו 5-14 ק"מ מהבית במשך שעתיים, נוצרו ונעלמו בלי תנועה עקבית, ואז ירדו עלינו.
     # החיזוי לפי תנועה לא יכול לראות דבר כזה, אז מתריעים "גשם באזור, עלול להגיע"
-    if res["stage"] is None and len(fields) >= 2:
-        # האות ללמידת הסף: העוצמה שעוברת את שני הפריימים (גשם באזור מופעל בדיוק כשהיא >= הסף)
-        sig = min(float(raw[dist <= NEARBY_KM].max()), float(fields[-2][dist <= NEARBY_KM + 2.0].max()))
-        if sig >= THRESH_DBZ - 5:
-            res["thr_sig"]["nearby_dbz"] = round(sig, 1)
+    if res["stage"] != "now" and len(fields) >= 2:
         close = (dist <= NEARBY_KM) & (raw >= nearby_dbz)
         before = (dist <= NEARBY_KM + 2.0) & (fields[-2] >= nearby_dbz)
-        if close.any() and before.any():
-            res.update(stage="early", eta=(0, 60), eta_mid=30, front_km=float(dist[close].min()),
-                       peak_dbz=float(raw[close].max()), cluster_km2=0.0, nearby=True)
+        if res["stage"] is None:
+            # האות ללמידת הסף: העוצמה שעוברת את שני הפריימים (גשם באזור מופעל בדיוק כשהיא >= הסף)
+            sig = min(float(raw[dist <= NEARBY_KM].max()), float(fields[-2][dist <= NEARBY_KM + 2.0].max()))
+            if sig >= THRESH_DBZ - 5:
+                res["thr_sig"]["nearby_dbz"] = round(sig, 1)
+            if close.any() and before.any():
+                res.update(stage="early", eta=(0, 60), eta_mid=30, front_km=float(dist[close].min()),
+                           peak_dbz=float(raw[close].max()), cluster_km2=0.0, nearby=True)
+        elif close.any() and before.any():
+            # 30.11: גל שני הגיע ל-4 ק"מ (29 dBZ) וחישוב התנועה נתן "מיידית" בציון 1 (תאים קטנים,
+            # תנועה לא עקבית), אז "גשם באזור" לא נבדק בכלל והגל עבר בלי התראה. השלב וזמן ההגעה
+            # נשארים מהחישוב (וגם ההודעה), ו"גשם באזור" מאפשר להתריע עליו כמו כשאין שלב
+            res["nearby_also"] = True
 
     # 3.1: מגמת עוצמה של הגשם הרלוונטי (מעל הגבעה, או זה שבדרך אליה)
     if res["stage"] == "now":
