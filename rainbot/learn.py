@@ -162,6 +162,17 @@ def _expire(lr, now):
     lr["pending"] = keep
 
 
+def _alerts_for(lr, onset, alert_times):
+    """ההתראות ששייכות לגשם שהתחיל ב-onset: עד 90 דקות לפני. 30.11: התראה מהגשם הקודם (19:22, לפני
+    הגשם של 19:34) נספרה כ"41 דקות לפני" הגשם של 20:03. התראה עד USER_CONTINUE_MIN דקות אחרי תחילת
+    הגשם הקודם שייכת לגשם הקודם"""
+    prev = [parse_ts(e.get("onset")) for e in lr.get("events", [])]
+    prev = [p for p in prev if p and p < onset - timedelta(minutes=1)]
+    floor = max(prev) + timedelta(minutes=USER_CONTINUE_MIN) if prev else None
+    return [t for t in alert_times if t and timedelta(0) <= onset - t <= timedelta(minutes=90)
+            and (floor is None or t > floor)]
+
+
 def _evaluate(lr, onset, alert_times):
     samples = []
     matched = []
@@ -179,7 +190,7 @@ def _evaluate(lr, onset, alert_times):
         matched.append(x)
     lr["pending"] = [x for x in lr["pending"] if parse_ts(x["m"]) and parse_ts(x["m"]) > onset]
     lr["samples"] = (lr["samples"] + samples)[-LEARN_MAX_SAMPLES:]
-    alerted = [t for t in alert_times if t and timedelta(0) <= onset - t <= timedelta(minutes=90)]
+    alerted = _alerts_for(lr, onset, alert_times)
     lead_alert = round((onset - min(alerted)).total_seconds() / 60.0) if alerted else None
     if lead_alert is None:
         lr["misses"] += 1
@@ -298,6 +309,27 @@ def _repair_lull(state, lr):
     return fixed
 
 
+def _repair_leads(state, lr):
+    """30.11: הגשם של 20:03 קיבל "התראה 41 דקות לפני" מההתראה של הגשם הקודם. מחשב מחדש"""
+    fixed = []
+    alerts = [parse_ts(x.get("t")) for x in state.get("alerts", [])]
+    events = lr.get("events", [])
+    for i, ev in enumerate(events):
+        on = parse_ts(ev.get("onset"))
+        if on is None or ev.get("alert_lead") is None:
+            continue
+        ok = _alerts_for({"events": events[:i]}, on, alerts)
+        lead = round((on - min(ok)).total_seconds() / 60.0) if ok else None
+        if lead != ev["alert_lead"]:
+            ev["alert_lead"] = lead
+            if lead is None:
+                lr["misses"] = lr.get("misses", 0) + 1
+            if lr.get("last_event") and lr["last_event"].get("onset") == ev["onset"]:
+                lr["last_event"]["alert_lead"] = lead
+            fixed.append(f"התראה לגשם {ev['onset'][11:16]}")
+    return fixed
+
+
 def repair(state):
     """29.11: מתקן פעם אחת מצב שנשמר לפני התיקון:
     - אירוע כפול: "גשם" שני שלך עד 90 דקות אחרי הקודם, בלי "יבש" ביניהם, נספר כהתחלת גשם חדשה
@@ -305,13 +337,15 @@ def repair(state):
     - "יבש" שלך באמצע סערה (ירד אצלך בשעה וחצי שלפני) שנספר כהתראת שווא.
     מחזיר תיאור קצר, או None אם לא היה מה לתקן"""
     lr = state.get("learn")
-    if not lr or (lr.get("repaired") or 0) >= 2:
+    if not lr or (lr.get("repaired") or 0) >= 3:
         return None
     lr = _learn(state)
     if (lr.get("repaired") or 0) >= 1:
-        lr["repaired"] = 2
-        return ", ".join(_repair_lull(state, lr)) or None
-    lr["repaired"] = 2
+        done = lr["repaired"]
+        lr["repaired"] = 3
+        fixed = _repair_lull(state, lr) if done < 2 else []
+        return ", ".join(fixed + _repair_leads(state, lr)) or None
+    lr["repaired"] = 3
     fixed, kept = [], []
     for ev in lr["events"]:
         on = parse_ts(ev.get("onset"))
@@ -344,6 +378,7 @@ def repair(state):
             u["paused"] = True
             fixed.append(f"'יבש' באמצע סערה {u['t'][11:16]}")
     fixed += _repair_lull(state, lr)
+    fixed += _repair_leads(state, lr)
     return ", ".join(fixed) or None
 
 
@@ -387,34 +422,64 @@ def user_report(state, kind, t, alert_times=()):
 
 # ------------------------------------------------------------------ סיכום וגיבוי
 
+def _alert_sample(lr, ev):
+    """הדגימה של ההתראה (מוקדמת/מיידית) שנשלחה לפני הגשם הזה, אם יש"""
+    on = parse_ts(ev.get("onset"))
+    best = None
+    for x in lr.get("samples", []):
+        made = parse_ts(x.get("m"))
+        if (on and made and x.get("alert") in ("early", "imminent")
+                and abs((made + timedelta(minutes=x["obs"]) - on).total_seconds()) < 90):
+            best = best or x
+    return best
+
+
 def summary_lines(state):
-    """שורות לסיכום אחרי אירוע (בהודעת "הגשם נגמר")"""
+    """שורות לסיכום אחרי אירוע (בהודעת "הגשם נגמר"). 30.11: כל הגלים מאז הסיכום הקודם, לא רק האחרון,
+    ושורה על ההתראה שנשלחה בפועל (ולא רק על החיזויים הפנימיים)"""
     lr = state.get("learn") or {}
     ev = lr.get("last_event")
     if not ev or lr.get("reported") == ev["onset"]:
         return []
+    rep = lr.get("reported") or ""
+    evs = [e for e in lr.get("events", []) if e.get("onset", "") > rep] or [ev]
     lines = ["", "📊 <b>מה למדנו מהאירוע</b>"]
-    if ev.get("alert_lead") is not None:
-        lines.append(f"• ההתראה הראשונה יצאה {ev['alert_lead']} דק' לפני שהגשם התחיל אצלך")
-    else:
-        lines.append("• הגשם התחיל בלי התראה מוקדמת (נרשם כפספוס)")
-    if ev.get("abs_err_med") is not None:
-        side = "מוקדם" if ev["err_med"] < 0 else "מאוחר"
-        lines.append(f"• טעות חציונית בזמן ההגעה: {ev['abs_err_med']:.0f} דק'"
-                     + (f" (הגשם הגיע {side} מהחיזוי)" if abs(ev["err_med"]) >= 2 else ""))
-    if ev.get("inside") is not None:
-        lines.append(f"• {int(round(ev['inside'] * 100))}% מהחיזויים פגעו בטווח שנמסר")
-    s0, s1 = ev["scale"]
+    for e in evs:
+        at = e["onset"][11:16] if len(evs) > 1 else ""
+        pre = f"גשם {at}: " if at else ""
+        if e.get("alert_lead") is not None:
+            line = f"• {pre}ההתראה יצאה {e['alert_lead']} דק' לפני שהגשם התחיל אצלך"
+            a = _alert_sample(lr, e)
+            if a:
+                line += (", והגשם הגיע בתוך הטווח שנמסר" if a.get("inside") else
+                         f" (נחזה בעוד {a['pred']} דק', הגיע אחרי {a['obs']:.0f})")
+            lines.append(line)
+        else:
+            lines.append(f"• {pre}הגשם התחיל בלי התראה מוקדמת (נרשם כפספוס)")
+    samples = [e for e in evs if e.get("abs_err_med") is not None]
+    if samples:
+        e = samples[-1] if len(samples) == 1 else None
+        if e:
+            side = "מוקדם" if e["err_med"] < 0 else "מאוחר"
+            lines.append(f"• כל החיזויים של הבוט (גם כאלה שלא נשלחו): טעות חציונית {e['abs_err_med']:.0f} דק'"
+                         + (f", הגשם הגיע {side} מהם" if abs(e["err_med"]) >= 2 else "")
+                         + (f", {int(round(e['inside'] * 100))}% בטווח" if e.get("inside") is not None else ""))
+        else:
+            ins = [e["inside"] for e in samples if e.get("inside") is not None]
+            lines.append(f"• כל החיזויים של הבוט (גם כאלה שלא נשלחו): טעות חציונית "
+                         f"{statistics.median([e['abs_err_med'] for e in samples]):.0f} דק'"
+                         + (f", {int(round(statistics.mean(ins) * 100))}% בטווח" if ins else ""))
+    s0, s1 = evs[0]["scale"][0], evs[-1]["scale"][1]
     if abs(s1 - s0) >= 0.01:
         lines.append(f"• כיול זמני ההגעה עודכן: {s0:.2f} ← {s1:.2f}")
     names = {"nearby_dbz": ("סף \"גשם באזור\"", " dBZ"), "solo_p": ("סף החיזוי לנקודה", "")}
     for ch in ((lr.get("thr") or {}).get("changes") or []):
-        if ch.get("t", "") >= ev["onset"] and ch["k"] in names:
+        if ch.get("t", "") >= evs[0]["onset"] and ch["k"] in names:
             name, unit = names[ch["k"]]
             fmt = (lambda v: f"{v:.0f}{unit}") if ch["k"] == "nearby_dbz" else (lambda v: f"{round(v * 100)}%")
             lines.append(f"• {name} עודכן: {fmt(ch['from'])} ← {fmt(ch['to'])}")
-    if lr.get("false_alarms"):
-        lines.append(f"• התראות שווא העונה: {lr['false_alarms']} · פספוסים: {lr.get('misses', 0)}")
+    if lr.get("false_alarms") or lr.get("misses"):
+        lines.append(f"• התראות שווא העונה: {lr.get('false_alarms', 0)} · פספוסים: {lr.get('misses', 0)}")
     return lines
 
 

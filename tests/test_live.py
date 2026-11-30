@@ -96,3 +96,19 @@ class LiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UserRainStopsLiveTests(LiveTests):
+    """30.11: כתבת "גשם" ב-19:34, וב-19:37 ההודעה נערכה ל"מגיע בין 19:50 ל-20:23\""""
+
+    def test_no_edit_after_you_reported_rain(self):
+        self.state["learn"] = {"user": [{"t": (T + timedelta(minutes=12)).isoformat(), "kind": "rain"}]}
+        t = T + timedelta(minutes=15)
+        self.assertIsNone(live.update(self.state, res("early"), t, t, "r1", send=self.send))
+        self.assertEqual(self.calls, [])
+        self.assertNotIn("live", self.state)
+
+    def test_rain_report_before_the_alert_does_not_stop_it(self):
+        self.state["learn"] = {"user": [{"t": (T - timedelta(minutes=5)).isoformat(), "kind": "rain"}]}
+        t = T + timedelta(minutes=15)
+        self.assertEqual(live.update(self.state, res("early"), t, t, "r1", send=self.send), "edit")
