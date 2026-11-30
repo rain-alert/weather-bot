@@ -259,7 +259,11 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-const STATUS_URL = 'https://raw.githubusercontent.com/shalomshaked54-web/weather-bot/status/status.json';
+// לפי כתובת האתר (<משתמש>.github.io/<ריפו>), כך שהחלפת שם המשתמש או הריפו לא שוברת את הדשבורד
+const GH = location.hostname.endsWith('.github.io')
+  ? [location.hostname.split('.')[0], location.pathname.split('/')[1] || 'weather-bot']
+  : ['shalomshaked54-web', 'weather-bot'];
+const STATUS_URL = `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/status.json`;
 const T = [32.078, 34.847], $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const bdi = v => `<bdi>${esc(v)}</bdi>`;
