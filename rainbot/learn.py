@@ -134,7 +134,7 @@ def observe(state, raw, radar_time, alert_times=()):
                 if u is not None:       # הדיווח שלך מדויק יותר מהמכ"ם: הוא קובע את זמן ההתחלה
                     onset = parse_ts(u["t"])
                     u["evaluated"] = True
-                event = _evaluate(lr, onset, alert_times)
+                event = _evaluate(lr, onset, alert_times, now_alert_times(state))
                 event["by"] = "user" if u is not None else "radar"
         lr["wet"] = True
         lr.pop("dry_since", None)
@@ -162,7 +162,13 @@ def _expire(lr, now):
     lr["pending"] = keep
 
 
-def _alerts_for(lr, onset, alert_times):
+def now_alert_times(state):
+    """1.12: זמני ההתראות "יורד גשם עכשיו". הן לא התראה מראש, ולא נספרות כ"התראה X דקות לפני"
+    (ב-00:03 נשלחה "יורד גשם" ו-4 דקות אחר כך נרשם "התראה 4 דק' לפני")"""
+    return {x.get("t") for x in (state or {}).get("alerts", []) if x.get("stage") == "now"}
+
+
+def _alerts_for(lr, onset, alert_times, skip=()):
     """ההתראות ששייכות לגשם שהתחיל ב-onset: עד 90 דקות לפני. 30.11: התראה מהגשם הקודם (19:22, לפני
     הגשם של 19:34) נספרה כ"41 דקות לפני" הגשם של 20:03. התראה עד USER_CONTINUE_MIN דקות אחרי תחילת
     הגשם הקודם שייכת לגשם הקודם"""
@@ -170,10 +176,10 @@ def _alerts_for(lr, onset, alert_times):
     prev = [p for p in prev if p and p < onset - timedelta(minutes=1)]
     floor = max(prev) + timedelta(minutes=USER_CONTINUE_MIN) if prev else None
     return [t for t in alert_times if t and timedelta(0) <= onset - t <= timedelta(minutes=90)
-            and (floor is None or t > floor)]
+            and (floor is None or t > floor) and t.isoformat(timespec="seconds") not in skip]
 
 
-def _evaluate(lr, onset, alert_times):
+def _evaluate(lr, onset, alert_times, skip=()):
     samples = []
     matched = []
     for x in lr["pending"]:
@@ -190,7 +196,7 @@ def _evaluate(lr, onset, alert_times):
         matched.append(x)
     lr["pending"] = [x for x in lr["pending"] if parse_ts(x["m"]) and parse_ts(x["m"]) > onset]
     lr["samples"] = (lr["samples"] + samples)[-LEARN_MAX_SAMPLES:]
-    alerted = _alerts_for(lr, onset, alert_times)
+    alerted = _alerts_for(lr, onset, alert_times, skip)
     lead_alert = round((onset - min(alerted)).total_seconds() / 60.0) if alerted else None
     if lead_alert is None:
         lr["misses"] += 1
@@ -307,7 +313,7 @@ def _repair_lull(state, lr):
         if any(ut <= (parse_ts(ev.get("onset")) or ut) for ev in lr["events"]):
             continue        # כבר יש אירוע מאוחר יותר - לא מכניסים אירוע באמצע ההיסטוריה
         u.pop("same_as", None)
-        ev = _evaluate(lr, ut, [a for a in alerts if a and a <= ut])
+        ev = _evaluate(lr, ut, [a for a in alerts if a and a <= ut], now_alert_times(state))
         ev["by"] = "user"
         fixed.append(f"גשם חדש {u['t'][11:16]}")
     return fixed
@@ -322,7 +328,7 @@ def _repair_leads(state, lr):
         on = parse_ts(ev.get("onset"))
         if on is None or ev.get("alert_lead") is None:
             continue
-        ok = _alerts_for({"events": events[:i]}, on, alerts)
+        ok = _alerts_for({"events": events[:i]}, on, alerts, now_alert_times(state))
         lead = round((on - min(ok)).total_seconds() / 60.0) if ok else None
         if lead != ev["alert_lead"]:
             ev["alert_lead"] = lead
@@ -356,7 +362,9 @@ def repair(state):
         lr["repaired"] = 4
         fixed = _repair_lull(state, lr) if done < 2 else []
         fixed += _repair_leads(state, lr) if done < 3 else []
-        return ", ".join(fixed + _repair_undo(state)) or None
+        fixed += _repair_undo(state)
+        fixed += _repair_leads(state, lr) if done == 3 else []      # 1.12: "יורד גשם" לא נספרת מראש
+        return ", ".join(fixed) or None
     lr["repaired"] = 4
     fixed, kept = [], []
     for ev in lr["events"]:
@@ -417,7 +425,7 @@ def user_report(state, kind, t, alert_times=()):
                 entry["radar_lag"] = round((t - on).total_seconds() / 60.0, 1)
             entry["evaluated"] = True
             return "radar_already"
-        ev = _evaluate(lr, t, alert_times)
+        ev = _evaluate(lr, t, alert_times, now_alert_times(state))
         ev["by"] = "user"
         entry["evaluated"] = True
         return "onset"
@@ -486,7 +494,7 @@ def _promote_after(state, lr, undone_t):
         return
     ft = parse_ts(first["t"])
     alerts = [parse_ts(a.get("t")) for a in state.get("alerts", [])]
-    ev = _evaluate(lr, ft, [a for a in alerts if a and a <= ft])
+    ev = _evaluate(lr, ft, [a for a in alerts if a and a <= ft], now_alert_times(state))
     ev["by"] = "family" if first.get("src") == "family" else "user"
 
 
