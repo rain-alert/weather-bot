@@ -65,8 +65,9 @@ def _sheet_candidates(text):
 
 
 def parse_rows(text, codes, now):
-    """CSV של גיליון התשובות -> [(key, code, t)]. עמודה 1: חותמת הזמן של Google, ואז קוד ושעה בטלפון
-    (מילישניות), בכל סדר. שורה בלי קוד מוכר נזרקת"""
+    """CSV של גיליון התשובות -> [(key, מדווח, t)]. עמודה 1: חותמת הזמן של Google, ואז קוד ושעה בטלפון
+    (מילישניות), בכל סדר. הקוד הוא "קוד" או "קוד.מכשיר" (הדף מוסיף מזהה אקראי לכל טלפון), והמדווח
+    הוא כל המחרוזת. שורה בלי קוד מוכר נזרקת"""
     rows = list(csv.reader(io.StringIO(text or "")))
     out = []
     for r in rows[1:]:
@@ -79,8 +80,8 @@ def parse_rows(text, codes, now):
             ms = c[1:] if c[:1] in ("t", "T") else c      # הדף שולח "t1764531600000"
             if ms.isdigit() and len(ms) >= 12:
                 client_t = datetime.fromtimestamp(int(ms) / 1000, TZ)
-            elif c.lower() in codes:
-                code = c.lower()
+            elif c.lower().split(".")[0] in codes:
+                code = c.lower()    # 30.11: קישור אחד לכולם = "קוד.מכשיר". כל מכשיר נספר כאדם נפרד
         if code is None:
             continue
         tol = timedelta(minutes=CLOCK_TOLERANCE_MIN)

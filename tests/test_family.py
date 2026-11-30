@@ -42,6 +42,17 @@ class ParseTests(unittest.TestCase):
         text = "Timestamp,קוד\n01/12/2026 18:00:00,aa11"
         self.assertEqual(family.parse_rows(text, {"aa11"}, T)[0][2], T)
 
+    def test_one_link_for_everyone_counts_each_phone(self):
+        state = {}
+        rows = [("aa11.x7k2", T), ("aa11.x7k2", T + timedelta(minutes=3)), ("aa11.m9q4", T + timedelta(minutes=4)),
+                ("zz99.x7k2", T + timedelta(minutes=4))]
+        self.assertEqual(poll(state, T + timedelta(minutes=5), rows), ["onset", "rate", "confirm"])
+
+    def test_one_link_lone_tap_needs_another_phone(self):
+        state = {"last_near": {"km": None, "t": T.isoformat()}, "learn": {"wet": False}}
+        rows = [("aa11.x7k2", T), ("aa11.m9q4", T + timedelta(minutes=5))]
+        self.assertEqual(poll(state, T + timedelta(minutes=6), rows), ["pending", "onset"])
+
     def test_quoted_gviz_csv_with_t_prefix(self):
         text = f'"Timestamp","קוד","זמן"\n"12/1/2026 18:00:00","ab1cd2","t{int(T.timestamp() * 1000)}"'
         self.assertEqual(family.parse_rows(text, {"ab1cd2"}, T)[0][1:], ("ab1cd2", T))
