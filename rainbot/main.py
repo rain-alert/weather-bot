@@ -209,7 +209,7 @@ def run(dry_run=False, png=None, save_frames=None):
     learn_ev, verify_s, thr_ch = None, None, None
     if not dry_run:
         alert_times = [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
-        if sent:
+        if sent and stage != "now":       # 1.12: "יורד גשם עכשיו" אינה התראה מראש
             alert_times.append(now)
         learn_ev = learn.observe(state, raw, radar_time, alert_times)
         learn.record(state, res, radar_time, sent)

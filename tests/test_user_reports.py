@@ -248,3 +248,22 @@ class UndoPromoteTests(unittest.TestCase):
         self.assertNotIn("same_as", lr["user"][-2])
         self.assertEqual(lr["user"][-1]["same_as"], "2026-12-01T00:07:57+02:00")
         self.assertEqual(lr["misses"], 1)
+
+
+class NowAlertIsNotAWarningTests(unittest.TestCase):
+    """1.12: "יורד גשם" נשלחה ב-00:03, ולחיצת המשפחה ב-00:07 נרשמה "התראה 4 דק' לפני\""""
+
+    def test_now_alert_does_not_count_as_lead(self):
+        t = datetime(2026, 12, 1, 0, 7, 57, tzinfo=TZ)
+        a = datetime(2026, 12, 1, 0, 3, 59, tzinfo=TZ)
+        state = {"alerts": [{"t": a.isoformat(timespec="seconds"), "stage": "now"}]}
+        learn.user_report(state, "rain", t, [a])
+        self.assertIsNone(state["learn"]["events"][-1]["alert_lead"])
+        self.assertEqual(state["learn"]["misses"], 1)
+
+    def test_early_alert_still_counts(self):
+        t = datetime(2026, 12, 1, 0, 7, 57, tzinfo=TZ)
+        a = datetime(2026, 12, 1, 0, 3, 59, tzinfo=TZ)
+        state = {"alerts": [{"t": a.isoformat(timespec="seconds"), "stage": "early"}]}
+        learn.user_report(state, "rain", t, [a])
+        self.assertEqual(state["learn"]["events"][-1]["alert_lead"], 4)
