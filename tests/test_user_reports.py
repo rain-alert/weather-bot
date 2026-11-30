@@ -114,3 +114,36 @@ class RepairTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LullTests(unittest.TestCase):
+    """30.11: "גשם" ב-19:34, הפוגה, "גשם" ב-20:03 נענה "אותו גשם". זה היה גשם חדש"""
+    T1 = datetime(2026, 11, 30, 19, 34, 8, tzinfo=TZ)
+
+    def test_rain_after_half_hour_lull_is_new_rain(self):
+        state = {"last_now_radar": "2026-11-30T19:35:00+02:00"}
+        learn.user_report(state, "rain", self.T1)
+        self.assertEqual(learn.user_report(state, "rain", self.T1 + timedelta(minutes=29)), "onset")
+        self.assertEqual(len(state["learn"]["events"]), 2)
+
+    def test_rain_soon_after_is_still_same_rain(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1)
+        self.assertEqual(learn.user_report(state, "rain", self.T1 + timedelta(minutes=20)), "continued")
+
+    def test_rain_while_radar_still_sees_rain_over_house_is_same_rain(self):
+        state = {"last_now_radar": "2026-11-30T19:55:00+02:00"}
+        learn.user_report(state, "rain", self.T1)
+        self.assertEqual(learn.user_report(state, "rain", self.T1 + timedelta(minutes=29)), "continued")
+
+    def test_repair_recounts_tonights_report_once(self):
+        state = {"alerts": [{"t": "2026-11-30T19:22:04+02:00"}, {"t": "2026-11-30T19:42:06+02:00"}]}
+        learn.user_report(state, "rain", self.T1)
+        st = state["learn"]
+        st["user"].append({"t": "2026-11-30T20:03:03+02:00", "kind": "rain", "evaluated": True,
+                           "same_as": "2026-11-30T19:34:08+02:00"})
+        st["repaired"] = 1
+        self.assertEqual(learn.repair(state), "גשם חדש 20:03")
+        self.assertEqual([e["onset"][11:16] for e in st["events"]], ["19:34", "20:03"])
+        self.assertNotIn("same_as", st["user"][-1])
+        self.assertIsNone(learn.repair(state))

@@ -26,7 +26,8 @@ from .config import (IMMINENT_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      THRESH_DBZ)
 from . import verify
-from .config import LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, USER_MATCH_MIN, USER_SAME_EVENT_MIN, VERIFY_WEIGHT
+from .config import (LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, NOW_CLEAR_FRAMES_MIN, USER_CONTINUE_MIN, USER_MATCH_MIN,
+                     USER_SAME_EVENT_MIN, VERIFY_WEIGHT)
 from .radar import XX, YY
 from .storage import parse_ts
 
@@ -268,6 +269,35 @@ def _user_rain_before(lr, t, minutes=USER_SAME_EVENT_MIN):
     return None
 
 
+def _same_rain(state, prev_rain, t):
+    """30.11: "גשם" שני אחרי הפוגה של חצי שעה נספר כ"אותו גשם" (החלון היה 90 דקות). עכשיו: אותו גשם
+    רק אם הוא עד USER_CONTINUE_MIN דקות אחרי הקודם, או שהמכ"ם ראה גשם מעל הבית ממש לפני"""
+    pt = parse_ts(prev_rain.get("t")) if prev_rain else None
+    if pt is None:
+        return False
+    if t - pt <= timedelta(minutes=USER_CONTINUE_MIN):
+        return True
+    now_radar = parse_ts(state.get("last_now_radar"))
+    return now_radar is not None and t - now_radar < timedelta(minutes=NOW_CLEAR_FRAMES_MIN)
+
+
+def _repair_lull(state, lr):
+    """30.11: "גשם" ב-20:03 אחרי "גשם" ב-19:34 והפוגה נספר כהמשך. מחשב אותו מחדש כהתחלת גשם חדשה"""
+    fixed = []
+    alerts = [parse_ts(x.get("t")) for x in state.get("alerts", [])]
+    for i, u in enumerate(lr.get("user", [])):
+        ut, pt = parse_ts(u.get("t")), parse_ts(u.get("same_as"))
+        if u.get("kind") != "rain" or ut is None or pt is None or ut - pt <= timedelta(minutes=USER_CONTINUE_MIN):
+            continue
+        if any(ut <= (parse_ts(ev.get("onset")) or ut) for ev in lr["events"]):
+            continue        # כבר יש אירוע מאוחר יותר - לא מכניסים אירוע באמצע ההיסטוריה
+        u.pop("same_as", None)
+        ev = _evaluate(lr, ut, [a for a in alerts if a and a <= ut])
+        ev["by"] = "user"
+        fixed.append(f"גשם חדש {u['t'][11:16]}")
+    return fixed
+
+
 def repair(state):
     """29.11: מתקן פעם אחת מצב שנשמר לפני התיקון:
     - אירוע כפול: "גשם" שני שלך עד 90 דקות אחרי הקודם, בלי "יבש" ביניהם, נספר כהתחלת גשם חדשה
@@ -275,10 +305,13 @@ def repair(state):
     - "יבש" שלך באמצע סערה (ירד אצלך בשעה וחצי שלפני) שנספר כהתראת שווא.
     מחזיר תיאור קצר, או None אם לא היה מה לתקן"""
     lr = state.get("learn")
-    if not lr or lr.get("repaired") == 1:
+    if not lr or (lr.get("repaired") or 0) >= 2:
         return None
     lr = _learn(state)
-    lr["repaired"] = 1
+    if (lr.get("repaired") or 0) >= 1:
+        lr["repaired"] = 2
+        return ", ".join(_repair_lull(state, lr)) or None
+    lr["repaired"] = 2
     fixed, kept = [], []
     for ev in lr["events"]:
         on = parse_ts(ev.get("onset"))
@@ -310,6 +343,7 @@ def repair(state):
             lr["user_false"] -= 1
             u["paused"] = True
             fixed.append(f"'יבש' באמצע סערה {u['t'][11:16]}")
+    fixed += _repair_lull(state, lr)
     return ", ".join(fixed) or None
 
 
@@ -322,7 +356,7 @@ def user_report(state, kind, t, alert_times=()):
     entry = {"t": t.isoformat(timespec="seconds"), "kind": kind}
     prev_rain = _user_rain_before(lr, t)
     lr["user"] = (lr["user"] + [entry])[-100:]
-    if kind == "rain" and prev_rain is not None and not lr.get("wet"):
+    if kind == "rain" and prev_rain is not None and not lr.get("wet") and _same_rain(state, prev_rain, t):
         # 29.11: "גשם" שני ב-17:58 אחרי "גשם" ב-17:43 נספר כהתחלה חדשה (ופספוס שני). זה אותו גשם
         entry["evaluated"] = True
         entry["same_as"] = prev_rain["t"]
