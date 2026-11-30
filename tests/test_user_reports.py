@@ -147,3 +147,36 @@ class LullTests(unittest.TestCase):
         self.assertEqual([e["onset"][11:16] for e in st["events"]], ["19:34", "20:03"])
         self.assertNotIn("same_as", st["user"][-1])
         self.assertIsNone(learn.repair(state))
+
+
+class EveningSummaryTests(unittest.TestCase):
+    """30.11: הסיכום אמר "ההתראה הראשונה יצאה 41 דק' לפני" - ההתראה של 19:22 נספרה לגשם של 20:03"""
+    T1 = datetime(2026, 11, 30, 19, 34, 8, tzinfo=TZ)
+    ALERTS = [datetime(2026, 11, 30, 19, 22, 4, tzinfo=TZ), datetime(2026, 11, 30, 19, 42, 6, tzinfo=TZ)]
+
+    def evening(self):
+        state = {}
+        learn.user_report(state, "rain", self.T1, self.ALERTS[:1])
+        learn.user_report(state, "dry", self.T1 + timedelta(minutes=12))
+        learn.user_report(state, "rain", self.T1 + timedelta(minutes=29), self.ALERTS)
+        return state
+
+    def test_alert_of_the_previous_rain_does_not_count(self):
+        ev = self.evening()["learn"]["events"]
+        self.assertEqual([e["alert_lead"] for e in ev], [12, None])
+
+    def test_summary_lists_both_rains(self):
+        lines = learn.summary_lines(self.evening())
+        self.assertTrue(any("19:34" in x and "12 דק'" in x for x in lines))
+        self.assertTrue(any("20:03" in x and "פספוס" in x for x in lines))
+
+    def test_repair_fixes_saved_lead(self):
+        state = self.evening()
+        lr = state["learn"]
+        lr["events"][-1]["alert_lead"] = 41
+        lr["misses"] -= 1
+        lr["repaired"] = 2
+        state["alerts"] = [{"t": a.isoformat()} for a in self.ALERTS]
+        self.assertEqual(learn.repair(state), "התראה לגשם 20:03")
+        self.assertIsNone(lr["events"][-1]["alert_lead"])
+        self.assertIsNone(learn.repair(state))

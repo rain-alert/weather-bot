@@ -39,6 +39,21 @@ def resume(state, now, why):
     return bool(live and live.get("cancelled") and why == "cooldown")
 
 
+def _user_rain_since(state, t):
+    """כתבת "גשם" בטלגרם אחרי t (ולא "יבש" אחריו)"""
+    if t is None:
+        return False
+    for u in reversed(((state.get("learn") or {}).get("user")) or []):
+        ut = parse_ts(u.get("t"))
+        if ut is None or ut < t:
+            return False
+        if u.get("kind") == "dry":
+            return False
+        if u.get("kind") == "rain":
+            return True
+    return False
+
+
 def no_rain_coming(res):
     nc = res.get("nowcast")
     return res["stage"] is None and not res.get("watch") and not (nc and nc["p"] >= NC_MISS_P)
@@ -54,6 +69,11 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
     if not live or live.get("radar") == radar_iso:
         return None
     send = send or telegram.edit_message
+    if _user_rain_since(state, parse_ts(live.get("t"))):
+        # 30.11: כתבת "גשם" ב-19:34, וב-19:37 ההודעה נערכה ל"מגיע בין 19:50 ל-20:23" (המעקב עבר
+        # מהתא הקרוב למערכת רחוקה יותר). כשכבר יורד אצלך, ההודעה המקורית נשארת ולא נערכת יותר
+        state.pop("live", None)
+        return None
     if qualifies(res) and res["stage"] in APPROACH:
         live["miss"] = 0
         if live.get("cancelled"):
