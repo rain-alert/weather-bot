@@ -14,6 +14,7 @@ from . import config, learn
 
 RAIN_WORDS = ("גשם", "יורד", "מטפטף", "טפטוף", "rain")
 DRY_WORDS = ("יבש", "לא יורד", "אין גשם", "dry")
+UNDO_WORDS = ("בטל", "ביטול", "מחק", "undo")    # 30.11: מבטל את הדיווח האחרון שלך
 MAX_AGE_MIN = 120
 
 REPLIES = {
@@ -23,6 +24,8 @@ REPLIES = {
     "noted": "🌤️ נרשם ({t}): יבש אצלך.",
     "continued": "☔ נרשם ({t}): ממשיך לרדת אצלך. זה אותו גשם, לא התחלה חדשה."
                  " (אם הגשם נעצר בינתיים, כתוב \"יבש\" כשהוא נעצר, ו\"גשם\" כשהוא מתחיל שוב)",
+    "undone": "↩️ נרשם ({t}): הדיווח האחרון שלך בוטל, והלמידה חזרה למה שהייתה לפניו.",
+    "nothing": "↩️ אין דיווח אחרון לבטל (רק דיווחים מ-12 השעות האחרונות).",
     "paused": "🌤️ נרשם ({t}): הגשם נעצר אצלך. הסערה עוד באזור, אז זה לא נספר כהתראת שווא.",
 }
 
@@ -31,6 +34,8 @@ def classify(text):
     t = (text or "").strip().lower()
     if not t or len(t) > 40:
         return None
+    if any(w in t for w in UNDO_WORDS):
+        return "undo"
     if any(w in t for w in DRY_WORDS):       # קודם "לא יורד", לפני "יורד"
         return "dry"
     if any(w in t for w in RAIN_WORDS):
@@ -85,7 +90,8 @@ def poll(state, now, alert_times=(), fetch=None, reply=None):
         state["tg_offset"] = offset
     done = []
     for kind, t in sorted(reports, key=lambda r: r[1]):
-        what = learn.user_report(state, kind, t, alert_times)
+        what = (learn.undo_report(state, t) if kind == "undo"
+                else learn.user_report(state, kind, t, alert_times))
         done.append((kind, what))
         if what in REPLIES:
             reply(REPLIES[what].format(t=t.strftime("%H:%M")))

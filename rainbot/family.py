@@ -96,7 +96,8 @@ def parse_rows(text, codes, now):
 
 
 def _reports(lr):
-    return [(parse_ts(u.get("t")), u) for u in lr.get("user", []) if u.get("kind") == "rain" and parse_ts(u.get("t"))]
+    return [(parse_ts(u.get("t")), u) for u in lr.get("user", []) if u.get("kind") == "rain" and not u.get("undone")
+            and parse_ts(u.get("t"))]
 
 
 def _new_rain_ok(state, lr, t):

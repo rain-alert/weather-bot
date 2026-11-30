@@ -44,6 +44,8 @@ def _user_rain_since(state, t):
     if t is None:
         return False
     for u in reversed(((state.get("learn") or {}).get("user")) or []):
+        if u.get("undone"):
+            continue
         ut = parse_ts(u.get("t"))
         if ut is None or ut < t:
             return False
