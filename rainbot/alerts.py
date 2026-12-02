@@ -6,9 +6,9 @@ from . import ims
 from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, THRESH_DBZ,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
-                     HEAVY_PREV_MAX_DBZ, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
+                     HEAVY_PREV_MAX_DBZ, INDICATION_DRY_H, REALERT_VALID_MIN, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
                      RAIN_END_MAX_AGE_H, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
-                     WATCH_MIN_QUALITY)
+                     WATCH_MIN_QUALITY, WATCH_MIN_SCORE)
 from .storage import parse_ts
 
 
@@ -32,6 +32,9 @@ def send_decision(state, stage, now, radar_iso=None, peak=None):
         return True, "new_episode"
     if rank > last_rank:
         return True, "escalation"                     # החמרה: early -> imminent -> now
+    realert = parse_ts(state.get("realert"))
+    if stage != "now" and realert is not None and now - realert <= timedelta(minutes=REALERT_VALID_MIN):
+        return True, "forecast_changed"               # 2.12: זמן ההגעה זז הרבה מאז ההודעה הקודמת
     if last_stage == "now" and stage != "now":
         # הגשם מעל הגבעה נגמר וגל חדש מתקרב: לא מחכים לסוף ההשתקה
         now_seen = parse_ts(state.get("last_now_seen")) or last
@@ -43,10 +46,20 @@ def send_decision(state, stage, now, radar_iso=None, peak=None):
         if (radar_iso and now_radar is not None
                 and parse_ts(radar_iso) - now_radar >= timedelta(minutes=NOW_CLEAR_FRAMES_MIN)):
             return True, "new_wave"
-    if now - last >= timedelta(minutes=COOLDOWN_MIN):
+    if stage == "now" and last_stage == "now":
+        # 2.12: גשם רציף. "יורד גשם" נשלח שוב רק אחרי הפסקה (גל חדש), לא כל 90 דקות. בלילה נשלחו
+        # "יורד גשם" ב-03:05 (סוף ההשתקה) ושוב ב-03:12 ("מתחזק"), וכך גם ב-12:22 וב-12:42
+        now_seen = parse_ts(state.get("last_now_seen"))
+        now_radar = parse_ts(state.get("last_now_radar"))
+        gap = (now_seen is not None and now - now_seen >= timedelta(minutes=NOW_CLEAR_MIN)) or (
+            radar_iso and now_radar is not None
+            and parse_ts(radar_iso) - now_radar >= timedelta(minutes=NOW_CLEAR_FRAMES_MIN))
+        if gap:
+            return True, "new_wave"
+    elif now - last >= timedelta(minutes=COOLDOWN_MIN):
         return True, "cooldown_over"
-    # 3.2: באמצע הגשם הוא הפך לחזק, וההתראה האחרונה הייתה על גשם חלש/בינוני
-    if (stage == "now" and peak is not None and peak >= HEAVY_DBZ
+    # 3.2: באמצע הגשם הוא הפך לחזק, וההתראה האחרונה הייתה על גשם חלש/בינוני. 2.12: פעם אחת בכל גשם
+    if (stage == "now" and peak is not None and peak >= HEAVY_DBZ and not state.get("intensified")
             and (state.get("last_alert_peak") or 0.0) <= HEAVY_PREV_MAX_DBZ):
         return True, "intensify"
     return False, "cooldown"
@@ -66,6 +79,13 @@ def update_state(state, res, now, radar_time, sent, delivery=None):
                      last_alert_peak=res.get("peak_dbz"))
         if stage == "now":
             state["last_now_alert"] = now.isoformat()
+        state.pop("realert", None)
+        # 2.12: "מתחזק" פעם אחת בכל גשם. גשם חדש (התראה שאינה "כעת", או "כעת" של גל חדש) מאפס
+        why = res.get("sent_why")
+        if why == "intensify":
+            state["intensified"] = True
+        elif stage != "now" or why in ("new_wave", "new_episode", "first"):
+            state.pop("intensified", None)
         alert = {"t": now.isoformat(timespec="seconds"), "stage": stage,
                  "src": res["src"], "eta": res["eta"], "score": res["score"]}
         if res.get("boost"):
@@ -206,19 +226,52 @@ def mark_rain_end(state, now, delivered):
         state["rain_ended_at"] = now.isoformat(timespec="seconds")
 
 
+def indication_candidate(res):
+    """2.12: גם מערכת בשלב "מוקדמת" שלא עברה את סף הוודאות (ציון 2) היא מועמדת לזיהוי מוקדם.
+    בלילה של 1-2.12 מערכת התקרבה מ-20 ק"מ (הגעה בעוד 30-80 דק') והוחזקה שעה בציון 2"""
+    if res.get("watch") or res["stage"] != "early" or qualifies(res) or not res.get("eta"):
+        return res
+    if res.get("src") not in (None, "system") or res.get("eta_mid") is None:
+        return res
+    m = res.get("motion") or {}
+    res["watch"] = {"eta": res["eta"], "eta_mid": res["eta_mid"], "score": res["score"],
+                    "checks": res.get("checks") or {}, "quality": m.get("quality", 0.0),
+                    "peak_dbz": res.get("peak_dbz") or THRESH_DBZ, "front_km": res.get("front_km") or 0.0,
+                    "cluster_km2": res.get("cluster_km2") or 0.0, "trend": res.get("trend"),
+                    "forecast_agree": res.get("forecast_agree"), "from_early": True}
+    return res
+
+
+def dry_spell(state, now, hours=INDICATION_DRY_H):
+    """2.12: לא ירד גשם אצלך (מכ"ם "כעת" או דיווח "גשם") ולא נשלחה התראה כבר כמה שעות"""
+    limit = now - timedelta(hours=hours)
+    for key in ("last_alert", "last_now_seen"):
+        t = parse_ts(state.get(key))
+        if t and t > limit:
+            return False
+    for u in ((state.get("learn") or {}).get("user") or []):
+        t = parse_ts(u.get("t"))
+        if u.get("kind") == "rain" and not u.get("undone") and t and t > limit:
+            return False
+    return True
+
+
 def watch_ok(res):
-    """3.2: האם מועמד ה"מעקב" עומד בכל התנאים המחמירים"""
+    """3.2: האם מועמד ה"זיהוי המוקדם" (לשעבר "מעקב") עומד בכל התנאים.
+    2.12: ציון 2 מספיק (נשלח רק אחרי כמה שעות בלי גשם, וצריך גם הסכמה של התחזית)"""
     w = res.get("watch")
-    return bool(w and w["score"] >= 3 and w["quality"] >= WATCH_MIN_QUALITY
+    return bool(w and w["score"] >= WATCH_MIN_SCORE and w["quality"] >= WATCH_MIN_QUALITY
                 and w["cluster_km2"] >= WATCH_MIN_AREA_KM2 and w.get("trend") != "down"
                 and w.get("forecast_agree") is True)
 
 
 def watch_decision(state, res, now):
-    """3.2: "מעקב" - מערכת גשם בים, 45-90 דקות לפני הגעה. לכל היותר פעם ב-3 שעות, ולא אחרי התראה
-    רגילה ב-90 הדקות האחרונות (אז כבר יודעים)"""
+    """3.2: "זיהוי מוקדם" (לשעבר "מעקב") - מערכת גשם בדרך, 45-90 דקות לפני הגעה. 2.12: רק אחרי 6 שעות
+    בלי גשם ובלי התראות, לכל היותר פעם ב-3 שעות"""
     if qualifies(res) or not watch_ok(res):
         return False
+    if not dry_spell(state, now):
+        return False      # 2.12: באמצע יום גשום זה רק רעש, יש כבר התראות רגילות
     lw = parse_ts(state.get("last_watch"))
     if lw and now - lw < timedelta(minutes=WATCH_GAP_MIN):
         return False

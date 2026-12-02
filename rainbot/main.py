@@ -120,6 +120,9 @@ def run(dry_run=False, png=None, save_frames=None):
     fixed = learn.repair(state)
     if fixed:
         print(f"תיקון הלמידה: {fixed}")
+    fixed = learn.repair_2dec(state)
+    if fixed:
+        print(f"תיקון הלמידה (2.12): {fixed}")
     fb = None
     if not dry_run:     # 3.2: הדיווחים שלך מטלגרם ("גשם" / "יבש")
         fb = feedback.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])
@@ -167,6 +170,7 @@ def run(dry_run=False, png=None, save_frames=None):
     res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
     alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"))
+    alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
     raw = fields[-1]
 
     if health == "up":
@@ -196,6 +200,7 @@ def run(dry_run=False, png=None, save_frames=None):
             delivery = telegram.deliver(png_bytes, msg)
             sent = delivery != "fail"
             sent_why, hold = (why, None) if sent else (None, "send_failed")
+            res["sent_why"] = sent_why
 
     # ---------------------------------------------------------- הודעה חיה (3.2)
     live_act = None

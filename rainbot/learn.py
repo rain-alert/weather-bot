@@ -24,7 +24,7 @@ import numpy as np
 
 from .config import (IMMINENT_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
-                     THRESH_DBZ)
+                     SPREAD_DAYS, SPREAD_MAX_LEAD_MIN, THRESH_DBZ)
 from . import verify
 from .config import (LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, NOW_CLEAR_FRAMES_MIN, USER_CONTINUE_MIN, USER_MATCH_MIN,
                      USER_SAME_EVENT_MIN, VERIFY_WEIGHT)
@@ -80,6 +80,8 @@ def apply(res, state):
     w = res.get("watch")
     if w and w.get("eta"):
         w["eta"] = tuple(int(round(x * p["system"]["eta_scale"])) for x in w["eta"])
+        if w.get("eta_mid") is not None:
+            w["eta_mid"] = int(round(w["eta_mid"] * p["system"]["eta_scale"]))
     return res
 
 
@@ -216,6 +218,36 @@ def _evaluate(lr, onset, alert_times, skip=()):
     return ev
 
 
+def _recent_samples(ss):
+    """דגימות לחישוב רוחב הטווח: חיזוי עד SPREAD_MAX_LEAD_MIN קדימה, מ-SPREAD_DAYS הימים האחרונים"""
+    times = [parse_ts(s.get("m")) for s in ss]
+    newest = max((t for t in times if t), default=None)
+    if newest is None:
+        return []
+    return [s for s, t in zip(ss, times) if t and newest - t <= timedelta(days=SPREAD_DAYS)
+            and s["raw"] <= SPREAD_MAX_LEAD_MIN][-40:]
+
+
+def repair_2dec(state):
+    """2.12: תיקון חד-פעמי (ובטוח להרצה חוזרת) של מה שנלמד באירוע 1-2.12:
+    - רוחב הטווח הגיע ל-2.0 (המקסימום) -> חוזר לנקודת ההתחלה 1.3 (המקסימום החדש 1.6)
+    - "גשם באזור" ב-07:50 וב-08:50 נספרו כהתראות שווא, אבל ירד אז גשם (דיווחת ב-07:44, המשפחה ב-08:33).
+      בגללם הסף עלה מ-25 ל-28, והגשם של 14:57 עבר בלי התראה. המקרים נמחקים והסף חוזר ל-25"""
+    lr = state.get("learn")
+    if not lr:
+        return None
+    fixed = []
+    sysp = (lr.get("params") or {}).get("system")
+    if sysp and float(sysp.get("spread", 0)) > LEARN_SPREAD_RANGE[1] + 1e-6:
+        sysp["spread"] = LEARN_SEED["system"]["spread"]
+        fixed.append(f"רוחב הטווח -> {sysp['spread']}")
+    from . import thresholds
+    removed = thresholds.drop_rainy_negatives(state)
+    if removed:
+        fixed.append(f"{removed} מקרי 'גשם באזור' בזמן גשם")
+    return ", ".join(fixed) or None
+
+
 def _refit(lr, update_spread=True):
     """מחשב מחדש את הפרמטרים מהדגימות (חציון משוקלל, כיווץ לכיוון נקודת ההתחלה, גבולות).
     זמני הגעה: דגימות "הגשם התחיל אצלך" (משקל 1) + דגימות אימות מכל פריים (משקל 0.25, רק למערכות).
@@ -239,8 +271,11 @@ def _refit(lr, update_spread=True):
         if len(vs) >= LEARN_MIN_SAMPLES:
             a = verify.weighted_median([v["a"] for v in vs], [v["q"] for v in vs])
             rot = float(np.clip(a * len(vs) / (len(vs) + LEARN_ROT_PRIOR_N), *LEARN_ROT_RANGE))
-        if update_spread and len(ss) >= LEARN_MIN_SAMPLES:
-            cov = float(np.mean([s["inside"] for s in ss[-40:]]))
+        # 2.12: הרוחב נקבע רק מדגימות עדכניות (3 ימים) של חיזוי עד שעה קדימה. החטאות ישנות של מערכת
+        # רחוקה (טעות של +50 דקות מ-1.12 בלילה) נשארו ב-40 האחרונות והרחיבו את הטווח עד המקסימום
+        recent = _recent_samples(ss)
+        if update_spread and len(recent) >= LEARN_MIN_SAMPLES:
+            cov = float(np.mean([s["inside"] for s in recent]))
             if cov < 0.7:
                 spread *= 1.15
             elif cov > 0.92:

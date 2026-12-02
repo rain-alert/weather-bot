@@ -95,7 +95,10 @@ class SendDecisionTests(unittest.TestCase):
         st = after_alert("now", t)
         bot.update_state(st, res_for("now"), at("2026-11-06T23:35:28"), t, sent=False)
         self.assertEqual(bot.send_decision(st, "now", at("2026-11-06T23:40:28")), (False, "cooldown"))
-        self.assertEqual(bot.send_decision(st, "now", at("2026-11-06T23:40:30")), (True, "cooldown_over"))
+        # 2.12: הגשם נמשך (נראה מעל הבית לפני 5 דקות), אז גם אחרי 90 דקות לא שולחים שוב "יורד גשם"
+        self.assertEqual(bot.send_decision(st, "now", at("2026-11-06T23:40:30")), (False, "cooldown"))
+        # ואחרי הפסקה של 20 דקות בלי גשם מעל הבית - זה גל חדש
+        self.assertEqual(bot.send_decision(st, "now", at("2026-11-06T23:56:00")), (True, "new_wave"))
 
     def test_low_score_detection_does_not_extend_episode(self):
         # ב-2.7 כל זיהוי (גם בציון 2) האריך את האירוע. ב-3.0 רק זיהוי שעובר את הסף.

@@ -17,7 +17,7 @@
 """
 from datetime import timedelta
 
-from .config import NC_SOLO_P, NEARBY_DBZ, THR_LEARN
+from .config import NC_SOLO_P, NEARBY_DBZ, RAIN_REPORT_BEFORE_MIN, THR_LEARN
 from .storage import parse_ts
 
 DEFAULTS = {"nearby_dbz": NEARBY_DBZ, "solo_p": NC_SOLO_P}
@@ -77,7 +77,7 @@ def step(state, res, radar_time, wet):
                     new_cases.append((k, {"t": event["onset"], "v": round(max(vs), 2), "y": 1}))
             for x in before:            # מה שקדם לגשם הזה הוא לא התראת שווא
                 x["used"] = True
-    new_cases += _resolve_negatives(t, radar_time)
+    new_cases += _resolve_negatives(t, radar_time, _rain_reports(state))
     for k, c in new_cases:
         t["cases"][k] = (t["cases"][k] + [c])[-THR_LEARN["max_cases"]:]
     changes = []
@@ -88,7 +88,42 @@ def step(state, res, radar_time, wet):
     return changes
 
 
-def _resolve_negatives(t, now):
+def _rain_reports(state):
+    """זמני הדיווחים "גשם" (שלך ושל המשפחה), בלי דיווחים שבוטלו"""
+    out = []
+    for u in ((state.get("learn") or {}).get("user") or []):
+        ut = parse_ts(u.get("t"))
+        if u.get("kind") == "rain" and not u.get("undone") and ut:
+            out.append(ut)
+    return out
+
+
+def _during_rain(xt, reports):
+    """2.12: היה דיווח "גשם" בשעה שלפני האות או ב-90 הדקות שאחריו -> ירד גשם, זו לא התראת שווא.
+    ב-07:50 וב-08:50 נספרו "גשם באזור" כהתראות שווא בזמן שירד גשם (דיווחים 07:44, 08:33)"""
+    return any(timedelta(minutes=-RAIN_REPORT_BEFORE_MIN) <= r - xt <= timedelta(minutes=90) for r in reports)
+
+
+def drop_rainy_negatives(state):
+    """2.12: תיקון חד-פעמי: מוחק מקרים שליליים של "גשם באזור" שהיו בזמן גשם, ומחזיר את הסף לברירת המחדל
+    אם הוא עלה בגללם. מחזיר כמה מקרים נמחקו"""
+    t = ((state.get("learn") or {}).get("thr"))
+    if not t:
+        return 0
+    reports = _rain_reports(state)
+    cases = t.get("cases", {}).get("nearby_dbz") or []
+    keep = [c for c in cases if c.get("y") != 0 or not parse_ts(c.get("t"))
+            or not _during_rain(parse_ts(c["t"]), reports)]
+    removed = len(cases) - len(keep)
+    if removed:
+        t["cases"]["nearby_dbz"] = keep
+        vals = t.setdefault("values", {})
+        if float(vals.get("nearby_dbz", NEARBY_DBZ)) > NEARBY_DBZ:
+            vals["nearby_dbz"] = NEARBY_DBZ
+    return removed
+
+
+def _resolve_negatives(t, now, reports=()):
     """אותות שעברו 90 דקות בלי גשם -> מקרה שלילי אחד לשעה לכל סף (האות הגבוה בשעה הזו)"""
     out = []
     keep = []
@@ -96,8 +131,10 @@ def _resolve_negatives(t, now):
     for x in t["sig"]:
         xt = parse_ts(x["t"])
         if xt and now - xt > timedelta(minutes=90) and not x.get("used") and not x.get("wet"):
-            ripe.append(x)
             x["used"] = True
+            if _during_rain(xt, reports):
+                continue
+            ripe.append(x)
         keep.append(x)
     for k in DEFAULTS:
         vs = [(parse_ts(x["t"]), x[k]) for x in ripe if x.get(k) is not None]
