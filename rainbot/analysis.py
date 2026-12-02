@@ -8,7 +8,7 @@ from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEARBY_DBZ, NEARBY_KM,
                      CELL_HIT_SPREAD, CELL_KM, CELL_MAX_CELLS, CELL_MAX_ETA_MIN, CELL_MAX_SPEED_KMH,
                      CELL_MIN_APPROACH_KMH, CELL_MIN_CELLS, CELL_MIN_DBZ, CELL_NOW_STRONG_DBZ,
                      CELL_PEAK_DBZ, CELL_SANITY_ANGLE_DEG, CELL_SANITY_SPEED_RATIO, CELL_ZONE_KM,
-                     CLOSE_RAIN_KM, EARLY_MIN, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
+                     CLOSE_RAIN_KM, EARLY_MIN, RAIN_END_UPWIND_KM, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
                      MIN_CELLS, MIN_CORR, MIN_SCORE_CELL, MIN_SCORE_CELL_NOW_STRONG, MIN_SCORE_SYSTEM,
                      MIN_SPEED_KMH, NOW_RADIUS_KM, PERSIST_MIN_CELLS, POPUP_CLEAR_DBZ, POPUP_EDGE_KM,
                      POPUP_MAX_SPEED_KMH, POPUP_PEAK_DBZ, SPEED_UNCERTAINTY, SPREAD_PER_KM, STAGE_RANK,
@@ -218,6 +218,13 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     weights = [motion_weights(c) for c in cleaned]
     motion = estimate_motion(weights, times)
     res["motion"] = motion
+    # 2.12: גשם במרחק עד 20 ק"מ "במעלה הזרם" (בצד שממנו הגשם מגיע). ב-19:30 נשלח "הגשם נגמר" כשגשם
+    # 17 ק"מ ממערב נע אלינו ב-38 קמ"ש, וב-19:35 כבר ירד שוב
+    res["diag"]["upwind20_km"] = None
+    if motion and motion["speed"] > 0:
+        up = (raw >= CELL_MIN_DBZ) & (dist <= RAIN_END_UPWIND_KM) & ((XX * motion["vx"] + YY * motion["vy"]) < 0)
+        if up.any():
+            res["diag"]["upwind20_km"] = round(float(dist[up].min()), 1)
 
     if res["stage"] is None and motion and motion["speed"] >= MIN_SPEED_KMH:
         mid = predict_eta(latest, motion)
@@ -551,4 +558,11 @@ def analyze(fields, times, spread=1.0, rot=0.0, thr=None):
                        score=c["score"], checks={}, min_score=c["min_score"], cell=c,
                        trend=c["trend"], peaks=c["peaks"],
                        motion_used={"vx": c["vx"], "vy": c["vy"], "speed": c["speed"]})
+    house = res["diag"].get("max_dbz_4km") or 0.0
+    if res["src"] == "cell" and res["stage"] == "now" and house < THRESH_DBZ:
+        # 2.12: תא "מעל הבית" לפי העיגול שלו, אבל במכ"ם אין גשם עד 4 ק"מ מהבית. ב-20:07 נשלח "גשם חזק
+        # עכשיו" כשמרכז התא (41 dBZ) היה 10 ק"מ מכאן ולא ירד אצלך. זה "בעוד דקות ספורות", לא "יורד עכשיו"
+        res.update(stage="imminent", eta=(0, 15), eta_mid=5, cell_not_over=True)
+    elif res["stage"] == "now" and house > 0:
+        res["peak_dbz"] = house     # 2.12: העוצמה של הגשם שמעליך, לא של ליבת התא
     return res

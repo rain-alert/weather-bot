@@ -207,3 +207,59 @@ class LearningFixTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CellNotOverHouseTests(unittest.TestCase):
+    """20:07: "גשם חזק עכשיו" כשמרכז התא (41 dBZ) היה 10 ק"מ מכאן ולא ירד גשם עד 4 ק"מ"""
+
+    def run_with_cell(self, field):
+        import numpy as np
+        from unittest import mock
+        from rainbot import analysis
+        times = [1764700000 + 600 * k for k in range(4)]
+        fields = [field.astype(np.float32)] * 4
+        cell = {"alert": {"stage": "now", "min_score": 2, "eta": (0, 0), "eta_mid": 0, "score": 3, "dist": 10.5,
+                          "edge_km": 2.0, "peak": 41.0, "area_km2": 60.0, "vx": 39.0, "vy": 0.0, "speed": 39.0,
+                          "n": 4, "adj": True, "popup": False, "trend": "up", "peaks": [30, 35, 41]},
+                "dbg": {"why": "ok"}, "draw": []}
+        with mock.patch.object(analysis, "analyze_cells", return_value=cell):
+            return analysis.analyze(fields, times)
+
+    def blob(self, cx, r, dbz):
+        from rainbot.radar import XX, YY
+        import numpy as np
+        f = np.zeros(XX.shape, np.float32)
+        f[(XX - cx) ** 2 + YY ** 2 <= r * r] = dbz
+        return f
+
+    def test_cell_without_rain_near_house_is_not_now(self):
+        r = self.run_with_cell(self.blob(10.5, 3.0, 41.0))
+        self.assertEqual(r["src"], "cell")
+        self.assertEqual(r["stage"], "imminent")
+        self.assertTrue(r["cell_not_over"])
+
+    def test_cell_over_house_uses_house_strength(self):
+        f = self.blob(10.5, 3.0, 41.0) + self.blob(0.0, 2.0, 25.0)
+        r = self.run_with_cell(f)
+        self.assertEqual(r["stage"], "now")
+        self.assertEqual(r["peak_dbz"], 25.0)
+        # 25 dBZ מעל הבית: לא "מתחזק", גם כשליבת התא 41
+        st = {"last_alert": "2026-12-02T19:42:00+02:00", "last_stage": "now", "last_alert_peak": 32.0,
+              "last_rain_seen": "2026-12-02T20:02:00+02:00", "last_now_seen": "2026-12-02T20:02:00+02:00"}
+        t = datetime(2026, 12, 2, 20, 7, tzinfo=TZ)
+        self.assertFalse(alerts.send_decision(st, "now", t, None, r["peak_dbz"])[0])
+
+
+class RainEndUpwindTests(unittest.TestCase):
+
+    def test_no_rain_end_while_fast_rain_approaches(self):
+        t0 = datetime(2026, 12, 2, 18, 40, tzinfo=TZ)
+        st = {"last_now_alert": iso(t0), "last_now_seen": iso(t0)}
+        t = t0 + timedelta(minutes=50)
+        base = {"stage": None, "diag": {"max_dbz_10km": 0.0, "upwind20_km": None},
+                "motion": {"speed": 38.0, "vx": 38.0, "vy": 0.0}}
+        self.assertTrue(alerts.rain_end_decision(st, base, t))
+        coming = {**base, "diag": {"max_dbz_10km": 0.0, "upwind20_km": 17.0}}
+        self.assertFalse(alerts.rain_end_decision(st, coming, t))
+        slow = {**coming, "motion": {"speed": 10.0, "vx": 10.0, "vy": 0.0}}
+        self.assertTrue(alerts.rain_end_decision(st, slow, t))
