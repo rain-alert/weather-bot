@@ -105,9 +105,9 @@ class WatchTests(unittest.TestCase):
     def test_watch_message(self):
         r = self.analyzed(far_system(), wet_forecast())
         msg = messages.watch_message(r, RT, RT)
-        self.assertIn("מעקב", msg)
+        self.assertIn("זיהוי מוקדם", msg)
         self.assertIn("ממערב", msg)
-        self.assertIn("התראה מוקדמת", msg)
+        self.assertIn("זיהוי ראשון", msg)
         self.assertLess(len(msg), 1000)
 
     def test_headsup_is_skipped_after_watch(self):
@@ -287,8 +287,9 @@ class WordingTests(unittest.TestCase):
 
     def test_alerts_show_clock_time_and_minutes(self):
         msg = self.all_messages()["system_early"]
-        self.assertIn("בין 20:15 ל-20:30", msg)
-        self.assertIn("בעוד 15-30 דק'", msg)
+        # 2.12: "בעוד ~X דק'" מהחציון, ובסוגריים טווח צר סביבו (לא כל p10-p90)
+        self.assertIn("בעוד ~22 דק'", msg)
+        self.assertIn("בין 20:17 ל-20:27", msg)
         self.assertIn("ממערב", msg)
         self.assertIn("מתחזק", msg)
         self.assertIn("ודאות גבוהה", msg)
@@ -351,7 +352,7 @@ class RunWatchTests(unittest.TestCase):
             self.assertEqual(main.run(), 0)
             self.assertEqual(main.run(), 0)
         self.assertEqual(post.call_count, 1)
-        self.assertIn("מעקב", post.call_args.kwargs["json"]["text"])
+        self.assertIn("זיהוי מוקדם", post.call_args.kwargs["json"]["text"])
         st = storage.load_state()
         self.assertIn("last_watch", st)
         self.assertNotIn("last_alert", st)          # מעקב לא נחשב התראה ולא משפיע על ההשתקה

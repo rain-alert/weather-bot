@@ -12,7 +12,8 @@ import math
 from datetime import datetime, timedelta
 
 from .analysis import compass, dbz_to_mmh, intensity_label
-from .config import NC_MISS_P, THRESH_DBZ, VERSION
+from .config import (CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, IMMINENT_MIN, NC_MISS_P, NEARBY_DBZ,
+                     THRESH_DBZ, VERSION)
 
 FOOTER_LINK = "<a href=\"https://www.rainviewer.com\">Weather data by Rain Viewer</a>"
 FOOTERS = {"rainviewer": FOOTER_LINK,
@@ -40,12 +41,32 @@ def arrival_text(now, lo, hi):
     return f"בין {a} ל-{b}"
 
 
-def minutes_text(lo, hi):
-    if hi <= 1:
-        return "ממש עכשיו"
-    if abs(hi - lo) < 5:
-        return f"בעוד כ-{max(1, round((lo + hi) / 2))} דק'"
-    return f"בעוד {lo}-{hi} דק'"
+def display_eta(eta, eta_mid, age_min):
+    """2.12: זמן ההגעה כפי שמוצג: (בעוד כמה דקות, תחילת הטווח, סוף הטווח), בדקות מעכשיו.
+    החיזוי מחזיק טווח של 80% מהתרחישים (p10-p90), ובבוקר 2.12 הוא הגיע ל-17-61 ו-2-61 דקות: נכון,
+    אבל חסר תועלת. מציגים את החציון, וסביבו טווח צר (5-10 דקות לכל צד) שהוא בערך רבע מהטווח המלא.
+    לפי הנתונים של 2.12, החציון היה בטווח 10 דקות מהזמן האמיתי בערך בחצי עד שני שליש מהמקרים"""
+    lo, hi = eta
+    mid = eta_mid if eta_mid is not None else (lo + hi) / 2.0
+    mid = max(0, int(round(mid - age_min)))
+    half = int(min(DISPLAY_HALF_MAX, max(DISPLAY_HALF_MIN, round((hi - lo) / 4.0))))
+    return mid, max(0, mid - half), mid + half
+
+
+def eta_line(now, mid, lo, hi, prefix="מגיע"):
+    """שורת הזמן: ⏱️ מגיע בעוד ~15 דק' (בין 10:20 ל-10:35)"""
+    if mid <= 1:
+        return f"⏱️ {prefix} <b>ממש עכשיו</b>"
+    return f"⏱️ {prefix} <b>בעוד ~{mid} דק'</b> ({arrival_text(now, lo, hi)})"
+
+
+def close_rain(res):
+    """2.12: גשם ממש קרוב (עד 4 ק"מ, מעל סף "גשם באזור"). ב-07:40 נכתב "מגיע בעוד 15-52 דק'" כשגשם כבר היה
+    3 ק"מ מהבית (החיזוי עקב אחרי אזור גשם רחוק יותר), וב-07:44 התחיל לרדת"""
+    d = (res.get("diag") or {})
+    v = d.get("max_dbz_4km")
+    thr = res.get("nearby_thr", NEARBY_DBZ)
+    return v is not None and v >= thr
 
 
 def _hhmm(iso):
@@ -116,6 +137,11 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     dbz = res.get("peak_dbz") or THRESH_DBZ
     age_min = max(0.0, (now - radar_time).total_seconds() / 60.0)
 
+    shown = None
+    if stage != "now" and res.get("eta"):
+        shown = display_eta(res["eta"], res.get("eta_mid"), age_min)
+    close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > IMMINENT_MIN
+
     if why == "intensify":
         head = "⛈️ <b>הגשם מתחזק: גשם חזק עכשיו בגבעת שמואל</b>"
     elif popup:
@@ -125,6 +151,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         head = "☔ <b>יורד גשם בגבעת שמואל</b>" if not is_cell else "☔ <b>תא גשם מעל גבעת שמואל</b>"
     elif res.get("nearby"):
         head = f"🌦️ <b>גשם באזור, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
+    elif stage == "imminent" and shown and shown[0] > 1:
+        # 2.12: הכותרת מאותו מספר כמו שורת הזמן (ב-08:37: "בעוד כמה דקות" עם טווח של 10-77 דק')
+        what = "תא גשם מגיע" if is_cell else "גשם"
+        head = f"⚠️ <b>{what} בעוד דקות ספורות (~{shown[0]} דק')</b>"
     elif stage == "imminent":
         head = "⚠️ <b>גשם בעוד כמה דקות</b>" if not is_cell else "⚠️ <b>תא גשם מגיע בעוד כמה דקות</b>"
     else:
@@ -135,9 +165,11 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         lines.append(f"⏱️ <b>עלול להתחיל בכל רגע</b> · התא נמצא {res['front_km']:.0f} ק\"מ מכאן")
     elif res.get("nearby"):
         lines.append("⏱️ <b>עלול להגיע בכל רגע</b> · הגשם לא זז בכיוון ברור, אז אין זמן הגעה מדויק")
-    elif stage != "now":
-        lo, hi = (max(0, int(round(x - age_min))) for x in res["eta"])
-        lines.append(f"⏱️ מגיע <b>{arrival_text(now, lo, hi)}</b> ({minutes_text(lo, hi)})")
+    elif close:
+        lines.append(f"⏱️ <b>עלול להתחיל בכל רגע</b> · יש גשם במרחק של עד {CLOSE_RAIN_KM:.0f} ק\"מ מכאן")
+        lines.append(eta_line(now, *shown, prefix="הגשם העיקרי"))
+    elif shown:
+        lines.append(eta_line(now, *shown))
     lines.append(intensity_line(dbz, res.get("trend")))
     if stage != "now" and not popup and m:
         lines.append(direction_line(m, res["front_km"], is_cell))
@@ -176,8 +208,9 @@ def watch_message(res, radar_time, now):
     w = res["watch"]
     age_min = max(0.0, (now - radar_time).total_seconds() / 60.0)
     lo, hi = (max(0, int(round(x - age_min))) for x in w["eta"])
-    lines = ["🔭 <b>מעקב: מערכת גשם בדרך לגבעת שמואל</b>", "",
-             f"⏱️ אם תמשיך כך, תגיע <b>{arrival_text(now, lo, hi)}</b> ({minutes_text(lo, hi)})",
+    mid = max(0, int(round((w.get("eta_mid") if w.get("eta_mid") is not None else (lo + hi) / 2) - age_min)))
+    lines = ["🔭 <b>זיהוי מוקדם: מערכת גשם בדרך לגבעת שמואל</b>", "",
+             f"⏱️ אם תמשיך כך, תגיע <b>בעוד כ-{mid} דק'</b> (בערך {arrival_text(now, lo, hi)})",
              intensity_line(w["peak_dbz"], w.get("trend"))]
     if res.get("motion"):
         lines.append(direction_line(res["motion"], w["front_km"]))
@@ -185,7 +218,8 @@ def watch_message(res, radar_time, now):
     if ncl:
         lines.append(ncl)
     lines += ["📡 תחזית המודלים מסכימה שיירד גשם באותו זמן",
-              "ℹ️ זו התראה מוקדמת. כשהגשם יתקרב תגיע התראה עם זמן מדויק.", "", _footer(radar_time)]
+              "ℹ️ זה רק זיהוי ראשון, הזמן עוד לא מדויק. כשהגשם יתקרב תגיע התראה עם זמן מדויק.", "",
+              _footer(radar_time)]
     return "\n".join(lines)
 
 

@@ -8,7 +8,7 @@ from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEARBY_DBZ, NEARBY_KM,
                      CELL_HIT_SPREAD, CELL_KM, CELL_MAX_CELLS, CELL_MAX_ETA_MIN, CELL_MAX_SPEED_KMH,
                      CELL_MIN_APPROACH_KMH, CELL_MIN_CELLS, CELL_MIN_DBZ, CELL_NOW_STRONG_DBZ,
                      CELL_PEAK_DBZ, CELL_SANITY_ANGLE_DEG, CELL_SANITY_SPEED_RATIO, CELL_ZONE_KM,
-                     EARLY_MIN, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
+                     CLOSE_RAIN_KM, EARLY_MIN, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
                      MIN_CELLS, MIN_CORR, MIN_SCORE_CELL, MIN_SCORE_CELL_NOW_STRONG, MIN_SCORE_SYSTEM,
                      MIN_SPEED_KMH, NOW_RADIUS_KM, PERSIST_MIN_CELLS, POPUP_CLEAR_DBZ, POPUP_EDGE_KM,
                      POPUP_MAX_SPEED_KMH, POPUP_PEAK_DBZ, SPEED_UNCERTAINTY, SPREAD_PER_KM, STAGE_RANK,
@@ -189,6 +189,7 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     thr = thr or {}
     nearby_dbz = float(thr.get("nearby_dbz", NEARBY_DBZ))
     solo_p = float(thr.get("solo_p", NC_SOLO_P))
+    res["nearby_thr"] = nearby_dbz
 
     dist = np.hypot(XX, YY)
     raw = fields[-1]
@@ -201,6 +202,8 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     res["diag"] = {"nearest_km": nearest(latest, THRESH_DBZ),
                    "nearest15_km": nearest(raw, CELL_MIN_DBZ),
                    "max_dbz_10km": round(float(raw[dist <= 10].max()), 1),
+                   # 2.12: גשם ממש קרוב (עד 4 ק"מ) - גובר על זמן הגעה רחוק בהודעה
+                   "max_dbz_4km": round(float(raw[dist <= CLOSE_RAIN_KM].max()), 1),
                    "cells_20km": int(((latest > 0) & (dist <= 20)).sum()),
                    "raw20_10km": int(((raw >= SUSPICIOUS_MIN_DBZ) & (dist <= SUSPICIOUS_RADIUS_KM)).sum())}
 

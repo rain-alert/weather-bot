@@ -238,7 +238,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     <details open>
       <summary>שלבי ההתראה</summary>
       <dl>
-        <div><dt><span class="badge">במעקב</span></dt><dd>מערכת גשם גדולה בדרך, אבל עוד רחוקה (45 עד 90 דקות).</dd></div>
+        <div><dt><span class="badge">זיהוי מוקדם</span></dt><dd>מערכת גשם גדולה בדרך, אבל עוד רחוקה (45 עד 90 דקות).</dd></div>
         <div><dt><span class="badge early">בדרך</span></dt><dd>גשם צפוי להגיע בעוד כ-20 עד 45 דקות.</dd></div>
         <div><dt><span class="badge imminent">קרוב</span></dt><dd>גשם צפוי להגיע בעוד פחות מ-20 דקות.</dd></div>
         <div><dt><span class="badge now">עכשיו</span></dt><dd>יש גשם מעל הגבעה או ממש לידה.</dd></div>
@@ -361,7 +361,7 @@ function render(s) {
     const w = s.watch;
     if (w && Array.isArray(w.eta)) {
       const radarAge = s.radar ? (Date.now() - Date.parse(s.radar)) / 60000 : 0, [lo, hi] = w.eta.map(x => Math.max(0, Math.round(x - radarAge)));
-      setState('quiet', 'שקט, במעקב', `מערכת גשם גדולה מתקרבת מהים. היא צפויה להגיע בעוד ${lo} עד ${hi} דקות, בין ${hm(new Date(Date.now() + lo * 60000))} ל-${hm(new Date(Date.now() + hi * 60000))}.`);
+      setState('quiet', 'שקט, זיהוי מוקדם', `מערכת גשם גדולה מתקרבת מהים. היא צפויה להגיע בעוד ${lo} עד ${hi} דקות, בין ${hm(new Date(Date.now() + lo * 60000))} ל-${hm(new Date(Date.now() + hi * 60000))}.`);
       $('facts').innerHTML = [['עוצמה', w.peak_dbz ? lvl(w.peak_dbz) : '-'], ['מרחק', w.front_km == null ? '-' : Math.round(w.front_km) + ' ק״מ']]
         .map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join('') + $('facts').innerHTML;
       $('facts').hidden = false;
