@@ -7,7 +7,7 @@ from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, TH
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
                      HEAVY_PREV_MAX_DBZ, INDICATION_DRY_H, REALERT_VALID_MIN, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
-                     RAIN_END_MAX_AGE_H, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
+                     RAIN_END_MAX_AGE_H, RAIN_END_UPWIND_SPEED, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
                      WATCH_MIN_QUALITY, WATCH_MIN_SCORE)
 from .storage import parse_ts
 
@@ -122,7 +122,8 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None):
     if hit and res["stage"] != "now":
         name, d = hit
         res.update(stage="now", eta=(0, 0), eta_mid=0, src=res.get("src") or "system",
-                   peak_dbz=max(float(d.get("pk") or 0.0), res.get("peak_dbz") or 0.0) or THRESH_DBZ,
+                   peak_dbz=max(float(d.get("pk") or 0.0), (res.get("diag") or {}).get("max_dbz_4km") or 0.0)
+                   or THRESH_DBZ,     # 2.12: העוצמה מעל הבית, לא של מערכת רחוקה
                    score=max(res.get("score") or 0, 2), min_score=max(res.get("score") or 0, 2),
                    boost="radar_" + name, checks=res.get("checks") or {})
         return res
@@ -217,6 +218,9 @@ def rain_end_decision(state, res, now):
         return False
     if res["stage"] is not None or res["diag"]["max_dbz_10km"] >= CELL_MIN_DBZ:
         return False
+    m = res.get("motion") or {}
+    if res["diag"].get("upwind20_km") is not None and (m.get("speed") or 0) >= RAIN_END_UPWIND_SPEED:
+        return False      # 2.12: עוד גשם בדרך אלינו (19:30 "הגשם נגמר", 19:35 שוב ירד)
     return True
 
 
