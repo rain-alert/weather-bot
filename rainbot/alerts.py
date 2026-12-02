@@ -7,7 +7,7 @@ from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, TH
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
                      HEAVY_PREV_MAX_DBZ, INDICATION_DRY_H, REALERT_VALID_MIN, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
-                     RAIN_END_MAX_AGE_H, RAIN_END_UPWIND_SPEED, STAGE_RANK, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
+                     RAIN_END_MAX_AGE_H, RAIN_END_UPWIND_SPEED, STAGE_RANK, STRONGER_WAVE_DBZ, STRONGER_WAVE_FRAMES_MIN, WATCH_AFTER_ALERT_MIN, WATCH_GAP_MIN, WATCH_MIN_AREA_KM2,
                      WATCH_MIN_QUALITY, WATCH_MIN_SCORE)
 from .storage import parse_ts
 
@@ -16,7 +16,7 @@ def qualifies(res):
     return res["stage"] is not None and res["score"] >= res["min_score"]
 
 
-def send_decision(state, stage, now, radar_iso=None, peak=None):
+def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
     """האם לשלוח התראה בשלב stage. מחזיר (שולחים?, סיבה). הסיבה נרשמת בלוג:
     first / new_episode / escalation / new_wave / intensify / cooldown_over  -> שולחים
     same_frame / cooldown                                      -> לא שולחים"""
@@ -46,6 +46,16 @@ def send_decision(state, stage, now, radar_iso=None, peak=None):
         if (radar_iso and now_radar is not None
                 and parse_ts(radar_iso) - now_radar >= timedelta(minutes=NOW_CLEAR_FRAMES_MIN)):
             return True, "new_wave"
+        # 2.12 23:15: כתבת "יבש" אחרי "יורד גשם" -> הגשם הבא הוא גל חדש, לא מחכים 20 דקות
+        if _user_dry_since(state, parse_ts(state.get("last_now_alert")) or last):
+            return True, "new_wave"
+        # 2.12 23:22: "יורד גשם" נשלח על גשם קל (28 dBZ) שרק נגע בקצה, ורצועה חזקה (42 dBZ) התקרבה 5 ק"מ
+        # מכאן. אין גשם מעל הבית עכשיו והגשם שמגיע חזק בהרבה -> גל חדש אחרי פריים יבש אחד (10 דקות)
+        if (house is not None and house < THRESH_DBZ and peak is not None
+                and peak >= (state.get("last_alert_peak") or 0.0) + STRONGER_WAVE_DBZ
+                and radar_iso and now_radar is not None
+                and parse_ts(radar_iso) - now_radar >= timedelta(minutes=STRONGER_WAVE_FRAMES_MIN)):
+            return True, "new_wave"
     if stage == "now" and last_stage == "now":
         # 2.12: גשם רציף. "יורד גשם" נשלח שוב רק אחרי הפסקה (גל חדש), לא כל 90 דקות. בלילה נשלחו
         # "יורד גשם" ב-03:05 (סוף ההשתקה) ושוב ב-03:12 ("מתחזק"), וכך גם ב-12:22 וב-12:42
@@ -63,6 +73,23 @@ def send_decision(state, stage, now, radar_iso=None, peak=None):
             and (state.get("last_alert_peak") or 0.0) <= HEAVY_PREV_MAX_DBZ):
         return True, "intensify"
     return False, "cooldown"
+
+
+def _user_dry_since(state, t):
+    """דיווח "יבש" (שלא בוטל) אחרי t, בלי דיווח "גשם" אחריו"""
+    if t is None:
+        return False
+    for u in reversed(((state.get("learn") or {}).get("user")) or []):
+        ut = parse_ts(u.get("t"))
+        if u.get("undone") or ut is None:
+            continue
+        if ut < t:
+            return False
+        if u.get("kind") == "rain":
+            return False
+        if u.get("kind") == "dry":
+            return True
+    return False
 
 
 def update_state(state, res, now, radar_time, sent, delivery=None):

@@ -56,7 +56,7 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             sent, why = False, None
             if alerts.qualifies(res):
                 go, why = alerts.send_decision(state, res["stage"], t, t.isoformat(timespec="seconds"),
-                                               res.get("peak_dbz"))
+                                               res.get("peak_dbz"), (res.get("diag") or {}).get("max_dbz_4km"))
                 sent = go
             alerts.update_state(state, res, t, t, sent)
             alert_times = [learn.parse_ts(a["t"]) for a in state.get("alerts", [])]

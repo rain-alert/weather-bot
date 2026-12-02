@@ -185,7 +185,8 @@ def run(dry_run=False, png=None, save_frames=None):
     elif not alerts.qualifies(res):
         hold = "low_score"
     else:
-        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"))
+        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"),
+                                       (res.get("diag") or {}).get("max_dbz_4km"))
         if not go and live.resume(state, now, why):
             go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי"
         msg = messages.build_message(res, radar_time, now, gauge, why)

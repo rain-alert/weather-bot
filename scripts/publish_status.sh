@@ -11,4 +11,13 @@ git config user.name "rain-bot"
 git config user.email "rain-bot@users.noreply.github.com"
 git add status.json
 git commit -q -m "status"
-git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" status
+# 2.12: ב-19:55 GitHub דחה את הדחיפה פעם אחת ("remote rejected"), והריצה כולה סומנה ככושלת (ונשלח מייל).
+# מנסים עד 3 פעמים. אם עדיין לא הצליח - רק הדשבורד לא התעדכן, ההתראות כבר נשלחו: לא מכשילים את הריצה
+for i in 1 2 3; do
+  if git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" status; then
+    exit 0
+  fi
+  sleep $((i * 5))
+done
+echo "פרסום הדשבורד נכשל 3 פעמים (ההתראות לא הושפעו)"
+exit 0
