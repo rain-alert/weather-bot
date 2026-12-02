@@ -263,3 +263,29 @@ class RainEndUpwindTests(unittest.TestCase):
         self.assertFalse(alerts.rain_end_decision(st, coming, t))
         slow = {**coming, "motion": {"speed": 10.0, "vx": 10.0, "vy": 0.0}}
         self.assertTrue(alerts.rain_end_decision(st, slow, t))
+
+
+class NightWaveTests(unittest.TestCase):
+    """2.12 23:12 "יורד גשם" על גשם קל בקצה, 23:15 כתבת "יבש", רצועה של 42 dBZ 5 ק"מ מכאן, וההתראה
+    הבאה יצאה רק ב-23:33 (הגשם ב-23:35)"""
+
+    def setUp(self):
+        self.t_now = datetime(2026, 12, 2, 23, 12, tzinfo=TZ)
+        self.st = {}
+        alerts.update_state(self.st, res("now", peak_dbz=28.3), self.t_now,
+                            datetime(2026, 12, 2, 23, 5, tzinfo=TZ), sent=True)
+        self.t = datetime(2026, 12, 2, 23, 22, tzinfo=TZ)
+        self.frame = "2026-12-02T23:15:00+02:00"
+
+    def test_weak_now_then_stronger_band_is_new_wave(self):
+        self.assertEqual(alerts.send_decision(self.st, "imminent", self.t, self.frame, 42.4, 0.0), (True, "new_wave"))
+
+    def test_same_strength_or_rain_over_house_still_waits(self):
+        self.assertFalse(alerts.send_decision(self.st, "imminent", self.t, self.frame, 33.0, 0.0)[0])
+        self.assertFalse(alerts.send_decision(self.st, "imminent", self.t, self.frame, 42.4, 30.0)[0])
+
+    def test_user_dry_after_now_is_new_wave(self):
+        self.st["learn"] = {"user": [{"t": "2026-12-02T23:15:03+02:00", "kind": "dry"}]}
+        self.assertEqual(alerts.send_decision(self.st, "imminent", self.t, self.frame, 30.0, 20.0), (True, "new_wave"))
+        self.st["learn"]["user"][0]["undone"] = True
+        self.assertFalse(alerts.send_decision(self.st, "imminent", self.t, self.frame, 30.0, 20.0)[0])
