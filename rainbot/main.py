@@ -13,7 +13,8 @@ import requests
 
 from . import alerts, family, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram, thresholds
 from .analysis import analyze
-from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
+from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
+                     STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
 from .render import render_png
@@ -32,7 +33,8 @@ def _quick_diag(fields, frames, now):
     return {"age": round((now.timestamp() - frames[-1]["time"]) / 60.0, 1),
             "near": round(float(dist[m].min()), 1) if m.any() else None,
             "at": bool(learn.point_wet(raw)),
-            "pk": round(float(raw[dist <= 4.0].max()), 1)}
+            "pk": round(float(raw[dist <= 4.0].max()), 1),
+            "ft": int(frames[-1]["time"])}      # 3.4: זמן הפריים (לאישור RainViewer בשני פריימים)
 
 
 def get_radar(session, now):
@@ -169,7 +171,7 @@ def run(dry_run=False, png=None, save_frames=None):
     lp = learn.params(state)["system"]
     res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
-    alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"))
+    alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"), state)
     alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
     raw = fields[-1]
 
@@ -187,8 +189,12 @@ def run(dry_run=False, png=None, save_frames=None):
     else:
         go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"),
                                        (res.get("diag") or {}).get("max_dbz_4km"))
-        if not go and live.resume(state, now, why):
-            go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי"
+        if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
+            go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
+        if go and stage != "now" and age_min > STALE_ALERT_MIN:
+            go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
+        if why == "forecast_changed":
+            res["shift_dir"] = state.get("realert_dir")
         msg = messages.build_message(res, radar_time, now, gauge, why)
         if dry_run:
             print(msg)
@@ -280,6 +286,10 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["verify"] = verify_s
     if res.get("thr_sig"):
         summary["sig"] = res["thr_sig"]
+    if res.get("nearby_veto"):
+        summary["nv"] = res["nearby_veto"]     # 3.4: "גשם באזור" נחסם (הגשם מתרחק / החיזוי בטוח שיחלוף)
+    if res.get("rv_rejected"):
+        summary["rv_rej"] = True               # 3.4: RainViewer לבד, בלי אישור בפריים שני
     if thr_ch:
         summary["thr"] = thr_ch
     if fb:
@@ -293,11 +303,13 @@ def run(dry_run=False, png=None, save_frames=None):
     print(json.dumps(summary, ensure_ascii=False))
 
     if not dry_run:
-        alerts.update_state(state, res, now, radar_time, sent, delivery)
+        alerts.update_state(state, res, now, radar_time, sent, delivery, virtual=(hold == "user_rain"))
+        alerts.remember_rv(state, RADAR_INFO.get("cmp"))
         if storm_weather(res):
             state["storm_seen"] = now.isoformat(timespec="seconds")
         state["last_radar"] = radar_iso
-        state["last_near"] = {"km": res["diag"].get("nearest_km"), "t": radar_iso}   # לדיווחי משפחה
+        state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
+                              "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
         storage.save_state(state)
         storage.append_history(summary)
         storage.write_status(res, summary, state, radar_time, now,

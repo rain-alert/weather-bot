@@ -75,18 +75,29 @@ class SignalTests(unittest.TestCase):
 
 class LearningTests(unittest.TestCase):
     def test_misses_lower_the_threshold_step_by_step(self):
-        st = {}
+        # 3.4: הסף לא יורד מתחת ל-25, אז מתחילים מ-28
+        st = {"learn": {"thr": {"values": {"nearby_dbz": 28.0}}}}
         for d in range(3):
             dry_episode(st, T + timedelta(days=d), 19.0)
         vals = []
         for d in range(3, 7):
-            rain_episode(st, T + timedelta(days=d), 22.5)    # גשם שהגיע אחרי אות של 22.5, מתחת לסף 25
+            rain_episode(st, T + timedelta(days=d), 25.5)    # גשם שהגיע אחרי אות של 25.5, מתחת לסף 28
             vals.append(thresholds.current(st)["nearby_dbz"])
-        self.assertEqual(vals[0], 25.0)          # 1 חיובי בלבד: עוד לא זזים
-        self.assertEqual(vals[2], 24.0)          # 3 חיוביים ו-3 שליליים: צעד אחד
-        self.assertEqual(vals[3], 23.0)          # עוד צעד, לא קפיצה
+        self.assertEqual(vals[0], 28.0)          # 1 חיובי בלבד: עוד לא זזים
+        self.assertEqual(vals[2], 27.0)          # 3 חיוביים ו-3 שליליים: צעד אחד
+        self.assertEqual(vals[3], 26.0)          # עוד צעד, לא קפיצה
         lr = st["learn"]["thr"]
-        self.assertEqual(lr["changes"][-1]["target"], 22.0)
+        self.assertEqual(lr["changes"][-1]["target"], 25.0)
+
+    def test_floor_is_25_even_after_misses(self):
+        # 3.4: ב-3.12 הסף ירד ל-23 ו"גשם באזור" התריע על 25-27 dBZ רחוקים. סף שמור של 23 נקרא כ-25
+        st = {"learn": {"thr": {"values": {"nearby_dbz": 23.0}}}}
+        self.assertEqual(thresholds.current(st)["nearby_dbz"], 25.0)
+        for d in range(3):
+            dry_episode(st, T + timedelta(days=d), 19.0)
+        for d in range(3, 9):
+            rain_episode(st, T + timedelta(days=d), 20.5)
+        self.assertEqual(thresholds.current(st)["nearby_dbz"], 25.0)
 
     def test_false_alarms_raise_the_threshold(self):
         st = {}
@@ -143,8 +154,8 @@ class LearningTests(unittest.TestCase):
         self.assertEqual([(c["v"], c["y"]) for c in cases], [(23.0, 1)])
 
     def test_best_prefers_catching_rain(self):
-        cases = [{"v": 24, "y": 1}, {"v": 24, "y": 0}]
-        self.assertLessEqual(thresholds.best(cases, "nearby_dbz", 25.0), 24.0)   # פספוס עולה פי 2
+        cases = [{"v": 26, "y": 1}, {"v": 26, "y": 0}]
+        self.assertLessEqual(thresholds.best(cases, "nearby_dbz", 27.0), 26.0)   # פספוס עולה פי 2
 
 
 class PersistenceTests(unittest.TestCase):
@@ -172,15 +183,15 @@ class PersistenceTests(unittest.TestCase):
                          len(st["learn"]["thr"]["cases"]["nearby_dbz"]))
 
     def test_summary_mentions_threshold_change(self):
-        st = {}
+        st = {"learn": {"thr": {"values": {"nearby_dbz": 28.0}}}}
         for d in range(3):
             dry_episode(st, T + timedelta(days=d), 19.0)
         for d in range(3, 6):
-            rain_episode(st, T + timedelta(days=d), 22.5)
+            rain_episode(st, T + timedelta(days=d), 25.5)
         st["learn"]["last_event"].update({"alert_lead": None, "scale": [1.0, 1.0]})
         text = "\n".join(learn.summary_lines(st))
         self.assertIn("גשם באזור", text)
-        self.assertIn("25 dBZ ← 24 dBZ", text)
+        self.assertIn("28 dBZ ← 27 dBZ", text)
 
 
 if __name__ == "__main__":

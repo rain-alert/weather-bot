@@ -3,7 +3,8 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims
-from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, THRESH_DBZ,
+from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+                     USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
                      HEAVY_PREV_MAX_DBZ, INDICATION_DRY_H, REALERT_VALID_MIN, NOW_CLEAR_FRAMES_MIN, NOW_CLEAR_MIN, RADAR_DOWN_ALERT_MIN, RAIN_END_CLEAR_MIN,
@@ -20,6 +21,10 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
     """האם לשלוח התראה בשלב stage. מחזיר (שולחים?, סיבה). הסיבה נרשמת בלוג:
     first / new_episode / escalation / new_wave / intensify / cooldown_over  -> שולחים
     same_frame / cooldown                                      -> לא שולחים"""
+    if stage == "now" and user_rain_recent(state, now):
+        # 3.4: כתבת "גשם" בשעה האחרונה: אתה כבר יודע שיורד. ב-20:20 (3.12) נשלח "יורד גשם" 49 דקות אחרי
+        # ה"גשם" שלך מ-19:31, ובאותה דקה כתבת "יבש". הבוט עובר למצב "יורד" בלי לשלוח (update_state)
+        return False, "user_rain"
     last = parse_ts(state.get("last_alert"))
     if last is None:
         return True, "first"
@@ -75,6 +80,23 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
     return False, "cooldown"
 
 
+def user_rain_recent(state, now):
+    """3.4: הדיווח "גשם" האחרון שלך (לא של המשפחה) עד שעה אחורה, בלי "יבש" אחריו, ואחרי ה"יורד גשם"
+    האחרון (שנשלח או שנרשם בגלל הדיווח)"""
+    last_now = parse_ts(state.get("last_now_alert"))
+    for u in reversed(((state.get("learn") or {}).get("user")) or []):
+        if u.get("undone") or u.get("src") == "family":
+            continue
+        ut = parse_ts(u.get("t"))
+        if ut is None or now - ut > timedelta(minutes=USER_RAIN_NOW_MIN):
+            return False
+        if u.get("kind") == "dry":
+            return False
+        if u.get("kind") == "rain":
+            return ut <= now and (last_now is None or last_now < ut)
+    return False
+
+
 def _user_dry_since(state, t):
     """דיווח "יבש" (שלא בוטל) אחרי t, בלי דיווח "גשם" אחריו"""
     if t is None:
@@ -92,9 +114,16 @@ def _user_dry_since(state, t):
     return False
 
 
-def update_state(state, res, now, radar_time, sent, delivery=None):
-    """מעדכן את המצב אחרי ריצה (בלי לשמור לקובץ)"""
+def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False):
+    """מעדכן את המצב אחרי ריצה (בלי לשמור לקובץ).
+    3.4: virtual=True - "יורד גשם" שלא נשלח כי כבר דיווחת "גשם": נרשם כאילו נשלח (בלי רשימת ההתראות)"""
     stage = res["stage"]
+    if virtual and not sent and stage == "now":
+        state.update(last_alert=now.isoformat(), last_stage="now", last_now_alert=now.isoformat(),
+                     last_alert_radar=radar_time.isoformat(timespec="seconds"),
+                     last_alert_peak=res.get("peak_dbz"))
+        state.pop("realert", None)
+        state.pop("intensified", None)
     if qualifies(res):
         state["last_rain_seen"] = now.isoformat()    # רק זיהוי שעובר את הסף ממשיך את האירוע
         if stage == "now":
@@ -125,18 +154,48 @@ def update_state(state, res, now, radar_time, sent, delivery=None):
 
 # ------------------------------------------------------------------ מקורות נוספים
 
-def _radar_override(res, cmp):
+def _ims_says_dry(cmp):
+    """3.4: מכ"ם השירות המטאורולוגי עדכני (עד 20 דק') ולא רואה גשם עד 4 ק"מ מהבית"""
+    d = (cmp or {}).get("ims")
+    return bool(d and not d.get("err") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN
+                and not d.get("at") and float(d.get("pk") or 0.0) < THRESH_DBZ)
+
+
+def rv_confirmed(cmp, state):
+    """3.4: RainViewer רואה גשם מעל הבית גם בפריים הקודם שלו (שני פריימים ברצף)"""
+    d = (cmp or {}).get("rainviewer") or {}
+    ft, prev = d.get("ft"), ((state or {}).get("rv_wet") or [])
+    if ft is None:
+        return False
+    need = RV_CONFIRM_FRAMES - 1
+    older = [int(x) for x in prev if 0 < int(ft) - int(x) <= 15 * 60 * need]
+    return len(set(older)) >= need
+
+
+def remember_rv(state, cmp):
+    """3.4: זוכרים את הפריימים של RainViewer שבהם הוא ראה גשם מעל הבית (לאישור בפריים הבא)"""
+    d = (cmp or {}).get("rainviewer") or {}
+    if d.get("at") and d.get("ft") is not None:
+        state["rv_wet"] = sorted({int(x) for x in (state.get("rv_wet") or [])} | {int(d["ft"])})[-4:]
+
+
+def _radar_override(res, cmp, state=None):
     """29.11: מכ"ם אחד רואה גשם ממש מעל הבית (בטווח 2.5 ק"מ) והשני לא. ביום הראשון של הסערה
-    RainViewer ראה את הגשם 7 ק"מ מכאן, בזמן שבמכ"ם השירות המטאורולוגי (ובחלון) כבר ירד גשם"""
+    RainViewer ראה את הגשם 7 ק"מ מכאן, בזמן שבמכ"ם השירות המטאורולוגי (ובחלון) כבר ירד גשם.
+    3.4: RainViewer לבד, כשמכ"ם השירות עדכני ולא רואה גשם עד 4 ק"מ, רק אם ראה גשם גם בפריים הקודם שלו.
+    ב-20:20 (3.12) נשלח "יורד גשם" לפי פריים אחד של RainViewer, וכתבת "יבש" באותה דקה"""
     if not cmp:
         return None
     for name, d in cmp.items():
         if d and d.get("at") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN:
+            if name == "rainviewer" and state is not None and _ims_says_dry(cmp) and not rv_confirmed(cmp, state):
+                res["rv_rejected"] = True
+                continue
             return name, d
     return None
 
 
-def apply_sources(res, fc, gauge, radar_time, cmp=None):
+def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
     """3.1: מצרף לתוצאה את התחזית ומד הגשם, ומחזק ודאות במקרים מוגדרים בלבד:
       - "כעת" שחסרה לו נקודת ודאות אחת, ומד הגשם מודד גשם עכשיו  -> boost="ims"
       - מערכת בציון 2 עם תנועה עקבית (חסר רק גודל או יציבות), שהתחזית צופה לה גשם
@@ -145,7 +204,7 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None):
     res["boost"] = None
     res["forecast_agree"] = None
     res["gauge_wet"] = ims.is_wet(gauge)
-    hit = _radar_override(res, cmp)
+    hit = _radar_override(res, cmp, state)
     if hit and res["stage"] != "now":
         name, d = hit
         res.update(stage="now", eta=(0, 0), eta_mid=0, src=res.get("src") or "system",

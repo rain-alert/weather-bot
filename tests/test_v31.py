@@ -557,7 +557,8 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(main, "OUT_DIR", os.path.join(self.dir, "out")),
                         mock.patch.object(main.forecast, "get_forecast", return_value=None),
                         mock.patch.object(main.feedback, "poll", return_value=[]),
-                        mock.patch.object(main.ims, "fetch_gauge", return_value=None)]
+                        mock.patch.object(main.ims, "fetch_gauge", return_value=None),
+                        mock.patch.object(main, "STALE_ALERT_MIN", 10 ** 9)]   # 3.4: הפריימים בבדיקה ישנים
         for p in self.patches:
             p.start()
 

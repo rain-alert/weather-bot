@@ -120,7 +120,9 @@ def _radar_quiet(state, t):
     lt = parse_ts(ln.get("t"))
     if lt is None or abs((t - lt).total_seconds()) > 20 * 60:
         return False        # אין מידע עדכני: לא עוצרים את הדיווח
-    km = ln.get("km")
+    # 3.4: לפי המכ"ם הגולמי (גם גשם חלש, 15+ dBZ), לא לפי השדה המסונן. ב-15:35 (3.12) לחיצה נשארה
+    # "ממתינה" כי הגשם המסונן הקרוב היה 16.6 ק"מ, בזמן שגשם חלש היה 1.4 ק"מ מהבית, ונמחקה ב-15:55
+    km = ln.get("raw_km", ln.get("km"))
     return km is None or km > config.FAMILY_NEAR_KM
 
 
