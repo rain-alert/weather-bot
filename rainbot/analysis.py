@@ -8,7 +8,7 @@ from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEARBY_DBZ, NEARBY_KM,
                      CELL_HIT_SPREAD, CELL_KM, CELL_MAX_CELLS, CELL_MAX_ETA_MIN, CELL_MAX_SPEED_KMH,
                      CELL_MIN_APPROACH_KMH, CELL_MIN_CELLS, CELL_MIN_DBZ, CELL_NOW_STRONG_DBZ,
                      CELL_PEAK_DBZ, CELL_SANITY_ANGLE_DEG, CELL_SANITY_SPEED_RATIO, CELL_ZONE_KM,
-                     CLOSE_RAIN_KM, EARLY_MIN, RAIN_END_UPWIND_KM, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
+                     CLOSE_RAIN_KM, NEARBY_MOTION_KMH, NEARBY_MOTION_Q, NEARBY_VETO_P, EARLY_MIN, RAIN_END_UPWIND_KM, IMMINENT_MIN, MAX_LEAD_MIN, MAX_SPEED_KMH, MIN_ALERT_AREA_KM2,
                      MIN_CELLS, MIN_CORR, MIN_SCORE_CELL, MIN_SCORE_CELL_NOW_STRONG, MIN_SCORE_SYSTEM,
                      MIN_SPEED_KMH, NOW_RADIUS_KM, PERSIST_MIN_CELLS, POPUP_CLEAR_DBZ, POPUP_EDGE_KM,
                      POPUP_MAX_SPEED_KMH, POPUP_PEAK_DBZ, SPEED_UNCERTAINTY, SPREAD_PER_KM, STAGE_RANK,
@@ -274,6 +274,22 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
     if res["stage"] != "now" and len(fields) >= 2:
         close = (dist <= NEARBY_KM) & (raw >= nearby_dbz)
         before = (dist <= NEARBY_KM + 2.0) & (fields[-2] >= nearby_dbz)
+        # 3.4: כשהתנועה ברורה, רק גשם בצד שממנו הגשם מגיע (או ממש קרוב) יכול להגיע. והחיזוי לנקודה שבטוח
+        # שהגשם יחלוף (פחות מ-10%) גובר. ב-3.12 (11:07, 16:12, 17:12, 23:52) "גשם באזור" על גשם שהתרחק
+        moving = bool(motion and motion.get("consistent") and motion["speed"] >= NEARBY_MOTION_KMH
+                      and motion.get("quality", 0.0) >= NEARBY_MOTION_Q)
+        nearby_veto = None
+        if moving:
+            up = (XX * motion["vx"] + YY * motion["vy"]) < 0
+            close = close & (up | (dist <= CLOSE_RAIN_KM))
+            nc0 = res.get("nowcast")
+            if nc0 is not None and nc0.get("p") is not None and nc0["p"] < NEARBY_VETO_P:
+                nearby_veto = "nowcast_miss"
+            elif not close.any() and ((dist <= NEARBY_KM) & (raw >= nearby_dbz)).any():
+                nearby_veto = "moving_away"
+        if nearby_veto:
+            res["nearby_veto"] = nearby_veto
+            close = close & False
         if res["stage"] is None:
             # האות ללמידת הסף: העוצמה שעוברת את שני הפריימים (גשם באזור מופעל בדיוק כשהיא >= הסף)
             sig = min(float(raw[dist <= NEARBY_KM].max()), float(fields[-2][dist <= NEARBY_KM + 2.0].max()))
@@ -282,6 +298,9 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
             if close.any() and before.any():
                 res.update(stage="early", eta=(0, 60), eta_mid=30, front_km=float(dist[close].min()),
                            peak_dbz=float(raw[close].max()), cluster_km2=0.0, nearby=True)
+                if moving:
+                    # 3.4: הגשם זז בכיוון ברור: זמן הגעה גס (מרחק חלקי מהירות), להודעה בלבד
+                    res["nearby_eta"] = int(round(res["front_km"] / motion["speed"] * 60.0))
         elif close.any() and before.any():
             # 30.11: גל שני הגיע ל-4 ק"מ (29 dBZ) וחישוב התנועה נתן "מיידית" בציון 1 (תאים קטנים,
             # תנועה לא עקבית), אז "גשם באזור" לא נבדק בכלל והגל עבר בלי התראה. השלב וזמן ההגעה

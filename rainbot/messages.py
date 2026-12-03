@@ -12,7 +12,7 @@ import math
 from datetime import datetime, timedelta
 
 from .analysis import compass, dbz_to_mmh, intensity_label
-from .config import (CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, IMMINENT_MIN, NC_MISS_P, NEARBY_DBZ,
+from .config import (CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, DISPLAY_WIDE_HALF, DISPLAY_WIDE_NC_P, IMMINENT_MIN, NC_MISS_P, NEARBY_DBZ,
                      THRESH_DBZ, VERSION)
 
 FOOTER_LINK = "<a href=\"https://www.rainviewer.com\">Weather data by Rain Viewer</a>"
@@ -41,7 +41,13 @@ def arrival_text(now, lo, hi):
     return f"בין {a} ל-{b}"
 
 
-def display_eta(eta, eta_mid, age_min):
+def wide_window(res):
+    """3.4: ודאות בינונית (ציון מתחת ל-3, והחיזוי לנקודה לא בטוח) -> טווח רחב יותר בהודעה"""
+    nc = res.get("nowcast") or {}
+    return (res.get("score") or 0) < 3 and (nc.get("p") or 0.0) < DISPLAY_WIDE_NC_P
+
+
+def display_eta(eta, eta_mid, age_min, wide=False):
     """2.12: זמן ההגעה כפי שמוצג: (בעוד כמה דקות, תחילת הטווח, סוף הטווח), בדקות מעכשיו.
     החיזוי מחזיק טווח של 80% מהתרחישים (p10-p90), ובבוקר 2.12 הוא הגיע ל-17-61 ו-2-61 דקות: נכון,
     אבל חסר תועלת. מציגים את החציון, וסביבו טווח צר (5-10 דקות לכל צד) שהוא בערך רבע מהטווח המלא.
@@ -49,7 +55,8 @@ def display_eta(eta, eta_mid, age_min):
     lo, hi = eta
     mid = eta_mid if eta_mid is not None else (lo + hi) / 2.0
     mid = max(0, int(round(mid - age_min)))
-    half = int(min(DISPLAY_HALF_MAX, max(DISPLAY_HALF_MIN, round((hi - lo) / 4.0))))
+    h_min, h_max = DISPLAY_WIDE_HALF if wide else (DISPLAY_HALF_MIN, DISPLAY_HALF_MAX)
+    half = int(min(h_max, max(h_min, round((hi - lo) / 4.0))))
     return mid, max(0, mid - half), mid + half
 
 
@@ -139,16 +146,26 @@ def build_message(res, radar_time, now, gauge=None, why=None):
 
     shown = None
     if stage != "now" and res.get("eta"):
-        shown = display_eta(res["eta"], res.get("eta_mid"), age_min)
+        shown = display_eta(res["eta"], res.get("eta_mid"), age_min, wide_window(res))
     close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > IMMINENT_MIN
 
     if why == "intensify":
         head = "⛈️ <b>הגשם מתחזק: גשם חזק עכשיו בגבעת שמואל</b>"
+    elif why == "forecast_changed" and shown and stage != "now":
+        # 3.4: הודעת תיקון נראית כמו תיקון (02:35 ב-3.12 נראתה כמו עוד התראה רגילה אחרי "דקות ספורות")
+        when = (now + timedelta(minutes=shown[0])).strftime("%H:%M")
+        word = {"earlier": "הגשם מקדים", "later": "הגשם הקרוב חלף או מתעכב"}.get(res.get("shift_dir"),
+                                                                              "זמן ההגעה השתנה")
+        head = f"🔄 <b>עדכון: {word} · עכשיו צפוי בסביבות {when}</b>"
     elif popup:
         head = ("☔ <b>תא גשם נוצר עכשיו מעל גבעת שמואל</b>" if stage == "now"
                 else "⚡ <b>תא גשם נוצר ממש ליד גבעת שמואל</b>")
     elif stage == "now":
         head = "☔ <b>יורד גשם בגבעת שמואל</b>" if not is_cell else "☔ <b>תא גשם מעל גבעת שמואל</b>"
+    elif res.get("nearby") and res.get("nearby_eta") is not None and m:
+        # 3.4: הגשם זז בכיוון ברור (04:18 ב-3.12 נכתב "לא זז בכיוון ברור" כשהגשם נע ב-43 קמ"ש אלינו)
+        frm = compass((math.degrees(math.atan2(m["vx"], m["vy"])) + 180) % 360)
+        head = f"🌦️ <b>גשם מתקרב מ{frm}, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
     elif res.get("nearby"):
         head = f"🌦️ <b>גשם באזור, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
     elif stage == "imminent" and shown and shown[0] > 1:
@@ -163,6 +180,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
 
     if popup and stage != "now":
         lines.append(f"⏱️ <b>עלול להתחיל בכל רגע</b> · התא נמצא {res['front_km']:.0f} ק\"מ מכאן")
+    elif res.get("nearby") and res.get("nearby_eta") is not None and m:
+        n_eta = max(0, int(round(res["nearby_eta"] - age_min)))
+        lines.append("⏱️ <b>עלול להגיע בכל רגע</b>" if n_eta <= 1 else
+                     f"⏱️ אם ימשיך כך, מגיע <b>בעוד ~{n_eta} דק'</b> (הערכה גסה, לפי מרחק ומהירות)")
     elif res.get("nearby"):
         lines.append("⏱️ <b>עלול להגיע בכל רגע</b> · הגשם לא זז בכיוון ברור, אז אין זמן הגעה מדויק")
     elif close:

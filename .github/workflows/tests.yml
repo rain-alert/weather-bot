@@ -55,6 +55,13 @@ jobs:
           python -m rainbot.backtest --start 2026-11-29T00:30 --end 2026-11-29T18:30 --out backtest/day.json > /dev/null
           python scripts/storm_review.py backtest backtest/day.json
 
+      # 3.4: 21 הגלים של 2-4.12. בדיקה לאחור: מה 3.4 הייתה שולחת (ומה הווטו של "גשם באזור" היה עוצר)
+      - name: Storm review 2-4.12 (backtest on IMS archive)
+        continue-on-error: true
+        run: |
+          python -m rainbot.backtest --start 2026-12-02T20:00 --end 2026-12-04T00:30 --out backtest/dec3.json > /dev/null
+          python scripts/storm_review.py backtest backtest/dec3.json
+
       - name: Upload backtest report
         if: ${{ always() && hashFiles('backtest/*') != '' }}
         uses: actions/upload-artifact@v4
