@@ -106,31 +106,42 @@ class LiveEditTests(unittest.TestCase):
         self.calls.append(a)
         return "ok"
 
-    def test_edit_shows_sent_and_updated_time(self):
+    def test_update_is_a_new_reply_not_an_edit(self):
+        # 3.5: הגשם מקדים ומגיע בתוך 15 דקות: הודעה חדשה מיד, בתשובה להתראה של 08:37
         t = T + timedelta(minutes=5)
-        self.assertEqual(live.update(self.st, res("imminent", mid=14, eta=(8, 30)), t, t, iso(t), send=self.send),
-                         "edit")
-        self.assertIn("נשלח 08:37", self.calls[-1][2])
-        self.assertIn("עודכן 08:42", self.calls[-1][2])
+        self.assertEqual(live.update(self.st, res("imminent", mid=5, eta=(2, 9)), t, t, iso(t), send=self.send),
+                         "urgent")
+        self.assertEqual(self.calls[-1][0], 7)
+        self.assertIn("שעת הגעה משוערת: 08:47", self.calls[-1][1])
+        self.assertIn("מוקדם ב-8 דק'", self.calls[-1][1])
 
-    def test_no_edits_after_window_end(self):
-        # הטווח שהוצג נגמר ב-09:05. עד 09:15 אפשר לערוך, אחר כך לא (לא כמו 08:37 שנערכה עד 10:07)
+    def test_tracking_ends_after_window_when_no_rain_coming(self):
+        # הטווח שהוצג נגמר ב-09:05. בלי גשם בדרך המעקב נגמר (לא כמו 08:37 שנערכה עד 10:07)
         t = T + timedelta(minutes=45)
-        self.assertIsNone(live.update(self.st, res("early", eta=(30, 60), mid=40), t, t, iso(t), send=self.send))
+        self.assertIsNone(live.update(self.st, res(None, eta=None, mid=None), t, t, iso(t), send=self.send))
         self.assertNotIn("live", self.st)
         self.assertEqual(self.calls, [])
 
-    def test_big_shift_asks_for_new_alert(self):
+    def test_overdue_rain_still_tracked_for_an_hour(self):
+        # 3.5: גל 26 - נאמר 06:25, הגשם הגיע 07:27. כל עוד הגשם בדרך ממשיכים לעקוב עד שעה אחרי הטווח
+        t = T + timedelta(minutes=45)
+        self.assertEqual(live.update(self.st, res("early", eta=(5, 25), mid=12), t, t, iso(t), send=self.send),
+                         "urgent")                     # נאמר 08:55, עכשיו 09:22 ועוד ~12 דק': "מתעכב"
+        self.assertIn("מאוחר ב-", self.calls[-1][1])
+        t2 = T + timedelta(minutes=150)
+        self.assertIsNone(live.update(self.st, res("early", eta=(30, 60), mid=40), t2, t2, iso(t2), send=self.send))
+        self.assertNotIn("live", self.st)
+
+    def test_big_shift_is_confirmed_then_sent(self):
         t = T + timedelta(minutes=5)
         r = res("early", eta=(30, 70), mid=45)        # מ-08:55 ל-09:27
-        self.assertEqual(live.update(self.st, r, t, t, iso(t), send=self.send), "shifted")
+        self.assertEqual(live.update(self.st, r, t, t, iso(t), send=self.send), "pending")
         self.assertEqual(self.calls, [])
-        self.assertNotIn("live", self.st)
-        st = {"last_alert": iso(T), "last_stage": "imminent", "last_rain_seen": iso(t), "realert": iso(t)}
         t2 = t + timedelta(minutes=5)
-        self.assertEqual(alerts.send_decision(st, "early", t2, iso(t2)), (True, "forecast_changed"))
-        alerts.update_state(st, res("early"), t2, t2, sent=True)
-        self.assertNotIn("realert", st)
+        self.assertEqual(live.update(self.st, res("early", eta=(25, 65), mid=40), t2, t2, iso(t2), send=self.send),
+                         "update")
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("live", self.st)
 
 
 class IndicationTests(unittest.TestCase):

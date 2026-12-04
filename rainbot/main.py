@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import alerts, family, feedback, forecast, ims, ims_radar, learn, live, messages, storage, telegram, thresholds
+from . import alerts, family, feedback, forecast, ims, ims_radar, learn, live, messages, stability, storage, telegram, thresholds
 from .analysis import analyze
 from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
@@ -173,6 +173,7 @@ def run(dry_run=False, png=None, save_frames=None):
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
     alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"), state)
     alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
+    stability.track(state, res, radar_time)   # 3.5: מהירות חריגה, וזמן הגעה שקופץ בין פריימים
     raw = fields[-1]
 
     if health == "up":
@@ -193,8 +194,6 @@ def run(dry_run=False, png=None, save_frames=None):
             go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
         if go and stage != "now" and age_min > STALE_ALERT_MIN:
             go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
-        if why == "forecast_changed":
-            res["shift_dir"] = state.get("realert_dir")
         msg = messages.build_message(res, radar_time, now, gauge, why)
         if dry_run:
             print(msg)
@@ -288,6 +287,10 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["sig"] = res["thr_sig"]
     if res.get("nearby_veto"):
         summary["nv"] = res["nearby_veto"]     # 3.4: "גשם באזור" נחסם (הגשם מתרחק / החיזוי בטוח שיחלוף)
+    if res.get("unclear"):
+        summary["unc"] = [x.strftime("%H:%M") for x in res["unclear"]]   # 3.5: זמן ההגעה לא ברור
+    if res.get("speed_outlier"):
+        summary["so"] = res["speed_outlier"]   # 3.5: מהירות חריגה [המהירות, החציון הקודם]
     if res.get("rv_rejected"):
         summary["rv_rej"] = True               # 3.4: RainViewer לבד, בלי אישור בפריים שני
     if thr_ch:

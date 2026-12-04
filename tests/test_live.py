@@ -1,4 +1,4 @@
-"""בדיקות להודעה החיה (3.2-beta). בלי רשת"""
+"""בדיקות למעקב אחרי ההתראה (3.2). 3.5: עדכונים כהודעות חדשות בתשובה להתראה, בלי עריכה. בלי רשת"""
 import os
 import sys
 import unittest
@@ -40,21 +40,30 @@ class LiveTests(unittest.TestCase):
         live.remember(st, res("now"), T, "r0", True)
         self.assertNotIn("live", st)
 
-    def test_edit_on_new_frame_once(self):
+    def test_small_change_sends_nothing(self):
+        # 3.5: זמן ההגעה כמעט לא זז -> אין הודעה, ואין עריכה
         t = T + timedelta(minutes=10)
-        self.assertEqual(live.update(self.state, res("early"), t, t, "r1", send=self.send), "edit")
-        self.assertEqual(live.update(self.state, res("early"), t, t, "r1", send=self.send), None)  # אותו פריים
-        self.assertEqual(len(self.calls), 1)
-        self.assertEqual(self.calls[0][:2], (42, "photo"))
-        self.assertIn("🔄", self.calls[0][2])
+        self.assertIsNone(live.update(self.state, res("early"), t, t, "r1", send=self.send))
+        self.assertEqual(self.calls, [])
 
     def test_cancel_after_two_dry_frames_then_resume(self):
         t1, t2 = T + timedelta(minutes=10), T + timedelta(minutes=20)
         self.assertIsNone(live.update(self.state, res(None), t1, t1, "r1", send=self.send))
         self.assertEqual(live.update(self.state, res(None), t2, t2, "r2", send=self.send), "cancel")
-        self.assertIn("כבר לא צפוי", self.calls[-1][2])
-        self.assertTrue(live.resume(self.state, t2, "cooldown"))
-        self.assertFalse(live.resume(self.state, t2, "same_frame"))
+        self.assertEqual(self.calls[-1][0], 42)                 # בתשובה להתראה
+        self.assertIn("כבר לא צפוי", self.calls[-1][1])
+        # 3.5: עד 15 דקות אחרי הביטול גשם שחוזר מקבל עדכון רגיל, לא התראה חדשה
+        self.assertFalse(live.resume(self.state, t2 + timedelta(minutes=10), "cooldown"))
+        self.assertTrue(live.resume(self.state, t2 + timedelta(minutes=16), "cooldown"))
+        self.assertFalse(live.resume(self.state, t2 + timedelta(minutes=16), "same_frame"))
+
+    def test_rain_back_soon_after_cancel_is_an_update(self):
+        t1, t2, t3 = (T + timedelta(minutes=k) for k in (5, 10, 15))
+        live.update(self.state, res(None), t1, t1, t1.isoformat(), send=self.send)
+        live.update(self.state, res(None), t2, t2, t2.isoformat(), send=self.send)
+        self.assertEqual(live.update(self.state, res("early"), t3, t3, t3.isoformat(), send=self.send), "back")
+        self.assertIn("שוב בדרך", self.calls[-1][1])
+        self.assertFalse(self.state["live"]["cancelled"])
 
     def test_single_dry_frame_does_not_cancel(self):
         t1, t2 = T + timedelta(minutes=10), T + timedelta(minutes=20)
@@ -111,4 +120,5 @@ class UserRainStopsLiveTests(LiveTests):
     def test_rain_report_before_the_alert_does_not_stop_it(self):
         self.state["learn"] = {"user": [{"t": (T - timedelta(minutes=5)).isoformat(), "kind": "rain"}]}
         t = T + timedelta(minutes=15)
-        self.assertEqual(live.update(self.state, res("early"), t, t, "r1", send=self.send), "edit")
+        live.update(self.state, res("early"), t, t, "r1", send=self.send)
+        self.assertIn("live", self.state)

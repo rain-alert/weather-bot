@@ -66,15 +66,30 @@ def plain_text(message):
     return html.unescape(re.sub(r"<[^>]+>", "", message))
 
 
-def send_telegram(message):
+def _reply(reply_to):
+    """3.5: הודעת עדכון בתשובה להתראה המקורית. אם ההתראה נמחקה, ההודעה נשלחת בכל זאת"""
+    return {"reply_parameters": {"message_id": int(reply_to), "allow_sending_without_reply": True}} \
+        if reply_to else {}
+
+
+def send_telegram(message, reply_to=None):
     payload = {"chat_id": config.TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML",
-               "disable_web_page_preview": True}
+               "disable_web_page_preview": True, **_reply(reply_to)}
     r = _post_telegram("sendMessage", "שליחה לטלגרם", json=payload, timeout=(5, 20))
     if r == "bad_html":   # 3.2: לא מוותרים על ההתראה בגלל תגית שבורה
         payload = {"chat_id": config.TELEGRAM_CHAT_ID, "text": plain_text(message),
-                   "disable_web_page_preview": True}
+                   "disable_web_page_preview": True, **_reply(reply_to)}
         r = _post_telegram("sendMessage", "שליחה לטלגרם (טקסט)", json=payload, timeout=(5, 20))
     return "fail" if r == "bad_html" else r
+
+
+def send_update(reply_to, message):
+    """3.5: עדכון להתראה חיה = הודעה חדשה (עם צלצול) בתשובה להתראה. לא נוגע ב-LAST (ההתראה המקורית)"""
+    saved = dict(LAST)
+    r = send_telegram(message, reply_to)
+    LAST.clear()
+    LAST.update(saved)
+    return r
 
 
 def send_telegram_photo(png_bytes, caption=""):
@@ -98,7 +113,8 @@ def deliver(png_bytes, msg):
 
 
 def edit_message(message_id, kind, message):
-    """3.2: עריכת הודעה קיימת (בלי צלצול). kind="photo" עורך את הכיתוב. מחזיר ok / maybe / fail"""
+    """3.2: עריכת הודעה קיימת (בלי צלצול). kind="photo" עורך את הכיתוב. מחזיר ok / maybe / fail.
+    3.5: הבוט כבר לא עורך התראות (עדכונים נשלחים כהודעות חדשות). נשאר לשימוש ידני בלבד"""
     base = {"chat_id": config.TELEGRAM_CHAT_ID, "message_id": message_id, "parse_mode": "HTML"}
     if kind == "photo":
         if len(message) > 1000:

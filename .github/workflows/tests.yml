@@ -62,6 +62,13 @@ jobs:
           python -m rainbot.backtest --start 2026-12-02T20:00 --end 2026-12-04T00:30 --out backtest/dec3.json > /dev/null
           python scripts/storm_review.py backtest backtest/dec3.json
 
+      # 3.5: גלים 22-28 של 4.12. בדיקה לאחור כולל הודעות העדכון (עמודה upd) וכרטיסי הציון של הלמידה
+      - name: Storm review 4.12 waves 22-28 (backtest on IMS archive)
+        continue-on-error: true
+        run: |
+          python -m rainbot.backtest --start 2026-12-04T00:00 --end 2026-12-04T14:40 --out backtest/dec4.json > /dev/null
+          python scripts/storm_review.py backtest backtest/dec4.json
+
       - name: Upload backtest report
         if: ${{ always() && hashFiles('backtest/*') != '' }}
         uses: actions/upload-artifact@v4
