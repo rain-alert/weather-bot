@@ -105,19 +105,26 @@ def match(preds, onsets):
     return list(best.values())
 
 
-def fit_scales(samples):
-    """כיול לכל קבוצת מרחק (חציון של מה שקרה חלקי מה שנחזה)"""
+def base_mean(s):
+    """ממוצע של שתי השיטות (דיסקה לאורך התנועה + חיזוי לנקודה), או הדיסקה לבד"""
+    d = s["disc"] if s["disc"] is not None else s["cur"]
+    n = s["nc"] if (s["nc"] is not None and (s["ncp"] or 0) >= 0.3) else d
+    return (d + n) / 2.0
+
+
+def fit_scales(samples, base=lambda s: s["cur"]):
+    """כיול לכל קבוצת מרחק (חציון של מה שקרה חלקי מה שנחזה). הקבוצה לפי base"""
     out = {}
-    allr = [s["obs"] / s["cur"] for s in samples if s["cur"] >= 5]
+    allr = [s["obs"] / base(s) for s in samples if base(s) >= 5]
     g = statistics.median(allr) if allr else 1.0
     for lo, hi, k in BUCKETS:
-        r = [s["obs"] / s["cur"] for s in samples if lo <= s["cur"] < hi and s["cur"] >= 5]
+        r = [s["obs"] / base(s) for s in samples if lo <= base(s) < hi and base(s) >= 5]
         out[k] = statistics.median(r) if len(r) >= 5 else g
     out["all"] = g
     return out
 
 
-def variants(s, sc=None):
+def variants(s, sc=None, scm=None):
     cur = s["cur"]
     v = {"cur": cur}
     v["disc"] = s["disc"] if s["disc"] is not None else cur
@@ -134,6 +141,16 @@ def variants(s, sc=None):
         v["scale_bucket+edge"] = min(v["scale_bucket"], s["edge"]) if (s["edge"] is not None and s["edge"] <= 30) \
             else v["scale_bucket"]
         v["mean_disc_nc"] = (v["disc"] + v["nc"]) / 2.0 * sc[bucket(cur)]
+    if scm:
+        b = base_mean(s)
+        v["mean_fit"] = b * scm[bucket(b)]                    # הכיול נלמד על הממוצע עצמו
+        v["mean_fit_all"] = b * scm["all"]
+        v["mean_raw"] = b
+        edge_ok = s["edge"] is not None
+        # תאים: לפי הקצה הקרוב של הגשם. מערכות: הממוצע המכויל
+        v["hybrid"] = s["edge"] if (s["src"] == "cell" and edge_ok) else v["mean_fit"]
+        v["hybrid_close"] = (min(v["mean_fit"], s["edge"]) if (edge_ok and s["edge"] <= 20)
+                             else v["hybrid"])
     return v
 
 
@@ -144,8 +161,9 @@ def evaluate(samples, by_period=True):
         test = [s for s in samples if s["p"] == p]
         train = [s for s in samples if s["p"] != p]
         sc = fit_scales(train)
+        scm = fit_scales(train, base_mean)
         for s in test:
-            for k, val in variants(s, sc).items():
+            for k, val in variants(s, sc, scm).items():
                 rows.append({"p": p, "v": k, "b": bucket(s["cur"]), "src": s["src"],
                              "err": s["obs"] - val, "onset": s["onset"]})
     return rows
@@ -206,6 +224,9 @@ def main(argv=None):
             print(f"-- {src}: " + ", ".join(f"{k}={o['med_abs']}" for k, o in sorted(sub.items(),
                                                                                    key=lambda kv: kv[1]["med_abs"])))
     print("כיול לפי כל הנתונים:", {k: round(v, 3) for k, v in fit_scales(samples).items()})
+    print("כיול לממוצע:", {k: round(v, 3) for k, v in fit_scales(samples, base_mean).items()})
+    print("תאים: דגימות", sum(1 for x in samples if x["src"] == "cell"),
+          "מתוכן עם קצה", sum(1 for x in samples if x["src"] == "cell" and x["edge"] is not None))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
         with open(a.out, "w") as f:
