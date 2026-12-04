@@ -46,6 +46,7 @@ def collect(name, start, end, frames):
     end = datetime.fromisoformat(end).replace(tzinfo=TZ)
     spread = LEARN_SEED["system"]["spread"]
     preds, onsets, prev_speed = [], [], []
+    onsets_pt, st_pt = [], {"wet": None, "dry": None}
     wet, dry_since, prev_t = None, None, None
     while t <= end:
         ts = [t - timedelta(minutes=STEP * k) for k in (3, 2, 1, 0)]
@@ -54,6 +55,14 @@ def collect(name, start, end, frames):
             t += timedelta(minutes=STEP)
             continue
         res = analyze(fields, [int(x.timestamp()) for x in ts], spread=spread)
+        wp = learn.point_wet(fields[-1])       # אמת חלופית: גשם עד 2.5 ק"מ (מעל הבית)
+        if wp and st_pt["wet"] is False and st_pt["dry"] and t - st_pt["dry"] >= timedelta(minutes=30):
+            onsets_pt.append(t - (t - prev_t) / 2 if prev_t else t)
+        if wp:
+            st_pt["dry"] = None
+        elif st_pt["wet"] is not False or st_pt["dry"] is None:
+            st_pt["dry"] = t
+        st_pt["wet"] = wp
         w = learn.onset_wet(fields[-1])
         if w and wet is False and dry_since and t - dry_since >= timedelta(minutes=30):
             onsets.append(t - (t - prev_t) / 2 if prev_t else t)
@@ -80,7 +89,7 @@ def collect(name, start, end, frames):
         if sp:
             prev_speed.append(sp)
         t += timedelta(minutes=STEP)
-    return preds, [o.isoformat(timespec="minutes") for o in onsets]
+    return preds, [o.isoformat(timespec="minutes") for o in onsets], [o.isoformat(timespec="minutes") for o in onsets_pt]
 
 
 def match(preds, onsets):
@@ -198,39 +207,41 @@ def main(argv=None):
     ap.add_argument("--periods", help="רשימת שמות מופרדת בפסיקים (ברירת מחדל: כולן)")
     a = ap.parse_args(argv)
     want = set(a.periods.split(",")) if a.periods else None
-    allp, allo = [], {}
+    allp, allo, allpt = [], {}, {}
     with requests.Session() as session:
         frames = Frames(session)
-        for name, s, e in PERIODS:
+        for name, st_, en in PERIODS:
             if want and name not in want:
                 continue
-            p, o = collect(name, s, e, frames)
+            p, o, opt = collect(name, st_, en, frames)
             allp += p
-            allo[name] = o
+            allo[name], allpt[name] = o, opt
             print(f"{name}: {len(p)} חיזויים, התחלות גשם: {', '.join(x[5:16] for x in o)}", flush=True)
-    samples = []
-    for name in allo:
-        samples += match([x for x in allp if x["p"] == name], allo[name])
-    print(f"דגימות: {len(samples)} מ-{len({s['onset'] for s in samples})} התחלות גשם")
-    rows = evaluate(samples)
-    summ = summarize(rows)
-    print("שיטה | n | טעות חציונית | בטווח 10 דק' | הטיה (+ = הגשם מאוחר) | לפי גל | s(עד 20) | m(20-45) | l(45+)")
-    for k, o in sorted(summ.items(), key=lambda kv: kv[1]["med_abs"]):
-        print(f"{k:18s} {o['n']:4d} {o['med_abs']:6.1f} {o['within10']:5.2f} {o['bias']:6.1f} "
-              f"{o['wave_med']:6.1f}  s={o.get('s')} m={o.get('m')} l={o.get('l')}")
-    for src in ("system", "cell"):
-        sub = summarize([r for r in rows if r["src"] == src])
-        if sub:
-            print(f"-- {src}: " + ", ".join(f"{k}={o['med_abs']}" for k, o in sorted(sub.items(),
-                                                                                   key=lambda kv: kv[1]["med_abs"])))
-    print("כיול לפי כל הנתונים:", {k: round(v, 3) for k, v in fit_scales(samples).items()})
-    print("כיול לממוצע:", {k: round(v, 3) for k, v in fit_scales(samples, base_mean).items()})
-    print("תאים: דגימות", sum(1 for x in samples if x["src"] == "cell"),
-          "מתוכן עם קצה", sum(1 for x in samples if x["src"] == "cell" and x["edge"] is not None))
+    summ = None
+    for label, ons in (("אמת: גשם עד 4 ק\"מ", allo), ("אמת: גשם עד 2.5 ק\"מ (מעל הבית)", allpt)):
+        samples = []
+        for name in ons:
+            samples += match([x for x in allp if x["p"] == name], ons[name])
+        print(f"===== {label} | דגימות: {len(samples)} מ-{len({s['onset'] for s in samples})} התחלות גשם")
+        rows = evaluate(samples)
+        sm = summarize(rows)
+        summ = summ or sm
+        print("שיטה | n | טעות חציונית | בטווח 10 דק' | הטיה (+ = הגשם מאוחר) | לפי גל | s(עד 20) | m(20-45) | l(45+)")
+        for k, o in sorted(sm.items(), key=lambda kv: kv[1]["med_abs"]):
+            print(f"{k:18s} {o['n']:4d} {o['med_abs']:6.1f} {o['within10']:5.2f} {o['bias']:6.1f} "
+                  f"{o['wave_med']:6.1f}  s={o.get('s')} m={o.get('m')} l={o.get('l')}")
+        for src in ("system", "cell"):
+            sub = summarize([r for r in rows if r["src"] == src])
+            if sub:
+                print(f"-- {src}: " + ", ".join(f"{k}={o['med_abs']}" for k, o in
+                                               sorted(sub.items(), key=lambda kv: kv[1]["med_abs"])))
+        print("כיול לפי כל הנתונים:", {k: round(v, 3) for k, v in fit_scales(samples).items()})
+        print("כיול לממוצע:", {k: round(v, 3) for k, v in fit_scales(samples, base_mean).items()})
+        print("תאים: דגימות", sum(1 for x in samples if x["src"] == "cell"))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
         with open(a.out, "w") as f:
-            json.dump({"summary": summ, "samples": samples, "onsets": allo}, f, ensure_ascii=False)
+            json.dump({"summary": summ, "onsets": allo, "onsets_point": allpt}, f, ensure_ascii=False)
     return 0
 
 
