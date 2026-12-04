@@ -13,7 +13,7 @@ from .config import (NC_SOLO_P, NC_SOLO_RANGE_KM, NEARBY_DBZ, NEARBY_KM,
                      MIN_SPEED_KMH, NOW_RADIUS_KM, PERSIST_MIN_CELLS, POPUP_CLEAR_DBZ, POPUP_EDGE_KM,
                      POPUP_MAX_SPEED_KMH, POPUP_PEAK_DBZ, SPEED_UNCERTAINTY, SPREAD_PER_KM, STAGE_RANK,
                      STEP_MIN, SUSPICIOUS_MIN_DBZ, SUSPICIOUS_RADIUS_KM, THRESH_DBZ, TREND_DBZ,
-                     WATCH_MAX_MIN, NC_MIN_P)
+                     WATCH_MAX_MIN, NC_MIN_P, ETA_BLEND, ETA_BLEND_NC_P)
 from .nowcast import point_nowcast
 from .radar import XX, YY
 
@@ -226,6 +226,7 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
         if up.any():
             res["diag"]["upwind20_km"] = round(float(dist[up].min()), 1)
 
+    mid = None
     if res["stage"] is None and motion and motion["speed"] >= MIN_SPEED_KMH:
         mid = predict_eta(latest, motion)
         if mid:
@@ -267,6 +268,14 @@ def analyze_system(fields, times, spread=1.0, rot=0.0, thr=None):
             res["eta"], res["eta_mid"] = nc["eta"], nc["eta_mid"]
             if res["stage"]:
                 res["stage"] = "imminent" if nc["eta_mid"] <= IMMINENT_MIN else "early"
+        # 3.5.1: הבסיס לזמן ההגעה = ממוצע של הדיסקה והחיזוי לנקודה (הכיול ב-learn.apply)
+        # (בדיוק כמו שנבדק ב-scripts/eta_study.py: אמצע הטווח של הדיסקה, והחיזוי לנקודה מ-30% סיכוי)
+        if ETA_BLEND and res.get("eta_mid") is not None:
+            de = res.get("eta_disc") or res.get("eta")
+            d_mid = (de[0] + de[1]) / 2.0 if de else float(res["eta_mid"])
+            n_mid = (float(nc["eta_mid"]) if (nc and nc.get("eta_mid") is not None and nc["p"] >= ETA_BLEND_NC_P)
+                     else float(res["eta_mid"]))
+            res["eta_blend"] = (d_mid + n_mid) / 2.0
 
     # 3.3: גשם באזור - 25+ dBZ עד 10 ק"מ מהבית, בשני פריימים רצופים (20 דקות). ב-29.11 תאים
     # קונבקטיביים ריחפו 5-14 ק"מ מהבית במשך שעתיים, נוצרו ונעלמו בלי תנועה עקבית, ואז ירדו עלינו.
@@ -577,6 +586,9 @@ def analyze(fields, times, spread=1.0, rot=0.0, thr=None):
                        score=c["score"], checks={}, min_score=c["min_score"], cell=c,
                        trend=c["trend"], peaks=c["peaks"],
                        motion_used={"vx": c["vx"], "vy": c["vy"], "speed": c["speed"]})
+    up, m = res["diag"].get("upwind20_km"), res.get("motion")
+    if res["src"] == "cell" and up is not None and m and m["speed"] >= MIN_SPEED_KMH:
+        res["eta_edge"] = up / m["speed"] * 60.0       # 3.5.1: הקצה הקרוב של הגשם, לתאים
     house = res["diag"].get("max_dbz_4km") or 0.0
     if res["src"] == "cell" and res["stage"] == "now" and house < THRESH_DBZ:
         # 2.12: תא "מעל הבית" לפי העיגול שלו, אבל במכ"ם אין גשם עד 4 ק"מ מהבית. ב-20:07 נשלח "גשם חזק
