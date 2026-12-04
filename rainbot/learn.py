@@ -22,7 +22,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from .config import (IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
+from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      SPREAD_DAYS, SPREAD_MAX_LEAD_MIN, THRESH_DBZ)
 from . import verify
@@ -46,7 +46,8 @@ def params(state):
         out[src] = {"eta_scale": float(p.get("eta_scale", seed.get("eta_scale", 1.0))),
                     "spread": float(p.get("spread", seed.get("spread", 1.0))), "n": int(p.get("n", 0)),
                     "rot": float(p.get("rot", 0.0)), "nv": int(p.get("nv", 0)),
-                    "b": {k: float(v) for k, v in (p.get("b") or {}).items()}}
+                    "b": {k: float(v) for k, v in (p.get("b") or {}).items()},
+                    "bb": {k: float(v) for k, v in (p.get("bb") or {}).items()}}
     return out
 
 
@@ -85,18 +86,46 @@ def onset_wet(raw):
 
 # ------------------------------------------------------------------ החלת הכיול
 
+def blend_scale(state, lead):
+    """3.5.1: הכיול של הממוצע לפי מרחק החיזוי. מתחיל מ-1 (בארכיון הממוצע בלי כיול היה הכי מדויק מול גשם
+    מעל הבית), ומשתנה רק מדיווחי "גשם" על חיזויים של השיטה החדשה"""
+    lp = ((state.get("learn") or {}).get("params") or {}).get("system") or {}
+    k = bucket(lead if lead is not None else 30)
+    return float((lp.get("bb") or {}).get(k, ETA_SEED_BUCKETS[k]))
+
+
 def apply(res, state):
-    """מתקן את זמני ההגעה בתוצאה לפי מה שנלמד. הערכים המקוריים נשמרים ב-eta_raw"""
+    """מתקן את זמני ההגעה בתוצאה לפי מה שנלמד. הערכים המקוריים נשמרים ב-eta_raw.
+    3.5.1: במערכות - הממוצע של שתי השיטות כפול הכיול לפי מרחק. בתאים - הקצה הקרוב של הגשם"""
     p = params(state)
     src = res.get("src") or "system"
     lead = res.get("eta_mid")
     if lead is None and res.get("eta"):
         lead = sum(res["eta"]) / 2.0
-    scale = scale_for(p.get(src, p["system"]), lead)       # 3.5 ל3: לפי כמה רחוק החיזוי
+    approach = res.get("eta") and res["stage"] in ("early", "imminent") and not (res.get("cell") or {}).get("popup") \
+        and not res.get("nearby")
+    new_mid = None
+    if approach and src == "system" and res.get("eta_blend") is not None and lead is not None:
+        scale = blend_scale(state, res["eta_blend"])
+        new_mid = res["eta_blend"] * scale
+        res["eta_method"] = "blend"
+    elif approach and src == "cell" and CELL_EDGE_ETA and res.get("eta_edge") is not None:
+        scale = 1.0
+        new_mid = float(res["eta_edge"])
+        res["eta_method"] = "edge"
+    else:
+        scale = scale_for(p.get(src, p["system"]), lead)       # 3.5 ל3: לפי כמה רחוק החיזוי
     res["learn_scale"] = round(scale, 3)
-    if abs(scale - 1.0) < 1e-3:
-        return res
-    if res.get("eta") and res["stage"] != "now" and not (res.get("cell") or {}).get("popup"):
+    if new_mid is not None and lead:
+        f = max(0.0, new_mid) / lead if lead > 0 else 1.0
+        res["eta_raw"] = res["eta"]
+        res["eta_mid_raw"] = res["eta_mid"] if res.get("eta_mid") is not None else lead
+        res["eta"] = tuple(int(round(x * f)) for x in res["eta"])
+        res["eta_mid"] = int(round(new_mid))
+        if res["stage"] in ("early", "imminent"):
+            res["stage"] = "imminent" if res["eta_mid"] <= IMMINENT_MIN else "early"
+    elif abs(scale - 1.0) >= 1e-3 and res.get("eta") and res["stage"] != "now" \
+            and not (res.get("cell") or {}).get("popup"):
         res["eta_raw"] = res["eta"]
         res["eta"] = tuple(int(round(x * scale)) for x in res["eta"])
         if res.get("eta_mid") is not None:
@@ -137,6 +166,10 @@ def record(state, res, radar_time, alerted):
              "lo": lo, "hi": hi, "p": round(float(p), 2), "alert": res["stage"] if alerted else None}
     if res.get("unclear") or res.get("speed_outlier"):
         entry["unc"] = True       # 3.5 ל5: פריים לא ודאי לא משנה את רוחב הטווח
+    if res.get("eta_method"):
+        entry["meth"] = res["eta_method"]      # 3.5.1: השיטה שקבעה את החיזוי
+    if res.get("eta_method") == "blend" and res.get("eta_blend") is not None:
+        entry["braw"] = round(float(res["eta_blend"]), 1)     # 3.5.1: הממוצע לפני הכיול - הבסיס של bb
     lr["pending"] = (lr["pending"] + [entry])[-60:]
     return entry
 
@@ -211,7 +244,7 @@ def _alerts_for(lr, onset, alert_times, skip=()):
             and (floor is None or t > floor) and t.isoformat(timespec="seconds") not in skip]
 
 
-def _evaluate(lr, onset, alert_times, skip=()):
+def _evaluate(lr, onset, alert_times, skip=(), rep=False):
     samples = []
     matched = []
     for x in lr["pending"]:
@@ -224,7 +257,10 @@ def _evaluate(lr, onset, alert_times, skip=()):
         obs = (onset - made).total_seconds() / 60.0
         samples.append({"m": x["m"], "src": x["src"], "obs": round(obs, 1), "pred": x["lead"], "raw": x["raw"],
                         "err": round(obs - x["lead"], 1), "inside": x["lo"] - 3 <= obs <= x["hi"] + 3,
-                        "alert": x.get("alert"), **({"unc": True} if x.get("unc") else {})})
+                        "alert": x.get("alert"), **({"unc": True} if x.get("unc") else {}),
+                        **({"meth": x["meth"]} if x.get("meth") else {}),
+                        **({"braw": x["braw"]} if x.get("braw") is not None else {}),
+                        **({"rep": True} if rep else {})})
         matched.append(x)
     lr["pending"] = [x for x in lr["pending"] if parse_ts(x["m"]) and parse_ts(x["m"]) > onset]
     lr["samples"] = (lr["samples"] + samples)[-LEARN_MAX_SAMPLES:]
@@ -322,6 +358,21 @@ def _refit(lr, update_spread=True, onset=None):
                "rot": round(rot, 1), "nv": len(vs)}
         if buckets:
             out["b"] = buckets
+        if src == "system":
+            # 3.5.1: כיול הממוצע לפי מרחק. רק מדגימות של השיטה החדשה שנבדקו מול דיווח "גשם" (מה שקרה
+            # בבית). מול גשם במכ"ם עד 4 ק"מ הכיול יוצא קטן מ-1 כי הטבעת נרטבת לפני הבית - בארכיון זה
+            # קירב את הטבעת והרחיק את הבית (מול גשם מעל הבית: 7.0 בלי כיול, 8.7 עם הכיול של הטבעת)
+            bb = {}
+            for lo, hi, key in LEARN_BUCKETS:
+                r = [s["obs"] / s["braw"] for s in ss if s.get("meth") == "blend" and s.get("rep")
+                     and (s.get("braw") or 0) > 0 and lo <= s["braw"] < hi]
+                if len(r) >= LEARN_MIN_SAMPLES:
+                    w = len(r) / (len(r) + LEARN_BUCKET_PRIOR_N)
+                    seed_k = ETA_SEED_BUCKETS[key]
+                    bb[key] = round(float(np.clip(seed_k + (statistics.median(r) - seed_k) * w,
+                                                  *LEARN_SCALE_RANGE)), 4)
+            if bb:
+                out["bb"] = bb
         lr["params"][src] = out
 
 
@@ -504,7 +555,7 @@ def _repair_lull(state, lr):
         if any(ut <= (parse_ts(ev.get("onset")) or ut) for ev in lr["events"]):
             continue        # כבר יש אירוע מאוחר יותר - לא מכניסים אירוע באמצע ההיסטוריה
         u.pop("same_as", None)
-        ev = _evaluate(lr, ut, [a for a in alerts if a and a <= ut], now_alert_times(state))
+        ev = _evaluate(lr, ut, [a for a in alerts if a and a <= ut], now_alert_times(state), rep=True)
         ev["by"] = "user"
         fixed.append(f"גשם חדש {u['t'][11:16]}")
     return fixed
@@ -616,7 +667,7 @@ def user_report(state, kind, t, alert_times=()):
                 entry["radar_lag"] = round((t - on).total_seconds() / 60.0, 1)
             entry["evaluated"] = True
             return "radar_already"
-        ev = _evaluate(lr, t, alert_times, now_alert_times(state))
+        ev = _evaluate(lr, t, alert_times, now_alert_times(state), rep=True)
         ev["by"] = "user"
         entry["evaluated"] = True
         return "onset"
@@ -685,7 +736,7 @@ def _promote_after(state, lr, undone_t):
         return
     ft = parse_ts(first["t"])
     alerts = [parse_ts(a.get("t")) for a in state.get("alerts", [])]
-    ev = _evaluate(lr, ft, [a for a in alerts if a and a <= ft], now_alert_times(state))
+    ev = _evaluate(lr, ft, [a for a in alerts if a and a <= ft], now_alert_times(state), rep=True)
     ev["by"] = "family" if first.get("src") == "family" else "user"
 
 

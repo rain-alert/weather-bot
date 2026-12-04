@@ -69,8 +69,9 @@ jobs:
           python -m rainbot.backtest --start 2026-12-04T00:00 --end 2026-12-04T14:40 --out backtest/dec4.json > /dev/null
           python scripts/storm_review.py backtest backtest/dec4.json
 
-      # 3.5.1: מחקר דיוק זמן ההגעה - כל השיטות על אותם חיזויים, בכל ימי הגשם שבארכיון
+      # 3.5.1: מחקר דיוק זמן ההגעה - כל השיטות על אותם חיזויים, בכל ימי הגשם שבארכיון (~8 דק', רק בהרצה ידנית)
       - name: ETA accuracy study (IMS archive)
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: python scripts/eta_study.py --out backtest/eta_study.json
 
