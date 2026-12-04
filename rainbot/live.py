@@ -1,35 +1,53 @@
-"""3.2: הודעה חיה - עדכון ההתראה האחרונה בטלגרם בכל פריים חדש, במקום הודעות חדשות.
+"""מעקב אחרי ההתראה האחרונה (מוקדמת / מיידית / "גשם באזור") עד שהגשם מגיע.
 
-state["live"] = {"id", "kind", "t", "radar", "stage", "miss", "cancelled", "arr", "until"}
-2.12: עורכים רק עד "until" (סוף הטווח שהוצג + 10 דק'), וכשזמן ההגעה זז ב-20+ דקות שולחים הודעה חדשה
+3.2-3.4: ההודעה נערכה בשקט בכל פריים. 3.5: אף פעם לא עורכים. כל שינוי משמעותי נשלח כהודעה חדשה
+בתשובה להתראה (עם צלצול), ושינוי קטן לא שולח כלום:
+  - עדכון רק כשזמן ההגעה זז לפחות max(8 דק', רבע מהזמן שנשאר), ורק אחרי שגם הפריים הבא מראה את
+    אותו כיוון (מקדים / מתעכב). קפיצה של פריים אחד לא שולחת הודעה.
+  - הגשם מקדים ומגיע בתוך 15 דקות: עדכון מיד, בלי לחכות.
+  - לכל היותר עדכון אחד בכל 10 דקות (חוץ מדחוף). העדכון הממתין נשלח בפריים שאחרי.
+  - זמן ההגעה קופץ (3 חיזויים אחרונים רחוקים ביותר מ-20 דק'): הודעה אחת "לא ברור, כנראה בין X ל-Y",
+    ואז שקט עד שזה מתבהר (הודעה עם הזמן החדש) או שיש גשם עד 4 ק"מ ("עלול להתחיל בכל רגע").
+  - שני פריימים בלי גשם בדרך: "כבר לא צפוי" (הודעה חדשה). גשם שחוזר עד 15 דקות אחר כך = עדכון רגיל.
+
+state["live"] = {"id", "kind", "t", "radar", "stage", "miss", "cancelled", "cancelled_at", "mkind", "src",
+                 "arr" (זמן ההגעה שנאמר לאחרונה), "until", "pend", "last_upd", "unclear", "close", "n_upd"}
 """
 from datetime import timedelta
 
-from . import messages, telegram
+from . import learn, messages, telegram
 from .alerts import qualifies
-from .config import LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_SHIFT_MAX_MIN, NC_MISS_P
+from .config import (LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
+                     DRIZZLE_DBZ, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
 from .storage import parse_ts
 
 APPROACH = ("early", "imminent")
 
 
 def remember(state, res, now, radar_iso, sent):
-    """אחרי התראה שנשלחה: שומרים את ההודעה לעדכון אם היא על גשם שמתקרב"""
+    """אחרי התראה שנשלחה: עוקבים אחריה אם היא על גשם שמתקרב"""
     if not sent:
         return
     if res["stage"] in APPROACH and telegram.LAST.get("id"):
         state["live"] = {"id": telegram.LAST["id"], "kind": telegram.LAST.get("kind", "photo"),
                          "t": now.isoformat(timespec="seconds"), "radar": radar_iso, "stage": res["stage"],
-                         "miss": 0, "cancelled": False, "mkind": msg_kind(res), "src": res.get("src") or "system"}
+                         "miss": 0, "cancelled": False, "mkind": msg_kind(res), "src": res.get("src") or "system",
+                         "n_upd": 0, "unclear": bool(res.get("unclear")), "close": bool(messages.close_rain(res))}
         arr = _arrival(res, now, radar_iso)
         if arr:
-            # 2.12: עורכים רק עד סוף הטווח שהוצג (ועוד קצת), ולא 90 דקות כמו ההודעה של 08:37 שנערכה עד 10:07
-            mid, hi = arr
-            state["live"].update(arr=mid.isoformat(timespec="seconds"),
-                                 until=min(hi + timedelta(minutes=LIVE_AFTER_WINDOW_MIN),
-                                           now + timedelta(minutes=LIVE_MAX_MIN)).isoformat(timespec="seconds"))
+            # 2.12: עוקבים רק עד סוף הטווח שהוצג (ועוד קצת). 3.5: כל עדכון מאריך עד סוף הטווח החדש
+            _set_arr(state["live"], arr, now)
+        learn.wave_note(state, "alert", now, arr[0] if arr else None)
     else:
         state.pop("live", None)       # "כעת" או בלי מזהה: אין מה לעדכן
+
+
+def _set_arr(live, arr, now):
+    mid, hi = arr
+    t0 = parse_ts(live.get("t")) or now
+    live["arr"] = mid.isoformat(timespec="seconds")
+    live["until"] = min(hi + timedelta(minutes=LIVE_AFTER_WINDOW_MIN),
+                        t0 + timedelta(minutes=LIVE_TRACK_MAX_MIN)).isoformat(timespec="seconds")
 
 
 def msg_kind(res):
@@ -47,23 +65,37 @@ def _arrival(res, now, radar_iso):
     return now + timedelta(minutes=mid), now + timedelta(minutes=hi)
 
 
-def active(state, now):
+def active(state, now, approaching=False):
+    """ההתראה שעוקבים אחריה, או None. אחרי סוף הטווח שנאמר (until) ממשיכים לעקוב רק כשהגשם עדיין בדרך,
+    עד שעה נוספת. 3.5: בגל 26 (4.12) נאמר 06:25, המעקב נגמר ב-06:45, והגשם הגיע 07:27 בלי שום עדכון"""
     live = state.get("live")
-    t = parse_ts((live or {}).get("t"))
-    until = parse_ts((live or {}).get("until")) if live else None
-    if until is not None and now > until:
-        state.pop("live", None)
+    if not live:
         return None
-    if not live or t is None or now - t > timedelta(minutes=LIVE_MAX_MIN):
+    t = parse_ts(live.get("t"))
+    until = parse_ts(live.get("until"))
+    limit = until if until is not None else (t + timedelta(minutes=LIVE_MAX_MIN) if t else None)
+    if until is not None and approaching:
+        limit = until + timedelta(minutes=LIVE_OVERDUE_MIN)
+    if t is None or now > limit or now - t > timedelta(minutes=LIVE_TRACK_MAX_MIN):
         state.pop("live", None)
         return None
     return live
 
 
 def resume(state, now, why):
-    """אחרי "כבר לא צפוי", גשם שחוזר מקבל התראה חדשה עם צלצול (ולא רק עריכה שקטה)"""
-    live = active(state, now)
-    return bool(live and live.get("cancelled") and why == "cooldown")
+    """אחרי "כבר לא צפוי", גשם שחוזר מקבל התראה חדשה (עם תמונה), גם אם ההשתקה עוד לא נגמרה.
+    3.5: רק אחרי 15 דקות (קודם לכן זה עדכון רגיל בתשובה להתראה), וגם כשהמעקב כבר נגמר. ב-4.12 ההתראה
+    של 23:48 בוטלה ב-23:57, המעקב נגמר, והתא של 00:48 (גל 22) נחסם בהשתקה"""
+    if why != "cooldown":
+        return False
+    ca = parse_ts(state.get("cancelled_alert"))
+    la = parse_ts(state.get("last_alert"))
+    if ca is None or (la is not None and la > ca):
+        return False
+    live = active(state, now, approaching=True)
+    if live and live.get("cancelled") and now - ca <= timedelta(minutes=UPD_RESUME_MIN):
+        return False
+    return True
 
 
 def _user_rain_since(state, t):
@@ -88,106 +120,132 @@ def no_rain_coming(res):
     return res["stage"] is None and not res.get("watch") and not (nc and nc["p"] >= NC_MISS_P)
 
 
-def stamp(radar_time, now, sent=None, change=None):
-    """2.12: גם שעת השליחה. טלגרם מציג רק את שעת השליחה המקורית, ולא היה ברור מתי ההודעה נכתבה.
-    3.4: ושורה קצרה של מה השתנה בעדכון הזה ("הוקדם ב-8 דק'")"""
-    s = f"נשלח {sent.strftime('%H:%M')} · " if sent else ""
-    c = f" · {change}" if change else ""
-    return f"\n🔄 <i>{s}עודכן {now.strftime('%H:%M')} (מכ\"ם {radar_time.strftime('%H:%M')}){c}</i>"
+def _mins(a, b):
+    return (a - b).total_seconds() / 60.0
 
 
-def change_text(old_arr, new_arr):
-    """3.4: "הוקדם ב-8 דק'" / "נדחה ב-6 דק'", או None כשהשינוי קטן מ-3 דקות"""
-    if old_arr is None or new_arr is None:
-        return None
-    d = int(round((new_arr - old_arr).total_seconds() / 60.0))
-    if abs(d) < 3:
-        return None
-    return f"נדחה ב-{d} דק'" if d > 0 else f"הוקדם ב-{-d} דק'"
+def _send(live, text, send):
+    return send(live["id"], text) in ("ok", "maybe")
 
 
-def _user_dry_after(state, t):
-    """3.4: זמן הדיווח "יבש" האחרון שלך אחרי t (בלי "גשם" אחריו), או None"""
-    if t is None:
-        return None
-    for u in reversed(((state.get("learn") or {}).get("user")) or []):
-        if u.get("undone") or u.get("src") == "family":
-            continue
-        ut = parse_ts(u.get("t"))
-        if ut is None or ut < t:
-            return None
-        if u.get("kind") == "rain":
-            return None
-        if u.get("kind") == "dry":
-            return ut
-    return None
-
-
-def _view(res, live):
-    """3.4: ההודעה נשארת באותה כותרת. ב-20:52 (3.12) "תא גשם מגיע" נערך ל"גשם בעוד" כשהחישוב עבר מהתא
-    למערכת. מציגים את העדכון בשם המקור המקורי"""
-    src = live.get("src") or "system"
-    if (res.get("src") or "system") == src:
-        return res
-    v = dict(res, src=src)
-    if src != "cell":
-        v["cell"] = None
-    return v
+def _sent(state, live, why, now, arr=None):
+    live["last_upd"] = now.isoformat(timespec="seconds")
+    live["n_upd"] = live.get("n_upd", 0) + 1
+    live.pop("pend", None)
+    if arr:
+        _set_arr(live, arr, now)
+    learn.wave_note(state, why, now, arr[0] if arr else None)
+    return why
 
 
 def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
-    """מעדכן את ההודעה החיה לפי הפריים הנוכחי. מחזיר "edit" / "cancel" / None (לא נעשה כלום)"""
-    live = active(state, now)
+    """בודק את ההתראה החיה מול הפריים הנוכחי, ושולח הודעת עדכון חדשה רק כשצריך.
+    מחזיר: update / urgent / settled / unclear / close / back / kind_changed / cancel (נשלחה הודעה),
+    pending (שינוי שמחכה לאישור בפריים הבא), wait (מחכה בגלל המרווח המינימלי), או None"""
+    live = active(state, now, approaching=qualifies(res) and res["stage"] in APPROACH)
     if not live or live.get("radar") == radar_iso:
         return None
-    send = send or telegram.edit_message
+    send = send or telegram.send_update
     if _user_rain_since(state, parse_ts(live.get("t"))):
-        # 30.11: כתבת "גשם" ב-19:34, וב-19:37 ההודעה נערכה ל"מגיע בין 19:50 ל-20:23" (המעקב עבר
-        # מהתא הקרוב למערכת רחוקה יותר). כשכבר יורד אצלך, ההודעה המקורית נשארת ולא נערכת יותר
+        # 30.11: כשכבר יורד אצלך (כתבת "גשם"), לא שולחים עדכונים על ההתראה הזו
         state.pop("live", None)
         return None
-    same_kind = msg_kind(res) == live.get("mkind", msg_kind(res))
-    if qualifies(res) and res["stage"] in APPROACH and not same_kind and live.get("mkind") == "nearby":
-        # 3.4: "גשם באזור" הפך לגשם בדרך עם זמן הגעה: הודעה חדשה (עם צלצול) ולא עריכה שקטה
-        state.pop("live", None)
-        state["realert"] = now.isoformat(timespec="seconds")
-        state.pop("realert_dir", None)
-        return "kind_changed"
-    if qualifies(res) and res["stage"] in APPROACH and same_kind:
-        live["miss"] = 0
-        if live.get("cancelled"):
-            return None               # תטופל כהתראה חדשה (resume)
+    live["radar"] = radar_iso
+    approach = qualifies(res) and res["stage"] in APPROACH
+    kind = msg_kind(res)
+    if approach and kind != live.get("mkind") and live.get("mkind") == "nearby":
+        # 3.4: "גשם באזור" הפך לגשם בדרך עם זמן הגעה. 3.5: עדכון בתשובה, לא התראה חדשה
         arr = _arrival(res, now, radar_iso)
-        old_arr = parse_ts(live.get("arr"))
-        if arr and old_arr and abs((arr[0] - old_arr).total_seconds()) > LIVE_SHIFT_MAX_MIN * 60:
-            # 2.12: התחזית זזה הרבה (למשל 10:10 -> 10:45). עריכה שקטה של הודעה ישנה לא מורגשת ומבלבלת,
-            # אז מפסיקים לערוך ומבקשים התראה חדשה (עם צלצול) בפריים הבא
-            state.pop("live", None)
-            state["realert"] = now.isoformat(timespec="seconds")
-            state["realert_dir"] = "later" if arr[0] > old_arr else "earlier"      # 3.4: לכותרת "עדכון"
-            return "shifted"
-        view = _view(res, live)
-        msg = messages.build_message(view, radar_time, now, gauge)
-        dry = _user_dry_after(state, parse_ts(live.get("t")))
-        if dry:
-            # 3.4: כתבת "יבש" בזמן שההתראה פעילה (14:17, 20:53 ב-3.12): ההודעה אומרת שזה עוד לא הגיע
-            msg += f"\n🌤️ עדיין לא הגיע אצלך (דיווחת {dry.strftime('%H:%M')})"
-        shown_arr = parse_ts(live.get("shown_arr")) or old_arr
-        msg += stamp(radar_time, now, parse_ts(live.get("t")), change_text(shown_arr, arr[0] if arr else None))
-        if send(live["id"], live["kind"], msg) in ("ok", "maybe"):
-            live.update(radar=radar_iso, stage=res["stage"])
-            if arr:
-                live["shown_arr"] = arr[0].isoformat(timespec="seconds")
-            return "edit"
+        if arr and _send(live, messages.update_message("kind_changed", now, radar_time, arr[0]), send):
+            live.update(mkind="approach", src=res.get("src") or "system", miss=0, cancelled=False)
+            return _sent(state, live, "kind_changed", now, arr)
         return None
-    if (no_rain_coming(res) or (qualifies(res) and res["stage"] in APPROACH and not same_kind)) \
-            and not live.get("cancelled"):
-        # 3.4: גם הודעת "תא גשם בעוד דקות ספורות" שהחישוב הפך ל"גשם באזור" (23:52, 12:48 ב-3.12) נחשבת
-        # כ"הגשם כבר לא בדרך" ולא נערכת ל"גשם באזור"
+    if approach and kind == live.get("mkind"):
+        live["miss"] = 0
+        arr = _arrival(res, now, radar_iso)
+        if live.get("cancelled"):
+            ca = parse_ts(live.get("cancelled_at"))
+            if ca is not None and now - ca <= timedelta(minutes=UPD_RESUME_MIN) and kind == "approach" and arr:
+                if _send(live, messages.update_message("back", now, radar_time, arr[0]), send):
+                    live["cancelled"] = False
+                    return _sent(state, live, "back", now, arr)
+            return None           # אחרי 15 דקות: התראה חדשה (resume)
+        if kind == "nearby":
+            return None           # ל"גשם באזור" אין זמן הגעה לעדכן
+        old = parse_ts(live.get("arr"))
+        far = arr is None or _mins(arr[0], now) > 10
+        if messages.close_rain(res) and not live.get("close") and far:
+            # 3.5: גשם של 20+ dBZ עד 4 ק"מ, וההודעה אמרה שזה עוד רחוק: "עלול להתחיל בכל רגע" (דחוף)
+            if _send(live, messages.update_close_message(now, radar_time), send):
+                live["close"] = True
+                return _sent(state, live, "close", now)
+            return None
+        rate_ok = _rate_ok(live, now)
+        if res.get("unclear"):
+            if live.get("unclear") or live.get("unclear_sent"):
+                return None       # כבר אמרנו "לא ברור" (פעם אחת להתראה): שקט עד שמתבהר
+            if not rate_ok:
+                return "wait"
+            if _send(live, messages.update_unclear_message(now, radar_time, res["unclear"]), send):
+                live["unclear"] = live["unclear_sent"] = True
+                lo, hi = res["unclear"]
+                return _sent(state, live, "unclear", now, (max(lo, now) + (hi - max(lo, now)) / 2, hi))
+            return None
+        if arr is None or old is None:
+            return None
+        if live.get("unclear"):
+            # 3.5: זמן ההגעה שוב יציב: הודעה עם הזמן (אחרי "לא ברור" צריך מספר אחד)
+            if not rate_ok:
+                return "wait"
+            if _send(live, messages.update_message("settled", now, radar_time, arr[0], old), send):
+                live["unclear"] = False
+                return _sent(state, live, "settled", now, arr)
+            return None
+        d = _mins(arr[0], old)
+        rem = max(0.0, _mins(old, now))
+        if abs(d) < max(UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT * rem):
+            live.pop("pend", None)
+            return None
+        direction = "earlier" if d < 0 else "later"
+        if d > 0 and _drizzle_here(res):
+            # 3.5: יש כבר גשם חלש ליד הבית (15+ dBZ עד 4 ק"מ): לא שולחים "מתעכב". ב-07:27 (גל 26) החיזוי
+            # קפץ ל-80 דק' כשהגשם היה 3 דקות מאיתנו
+            live.pop("pend", None)
+            return None
+        # 3.5: הגשם מקדים ומגיע בקרוב, או שהזמן שנאמר כבר עבר והגשם קצת מתעכב: לא מחכים לפריים מאשר.
+        # קפיצה גדולה (30+ דק') אחרי הזמן שנאמר עדיין צריכה אישור של פריים נוסף
+        urgent = (d < 0 and _mins(arr[0], now) <= UPD_URGENT_MIN) or (
+            d > 0 and _mins(now, old) >= UPD_OVERDUE_MIN and _mins(arr[0], now) <= UPD_OVERDUE_MAX_MIN)
+        pend = live.get("pend") or {}
+        if not urgent and pend.get("dir") != direction:
+            live["pend"] = {"dir": direction, "radar": radar_iso}
+            return "pending"
+        if not urgent and not rate_ok:
+            return "wait"
+        why = "urgent" if urgent else "update"
+        if _send(live, messages.update_message(why, now, radar_time, arr[0], old), send):
+            return _sent(state, live, why, now, arr)
+        return None
+    if (no_rain_coming(res) or (approach and kind != live.get("mkind"))) and not live.get("cancelled"):
+        # 3.4: גם "תא גשם בעוד דקות ספורות" שהפך ל"גשם באזור" נחשב "הגשם כבר לא בדרך"
         live["miss"] = live.get("miss", 0) + 1
-        live["radar"] = radar_iso
+        live.pop("pend", None)
         if live["miss"] >= LIVE_CANCEL_FRAMES:
-            if send(live["id"], live["kind"], messages.live_cancel_message(radar_time, now)) in ("ok", "maybe"):
+            if _send(live, messages.live_cancel_message(radar_time, now), send):
                 live["cancelled"] = True
-                return "cancel"
+                live["cancelled_at"] = now.isoformat(timespec="seconds")
+                state["cancelled_alert"] = live["cancelled_at"]
+                live["unclear"] = False
+                live["close"] = False
+                return _sent(state, live, "cancel", now)
     return None
+
+
+def _drizzle_here(res):
+    v = (res.get("diag") or {}).get("max_dbz_4km")
+    return v is not None and v >= DRIZZLE_DBZ
+
+
+def _rate_ok(live, now):
+    lu = parse_ts(live.get("last_upd"))
+    return lu is None or now - lu >= timedelta(minutes=UPD_GAP_MIN)

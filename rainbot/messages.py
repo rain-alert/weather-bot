@@ -12,7 +12,7 @@ import math
 from datetime import datetime, timedelta
 
 from .analysis import compass, dbz_to_mmh, intensity_label
-from .config import (CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, DISPLAY_WIDE_HALF, DISPLAY_WIDE_NC_P, IMMINENT_MIN, NC_MISS_P, NEARBY_DBZ,
+from .config import (CLOSE_RAIN_DBZ, CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, DISPLAY_WIDE_HALF, DISPLAY_WIDE_NC_P, IMMINENT_MIN, NC_MISS_P,
                      THRESH_DBZ, VERSION)
 
 FOOTER_LINK = "<a href=\"https://www.rainviewer.com\">Weather data by Rain Viewer</a>"
@@ -67,13 +67,26 @@ def eta_line(now, mid, lo, hi, prefix="מגיע"):
     return f"⏱️ {prefix} <b>בעוד ~{mid} דק'</b> ({arrival_text(now, lo, hi)})"
 
 
+CLOSE_RAIN_MIN_ETA = 12    # עד 12 דקות "בעוד ~10 דק'" כבר אומר את זה (2.12)
+
+
 def close_rain(res):
-    """2.12: גשם ממש קרוב (עד 4 ק"מ, מעל סף "גשם באזור"). ב-07:40 נכתב "מגיע בעוד 15-52 דק'" כשגשם כבר היה
-    3 ק"מ מהבית (החיזוי עקב אחרי אזור גשם רחוק יותר), וב-07:44 התחיל לרדת"""
-    d = (res.get("diag") or {})
-    v = d.get("max_dbz_4km")
-    thr = res.get("nearby_thr", NEARBY_DBZ)
-    return v is not None and v >= thr
+    """2.12: גשם ממש קרוב (עד 4 ק"מ). ב-07:40 נכתב "מגיע בעוד 15-52 דק'" כשגשם כבר היה 3 ק"מ מהבית
+    (החיזוי עקב אחרי אזור גשם רחוק יותר), וב-07:44 התחיל לרדת.
+    3.5: סף קבוע של 20 dBZ (היה הסף הנלמד של "גשם באזור", 23-25). ב-4.12 03:57 (גל 25) נשלח "תא גשם
+    בעוד ~19 דק'" כשהמכ"ם הראה 27 dBZ עד 4 ק"מ, ובגל 26 גשם של 20-24 dBZ עמד 3-4 ק"מ מהבית"""
+    v = (res.get("diag") or {}).get("max_dbz_4km")
+    return v is not None and v >= CLOSE_RAIN_DBZ
+
+
+def unclear_line(now, rng, title=True):
+    """3.5: זמן ההגעה קופץ בין פריימים: טווח בשעון במקום מספר אחד"""
+    lo, hi = rng
+    lo = max(lo, now)
+    if hi - lo < timedelta(minutes=5):
+        hi = lo + timedelta(minutes=5)
+    head = "<b>זמן ההגעה לא ברור</b>: כנראה" if title else "כנראה"
+    return f"⏱️ {head} בין {lo.strftime('%H:%M')} ל-{hi.strftime('%H:%M')} (החיזוי קופץ בין פריימים)"
 
 
 def _hhmm(iso):
@@ -147,16 +160,15 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     shown = None
     if stage != "now" and res.get("eta"):
         shown = display_eta(res["eta"], res.get("eta_mid"), age_min, wide_window(res))
-    close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > IMMINENT_MIN
+    # 3.5: גם בהתראה מיידית (גל 25: "תא גשם בעוד ~19 דק'" עם 27 dBZ עד 4 ק"מ), לא רק כשזה רחוק מ-20 דק'
+    close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > CLOSE_RAIN_MIN_ETA
+    unclear = res.get("unclear") if (stage != "now" and shown and not popup and not res.get("nearby")) else None
 
     if why == "intensify":
         head = "⛈️ <b>הגשם מתחזק: גשם חזק עכשיו בגבעת שמואל</b>"
-    elif why == "forecast_changed" and shown and stage != "now":
-        # 3.4: הודעת תיקון נראית כמו תיקון (02:35 ב-3.12 נראתה כמו עוד התראה רגילה אחרי "דקות ספורות")
-        when = (now + timedelta(minutes=shown[0])).strftime("%H:%M")
-        word = {"earlier": "הגשם מקדים", "later": "הגשם הקרוב חלף או מתעכב"}.get(res.get("shift_dir"),
-                                                                              "זמן ההגעה השתנה")
-        head = f"🔄 <b>עדכון: {word} · עכשיו צפוי בסביבות {when}</b>"
+    elif why == "heavier_soon" and stage != "now":
+        # 3.5: אחרי "יורד גשם", כשעוד מטפטף: לא "גל חדש" אלא "גשם חזק יותר בדרך" (גלים 23, 24, 27 ב-4.12)
+        head = "🌧️ <b>עכשיו מטפטף, וגשם חזק יותר בדרך</b>"
     elif popup:
         head = ("☔ <b>תא גשם נוצר עכשיו מעל גבעת שמואל</b>" if stage == "now"
                 else "⚡ <b>תא גשם נוצר ממש ליד גבעת שמואל</b>")
@@ -168,6 +180,8 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         head = f"🌦️ <b>גשם מתקרב מ{frm}, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
     elif res.get("nearby"):
         head = f"🌦️ <b>גשם באזור, {res['front_km']:.0f} ק\"מ מגבעת שמואל</b>"
+    elif unclear:
+        head = "🌧️ <b>גשם בדרך לגבעת שמואל</b>" if not is_cell else "🌦️ <b>תא גשם מתקרב לגבעת שמואל</b>"
     elif stage == "imminent" and shown and shown[0] > 1:
         # 2.12: הכותרת מאותו מספר כמו שורת הזמן (ב-08:37: "בעוד כמה דקות" עם טווח של 10-77 דק')
         what = "תא גשם מגיע" if is_cell else "גשם"
@@ -188,7 +202,11 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         lines.append("⏱️ <b>עלול להגיע בכל רגע</b> · הגשם לא זז בכיוון ברור, אז אין זמן הגעה מדויק")
     elif close:
         lines.append(f"⏱️ <b>עלול להתחיל בכל רגע</b> · יש גשם במרחק של עד {CLOSE_RAIN_KM:.0f} ק\"מ מכאן")
-        lines.append(eta_line(now, *shown, prefix="הגשם העיקרי"))
+        lines.append(unclear_line(now, unclear) if unclear else eta_line(now, *shown, prefix="הגשם העיקרי"))
+    elif unclear:
+        lines.append(unclear_line(now, unclear))
+    elif shown and why == "heavier_soon":
+        lines.append(eta_line(now, *shown, prefix="הגשם החזק יותר מגיע"))
     elif shown:
         lines.append(eta_line(now, *shown))
     lines.append(intensity_line(dbz, res.get("trend")))
@@ -217,11 +235,54 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     return "\n".join(lines)
 
 
+def _small_footer(radar_time):
+    return f"<i>🛰️ מכ\"ם {radar_time.strftime('%H:%M')}</i>"
+
+
 def live_cancel_message(radar_time, now):
-    """3.2: ההודעה החיה כשהגשם כבר לא בדרך (שינה כיוון או התפוגג)"""
-    return ("🌤️ <b>עדכון: הגשם כבר לא צפוי להגיע לגבעת שמואל</b>\n\n"
-            "המערכת שינתה כיוון או התפוגגה. אם היא תחזור, תגיע התראה חדשה.\n"
-            f"\n🔄 <i>עודכן {now.strftime('%H:%M')} (מכ\"ם {radar_time.strftime('%H:%M')})</i>")
+    """3.2: הגשם כבר לא בדרך (שינה כיוון או התפוגג). 3.5: הודעה חדשה בתשובה להתראה, לא עריכה"""
+    return ("❎ <b>עדכון: הגשם כבר לא צפוי להגיע לגבעת שמואל</b>\n"
+            "המערכת שינתה כיוון או התפוגגה. אם היא תחזור, תגיע הודעה.\n\n" + _small_footer(radar_time))
+
+
+UPDATE_HEAD = {"update": "עדכון: הגשם צפוי", "urgent": "עדכון: הגשם מקדים, צפוי",
+               "back": "עדכון: הגשם שוב בדרך, צפוי", "settled": "עדכון: זמן ההגעה התבהר, הגשם צפוי",
+               "kind_changed": "עדכון: הגשם בדרך אלינו, צפוי"}
+
+
+def update_message(why, now, radar_time, arr, old_arr=None):
+    """3.5: הודעת עדכון חדשה (בתשובה להתראה המקורית). arr / old_arr = זמן הגעה בשעון.
+    🔄 עדכון: הגשם צפוי בעוד ~25 דק' (שעת הגעה משוערת: 07:30)
+    ⏪ מוקדם ב-15 דק' ממה שנאמר קודם (07:45)"""
+    mins = max(0, int(round((arr - now).total_seconds() / 60.0)))
+    head = UPDATE_HEAD.get(why, UPDATE_HEAD["update"])
+    if mins <= 1:
+        lines = ["🔄 <b>עדכון: הגשם מגיע ממש עכשיו</b>"]
+    else:
+        lines = [f"🔄 <b>{head} בעוד ~{mins} דק'</b> (שעת הגעה משוערת: {arr.strftime('%H:%M')})"]
+    if old_arr is not None and why in ("update", "urgent", "settled"):
+        d = int(round((arr - old_arr).total_seconds() / 60.0))
+        if d < 0:
+            lines.append(f"⏪ מוקדם ב-{-d} דק' ממה שנאמר קודם ({old_arr.strftime('%H:%M')})")
+        elif d > 0:
+            lines.append(f"⏩ מאוחר ב-{d} דק' ממה שנאמר קודם ({old_arr.strftime('%H:%M')})")
+    if mins <= IMMINENT_MIN:
+        lines.append(TIP["imminent"])
+    lines += ["", _small_footer(radar_time)]
+    return "\n".join(lines)
+
+
+def update_unclear_message(now, radar_time, rng):
+    """3.5: החיזוי קופץ (גל 26): הודעה אחת עם טווח, ושקט עד שזה מתבהר או שהגשם מתקרב"""
+    return "\n".join(["🔄 <b>עדכון: זמן ההגעה לא ברור</b>", unclear_line(now, rng, title=False),
+                      "הגשם נע לאט או משנה כיוון. תגיע הודעה כשזה יתבהר, או כשהגשם יתקרב.",
+                      "", _small_footer(radar_time)])
+
+
+def update_close_message(now, radar_time):
+    """3.5: יש גשם של 20+ dBZ עד 4 ק"מ מהבית, וההודעה האחרונה אמרה שזה עוד רחוק"""
+    return "\n".join([f"⚠️ <b>עדכון: יש גשם במרחק של עד {CLOSE_RAIN_KM:.0f} ק\"מ, עלול להתחיל בכל רגע</b>",
+                      TIP["imminent"], "", _small_footer(radar_time)])
 
 
 def watch_message(res, radar_time, now):

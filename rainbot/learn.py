@@ -22,7 +22,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from .config import (IMMINENT_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
+from .config import (IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      SPREAD_DAYS, SPREAD_MAX_LEAD_MIN, THRESH_DBZ)
 from . import verify
@@ -32,6 +32,8 @@ from .radar import XX, YY
 from .storage import parse_ts
 
 POINT = (XX ** 2 + YY ** 2) <= NC_HIT_KM ** 2
+ONSET = (XX ** 2 + YY ** 2) <= ONSET_KM ** 2
+SPREAD_VOTE_GAP_MIN = 45     # ל4: שני גלים שונים = התחלות גשם בהפרש של 45+ דקות
 
 
 def params(state):
@@ -43,8 +45,24 @@ def params(state):
         seed = LEARN_SEED.get(src, {})
         out[src] = {"eta_scale": float(p.get("eta_scale", seed.get("eta_scale", 1.0))),
                     "spread": float(p.get("spread", seed.get("spread", 1.0))), "n": int(p.get("n", 0)),
-                    "rot": float(p.get("rot", 0.0)), "nv": int(p.get("nv", 0))}
+                    "rot": float(p.get("rot", 0.0)), "nv": int(p.get("nv", 0)),
+                    "b": {k: float(v) for k, v in (p.get("b") or {}).items()}}
     return out
+
+
+def bucket(lead):
+    """ל3: הקבוצה של חיזוי לפי כמה דקות קדימה (s עד 20, m עד 45, l מעל)"""
+    for lo, hi, key in LEARN_BUCKETS:
+        if lo <= lead < hi:
+            return key
+    return LEARN_BUCKETS[-1][2]
+
+
+def scale_for(p, lead):
+    """הכיול לחיזוי של lead דקות: של הקבוצה אם נלמד, אחרת הכללי"""
+    if lead is None:
+        return p["eta_scale"]
+    return p.get("b", {}).get(bucket(lead), p["eta_scale"])
 
 
 def _learn(state):
@@ -59,13 +77,22 @@ def point_wet(raw):
     return bool((raw[POINT] >= THRESH_DBZ).any())
 
 
+def onset_wet(raw):
+    """3.5 ל2: התחלת גשם לפי המכ"ם = 20+ dBZ עד 4 ק"מ. עד 3.4 זה היה 2.5 ק"מ, וב-4.12 שלוש התחלות
+    (00:55, 04:00, 07:30) לא נרשמו: הגשם עבר 3-4 ק"מ מהבית, ואצלך ירד"""
+    return bool((raw[ONSET] >= THRESH_DBZ).any())
+
+
 # ------------------------------------------------------------------ החלת הכיול
 
 def apply(res, state):
     """מתקן את זמני ההגעה בתוצאה לפי מה שנלמד. הערכים המקוריים נשמרים ב-eta_raw"""
     p = params(state)
     src = res.get("src") or "system"
-    scale = p.get(src, p["system"])["eta_scale"]
+    lead = res.get("eta_mid")
+    if lead is None and res.get("eta"):
+        lead = sum(res["eta"]) / 2.0
+    scale = scale_for(p.get(src, p["system"]), lead)       # 3.5 ל3: לפי כמה רחוק החיזוי
     res["learn_scale"] = round(scale, 3)
     if abs(scale - 1.0) < 1e-3:
         return res
@@ -108,6 +135,8 @@ def record(state, res, radar_time, alerted):
     src, mid, (lo, hi), p, raw_mid = pr
     entry = {"m": iso, "src": src, "lead": mid, "raw": raw_mid if raw_mid is not None else mid,
              "lo": lo, "hi": hi, "p": round(float(p), 2), "alert": res["stage"] if alerted else None}
+    if res.get("unclear") or res.get("speed_outlier"):
+        entry["unc"] = True       # 3.5 ל5: פריים לא ודאי לא משנה את רוחב הטווח
     lr["pending"] = (lr["pending"] + [entry])[-60:]
     return entry
 
@@ -121,7 +150,7 @@ def observe(state, raw, radar_time, alert_times=()):
     iso = radar_time.isoformat(timespec="seconds")
     if lr.get("last_frame") == iso:
         return None
-    wet = point_wet(raw)
+    wet = onset_wet(raw)
     prev_t = parse_ts(lr.get("last_frame"))
     lr["last_frame"] = iso
     event = None
@@ -145,6 +174,7 @@ def observe(state, raw, radar_time, alert_times=()):
             lr["dry_since"] = iso
         lr["wet"] = False
     _expire(lr, radar_time)
+    _close_wave(lr, radar_time)
     return event
 
 
@@ -194,7 +224,7 @@ def _evaluate(lr, onset, alert_times, skip=()):
         obs = (onset - made).total_seconds() / 60.0
         samples.append({"m": x["m"], "src": x["src"], "obs": round(obs, 1), "pred": x["lead"], "raw": x["raw"],
                         "err": round(obs - x["lead"], 1), "inside": x["lo"] - 3 <= obs <= x["hi"] + 3,
-                        "alert": x.get("alert")})
+                        "alert": x.get("alert"), **({"unc": True} if x.get("unc") else {})})
         matched.append(x)
     lr["pending"] = [x for x in lr["pending"] if parse_ts(x["m"]) and parse_ts(x["m"]) > onset]
     lr["samples"] = (lr["samples"] + samples)[-LEARN_MAX_SAMPLES:]
@@ -203,7 +233,7 @@ def _evaluate(lr, onset, alert_times, skip=()):
     if lead_alert is None:
         lr["misses"] += 1
     before = params({"learn": lr})
-    _refit(lr)
+    _refit(lr, onset=onset)
     after = params({"learn": lr})
     errs = [s["err"] for s in samples if 10 <= s["pred"] <= 60]
     ev = {"onset": onset.isoformat(timespec="minutes"), "n": len(samples),
@@ -215,6 +245,7 @@ def _evaluate(lr, onset, alert_times, skip=()):
           "spread": [round(before["system"]["spread"], 3), round(after["system"]["spread"], 3)]}
     lr["events"] = (lr["events"] + [ev])[-30:]
     lr["last_event"] = ev
+    _card_onset(lr, onset, lead_alert)
     return ev
 
 
@@ -225,7 +256,7 @@ def _recent_samples(ss):
     if newest is None:
         return []
     return [s for s, t in zip(ss, times) if t and newest - t <= timedelta(days=SPREAD_DAYS)
-            and s["raw"] <= SPREAD_MAX_LEAD_MIN][-40:]
+            and s["raw"] <= SPREAD_MAX_LEAD_MIN and not s.get("unc")][-40:]
 
 
 def repair_2dec(state):
@@ -248,10 +279,12 @@ def repair_2dec(state):
     return ", ".join(fixed) or None
 
 
-def _refit(lr, update_spread=True):
+def _refit(lr, update_spread=True, onset=None):
     """מחשב מחדש את הפרמטרים מהדגימות (חציון משוקלל, כיווץ לכיוון נקודת ההתחלה, גבולות).
     זמני הגעה: דגימות "הגשם התחיל אצלך" (משקל 1) + דגימות אימות מכל פריים (משקל 0.25, רק למערכות).
-    כיוון: רק מדגימות האימות. רוחב הטווח: רק כשהגשם התחיל אצלך (update_spread)"""
+    כיוון: רק מדגימות האימות. רוחב הטווח: רק כשהגשם התחיל אצלך (update_spread).
+    3.5 ל3: גם כיול לכל קבוצת זמן (עד 20 / 20-45 / 45+ דק'), מכווץ לכיוון הכיול הכללי.
+    3.5 ל4: רוחב הטווח משתנה רק כששני גלים שונים מראים את אותו כיוון (גל אחד הרחיב 1.3 -> 1.5 ב-3.12)"""
     for src in ("system", "cell"):
         ss = [s for s in lr["samples"] if s["src"] == src and s["raw"] and s["raw"] >= 10][-60:]
         vs = [v for v in lr.get("verify", []) if v.get("f")][-120:] if src == "system" else []
@@ -268,6 +301,13 @@ def _refit(lr, update_spread=True):
             ratio = verify.weighted_median(vals, wts)
             w = n_eff / (n_eff + LEARN_PRIOR_N)
             scale = float(np.clip(prior + (ratio - prior) * w, *LEARN_SCALE_RANGE))
+        buckets = {}
+        for lo, hi, key in LEARN_BUCKETS:
+            bs = [s["obs"] / s["raw"] for s in ss if lo <= s["raw"] < hi]
+            if len(bs) >= LEARN_MIN_SAMPLES:
+                r = float(statistics.median(bs))
+                w = len(bs) / (len(bs) + LEARN_BUCKET_PRIOR_N)
+                buckets[key] = round(float(np.clip(scale + (r - scale) * w, *LEARN_SCALE_RANGE)), 4)
         if len(vs) >= LEARN_MIN_SAMPLES:
             a = verify.weighted_median([v["a"] for v in vs], [v["q"] for v in vs])
             rot = float(np.clip(a * len(vs) / (len(vs) + LEARN_ROT_PRIOR_N), *LEARN_ROT_RANGE))
@@ -276,13 +316,129 @@ def _refit(lr, update_spread=True):
         recent = _recent_samples(ss)
         if update_spread and len(recent) >= LEARN_MIN_SAMPLES:
             cov = float(np.mean([s["inside"] for s in recent]))
-            if cov < 0.7:
-                spread *= 1.15
-            elif cov > 0.92:
-                spread *= 0.95
-            spread = float(np.clip(spread, *LEARN_SPREAD_RANGE))
-        lr["params"][src] = {"eta_scale": round(scale, 4), "spread": round(spread, 4), "n": len(ss),
-                             "rot": round(rot, 1), "nv": len(vs)}
+            d = 1 if cov < 0.7 else (-1 if cov > 0.92 else 0)
+            spread = _spread_vote(lr, src, d, spread, onset)
+        out = {"eta_scale": round(scale, 4), "spread": round(spread, 4), "n": len(ss),
+               "rot": round(rot, 1), "nv": len(vs)}
+        if buckets:
+            out["b"] = buckets
+        lr["params"][src] = out
+
+
+def _spread_vote(lr, src, d, spread, onset):
+    """ל4: גל אחד "מצביע" (להרחיב / לצמצם). השינוי נעשה רק כשגם גל אחר (45+ דקות אחריו) מצביע כך"""
+    votes = lr.setdefault("spread_vote", {})
+    if d == 0:
+        votes.pop(src, None)
+        return spread
+    v = votes.get(src)
+    vt = parse_ts((v or {}).get("onset"))
+    if onset is None:
+        # בלי זמן התחלה (חישוב מחדש): כמו פעם, בלי הצבעה
+        return spread
+    if v and v.get("d") == d and vt is not None and onset - vt >= timedelta(minutes=SPREAD_VOTE_GAP_MIN):
+        votes.pop(src, None)
+        return float(np.clip(spread * (1.15 if d > 0 else 0.95), *LEARN_SPREAD_RANGE))
+    if not v or v.get("d") != d:
+        votes[src] = {"d": d, "onset": onset.isoformat(timespec="minutes")}
+    return spread
+
+
+# ------------------------------------------------------------------ ל1: כרטיס ציון לכל גל
+
+def wave_note(state, what, now, arr=None):
+    """3.5 ל1: כל הודעה על גשם שמתקרב נרשמת בגל הנוכחי: התראה (alert), עדכון, או "כבר לא צפוי" (cancel).
+    בהתחלת הגשם (או כשעבר זמן בלי גשם) הגל נסגר לכרטיס ציון"""
+    lr = _learn(state)
+    w = lr.get("wave")
+    t = now.isoformat(timespec="seconds")
+    a = arr.isoformat(timespec="seconds") if arr is not None else None
+    if what == "alert" and (not w or (parse_ts(w.get("start")) and
+                                      now - parse_ts(w["start"]) > timedelta(minutes=LEARN_WINDOW_MIN))):
+        lr["wave"] = {"start": t, "first": a, "last": a, "msgs": 1, "upd": 0, "cancel": False}
+        return lr["wave"]
+    if not w:
+        return None
+    w["msgs"] = w.get("msgs", 0) + 1
+    if what != "alert":
+        w["upd"] = w.get("upd", 0) + 1
+    if what == "cancel":
+        w["cancel"] = True
+    else:
+        w["cancel"] = False
+        if a:
+            w["last"] = a
+            w["first"] = w.get("first") or a
+    return w
+
+
+def _mins(a, b):
+    return round((a - b).total_seconds() / 60.0)
+
+
+def _card(lr, card):
+    lr["cards"] = (lr.get("cards", []) + [card])[-LEARN_CARDS_MAX:]
+    return card
+
+
+def _card_onset(lr, onset, lead_alert):
+    """גשם התחיל: כרטיס "פגיעה" לגל הפתוח (כמה זמן מראש, כמה טעו ההודעה הראשונה והעדכון האחרון, כמה
+    הודעות), או "פספוס" כשלא הייתה התראה מראש"""
+    w = lr.get("wave")
+    ws = parse_ts((w or {}).get("start"))
+    on = onset.isoformat(timespec="minutes")
+    if w and ws and timedelta(0) <= onset - ws <= timedelta(minutes=LEARN_WINDOW_MIN):
+        first, last = parse_ts(w.get("first")), parse_ts(w.get("last"))
+        lr.pop("wave", None)
+        return _card(lr, {"onset": on, "res": "hit", "lead": _mins(onset, ws),
+                          "first_err": _mins(onset, first) if first else None,
+                          "last_err": _mins(onset, last) if last else None,
+                          "msgs": w.get("msgs", 1), "upd": w.get("upd", 0), "cancel": bool(w.get("cancel"))})
+    if lead_alert is None:
+        return _card(lr, {"onset": on, "res": "miss", "msgs": 0})
+    return _card(lr, {"onset": on, "res": "hit", "lead": lead_alert})     # התראה בלי מעקב (למשל "כעת" קודם)
+
+
+def _close_wave(lr, now):
+    """גל שעבר את חלון הבדיקה בלי גשם: "שווא". אם הבוט כבר אמר "כבר לא צפוי" זה נרשם (cancel)"""
+    w = lr.get("wave")
+    ws = parse_ts((w or {}).get("start"))
+    if not w or ws is None or now - ws <= timedelta(minutes=LEARN_WINDOW_MIN):
+        return None
+    lr.pop("wave", None)
+    return _card(lr, {"start": w["start"][:16], "res": "false", "msgs": w.get("msgs", 1),
+                      "upd": w.get("upd", 0), "cancel": bool(w.get("cancel"))})
+
+
+def card_lines(lr, since=""):
+    """שורות לסיכום "הגשם נגמר": כרטיס לכל גל מאז הסיכום הקודם"""
+    out = []
+    for c in lr.get("cards", []):
+        key = c.get("onset") or c.get("start") or ""
+        if key <= since:
+            continue
+        hhmm = key[11:16]
+        if c["res"] == "hit":
+            parts = [f"התראה {c['lead']} דק' לפני"]
+            if c.get("first_err") is not None:
+                parts.append(f"ההודעה הראשונה {_err_word(c['first_err'])}")
+            if c.get("upd") and c.get("last_err") is not None:
+                parts.append(f"העדכון האחרון {_err_word(c['last_err'])}")
+            if c.get("msgs"):
+                parts.append(f"{c['msgs']} הודעות" if c["msgs"] != 1 else "הודעה אחת")
+            out.append(f"• גל {hhmm}: " + " · ".join(parts))
+        elif c["res"] == "miss":
+            out.append(f"• גל {hhmm}: בלי התראה מראש (פספוס)")
+        else:
+            tail = ", והבוט ביטל אותה" if c.get("cancel") else ""
+            out.append(f"• התראה {hhmm}: לא ירד גשם (שווא{tail})")
+    return out
+
+
+def _err_word(e):
+    if abs(e) <= 3:
+        return "מדויקת"
+    return f"טעתה ב-{abs(e)} דק' ({'הגשם הגיע מאוחר יותר' if e > 0 else 'הגשם הגיע מוקדם יותר'})"
 
 
 # ------------------------------------------------------------------ למידה מכל פריים (verify.py)
@@ -572,7 +728,9 @@ def summary_lines(state):
     rep = lr.get("reported") or ""
     evs = [e for e in lr.get("events", []) if e.get("onset", "") > rep] or [ev]
     lines = ["", "📊 <b>מה למדנו מהאירוע</b>"]
-    for e in evs:
+    cards = card_lines(lr, rep[:16])
+    lines += cards           # 3.5 ל1: כרטיס ציון לכל גל (במקום שורת "ההתראה יצאה X דק' לפני")
+    for e in (evs if not cards else []):
         at = e["onset"][11:16] if len(evs) > 1 else ""
         pre = f"גשם {at}: " if at else ""
         if e.get("alert_lead") is not None:
@@ -621,7 +779,7 @@ def public(state):
     """מה שנשמר ב-status.json (גיבוי + דשבורד): הפרמטרים, הסטטיסטיקה והאירועים, בלי הממתינים"""
     lr = state.get("learn") or {}
     return {k: lr.get(k) for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user",
-                                    "user_false")} if lr else None
+                                    "user_false", "cards", "spread_vote")} if lr else None
 
 
 def restore_from_status(state, path):
@@ -636,7 +794,8 @@ def restore_from_status(state, path):
     if not isinstance(saved, dict) or not saved.get("params"):
         return False
     lr = _learn(state)
-    for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user", "user_false"):
+    for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user", "user_false", "cards",
+              "spread_vote"):
         if saved.get(k) is not None:
             lr[k] = saved[k]
     if saved.get("thr"):

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 import requests
 
-from . import alerts, learn, thresholds
+from . import alerts, learn, live, stability, telegram, thresholds
 from .analysis import analyze
 from .config import TZ
 from .ims_radar import HEADERS, IMS_RADAR_BASE, decode_image
@@ -53,11 +53,22 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             res = analyze(fields, times, spread=learn.params(state)["system"]["spread"], thr=thresholds.current(state))
             learn.apply(res, state)
             alerts.apply_sources(res, None, None, t)
+            stability.track(state, res, t)
             sent, why = False, None
             if alerts.qualifies(res):
                 go, why = alerts.send_decision(state, res["stage"], t, t.isoformat(timespec="seconds"),
                                                res.get("peak_dbz"), (res.get("diag") or {}).get("max_dbz_4km"))
                 sent = go
+            if sent:
+                res["sent_why"] = why
+            # 3.5: עדכוני ההתראה (הודעות חדשות) - נספרים בלי לשלוח
+            upd = None
+            if sent:
+                telegram.LAST.clear()
+                telegram.LAST.update(id=len(rows) + 1, kind="photo")
+                live.remember(state, res, t, t.isoformat(timespec="seconds"), True)
+            else:
+                upd = live.update(state, res, t, t, t.isoformat(timespec="seconds"), send=lambda *_: "ok")
             alerts.update_state(state, res, t, t, sent)
             alert_times = [learn.parse_ts(a["t"]) for a in state.get("alerts", [])]
             ev = learn.observe(state, fields[-1], t, alert_times)
@@ -69,11 +80,12 @@ def run(start, end, step=10, state=None, frames=None, log=print):
                    "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None,
                    "near": (res.get("diag") or {}).get("nearest_km"), "d10": (res.get("diag") or {}).get("max_dbz_10km"),
                    "score": res.get("score"), "spd": round((res.get("motion") or {}).get("speed") or 0, 1),
-                   "nh": bool(res.get("nearby")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost")}
+                   "nh": bool(res.get("nearby")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost"),
+                   "upd": upd if upd not in ("pending", "wait") else None}
             rows.append(row)
             if thr_ch:
                 row["thr"] = thr_ch
-            if sent or ev or thr_ch:
+            if sent or ev or thr_ch or row["upd"]:
                 log(json.dumps({**row, "event": ev}, ensure_ascii=False))
             t += timedelta(minutes=step)
     return state, rows
@@ -84,7 +96,7 @@ def report(state):
     ss = lr.get("samples", [])
     out = {"events": lr.get("events", []), "params": learn.params(state),
            "false_alarms": lr.get("false_alarms", 0), "misses": lr.get("misses", 0), "by_lead": {},
-           "thresholds": thresholds.public(state)}
+           "thresholds": thresholds.public(state), "cards": lr.get("cards", [])}
     for lo, hi in ((0, 15), (15, 30), (30, 45), (45, 60), (60, 120)):
         e = [s["err"] for s in ss if lo <= s["obs"] < hi]
         if e:
@@ -107,6 +119,8 @@ def main(argv=None):
     state, rows = run(start, end)
     rep = report(state)
     rep["frames"] = len(rows)
+    rep["alerts"] = sum(1 for r in rows if r.get("sent"))
+    rep["updates"] = sum(1 for r in rows if r.get("upd"))      # 3.5: הודעות עדכון (בתשובה להתראה)
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)

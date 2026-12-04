@@ -52,7 +52,7 @@ class NearHeavyTests(unittest.TestCase):
 class RadarDefaultsTests(unittest.TestCase):
     def test_ims_is_primary_and_version(self):
         self.assertEqual(config.RADAR_PRIMARY, "ims")
-        self.assertEqual(config.VERSION, "3.4-beta")
+        self.assertEqual(config.VERSION, "3.5-beta")
         self.assertLess(config.STORM_TAIL_MIN, 1.0)
 
 

@@ -146,11 +146,9 @@ class Wave17UserRainTests(unittest.TestCase):
 
     def test_virtual_now_is_recorded(self):
         st = self.state(report("rain", T - timedelta(minutes=49)))
-        st["realert"] = iso(T)
         alerts.update_state(st, res("now"), T, T, False, virtual=True)
         self.assertEqual(st["last_stage"], "now")
         self.assertEqual(st["last_now_alert"], T.isoformat())
-        self.assertNotIn("realert", st)
         self.assertFalse(alerts.user_rain_recent(st, T + timedelta(minutes=5)))
 
     def test_dry_after_rain_allows_alert(self):
@@ -175,12 +173,12 @@ class LiveTests(unittest.TestCase):
         self.st = {}
         self.sent = []
 
-    def send(self, mid, kind, text):
+    def send(self, reply_to, text):
         self.sent.append(text)
         return "ok"
 
     def test_wave13_21_cell_alert_not_edited_to_nearby(self):
-        # 23:52, 12:48: "תא גשם בעוד דקות ספורות" נערך ל"גשם באזור". 3.4: לא עורכים, ואחרי 2 פריימים מבטלים
+        # 23:52, 12:48: "תא גשם בעוד דקות ספורות" נערך ל"גשם באזור". 3.4: אחרי 2 פריימים "כבר לא צפוי"
         live.remember(self.st, res("imminent", src="cell", mid=6, eta=(3, 10)), T, iso(T), True)
         t1, t2 = T + timedelta(minutes=5), T + timedelta(minutes=10)
         self.assertIsNone(live.update(self.st, nearby(), t1, t1, iso(t1), send=self.send))
@@ -188,47 +186,26 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(live.update(self.st, nearby(), t2, t2, iso(t2), send=self.send), "cancel")
         self.assertNotIn("גשם באזור", self.sent[-1])
 
-    def test_nearby_that_becomes_approach_rings(self):
+    def test_nearby_that_becomes_approach_sends_update(self):
+        # 3.4: "גשם באזור" שהפך לגשם בדרך מצלצל. 3.5: כהודעת עדכון עם זמן הגעה, בתשובה להתראה
         live.remember(self.st, nearby(), T, iso(T), True)
         t1 = T + timedelta(minutes=5)
         self.assertEqual(live.update(self.st, res("imminent", mid=8, eta=(4, 14)), t1, t1, iso(t1), send=self.send),
                          "kind_changed")
-        self.assertNotIn("live", self.st)
-        self.assertIn("realert", self.st)
-        self.assertEqual(self.sent, [])
+        self.assertIn("הגשם בדרך אלינו, צפוי בעוד ~8 דק'", self.sent[-1])
+        self.assertEqual(self.st["live"]["mkind"], "approach")
 
-    def test_wave18_header_stays_cell(self):
-        # 20:52: "תא גשם מגיע" נערך ל"גשם בעוד" כשהחישוב עבר מהתא למערכת
-        c = {"dbz": 35.0, "popup": False}
-        live.remember(self.st, res("imminent", src="cell", cell=c, mid=8, eta=(4, 14)), T, iso(T), True)
-        t1 = T + timedelta(minutes=5)
-        self.assertEqual(live.update(self.st, res("imminent", mid=4, eta=(2, 9)), t1, t1, iso(t1), send=self.send),
-                         "edit")
-        self.assertIn("תא גשם", self.sent[-1].splitlines()[0])
-
-    def test_user_dry_note_in_edit(self):
-        # 14:17, 20:53: המשתמש כתב "יבש" בזמן שההתראה פעילה
-        live.remember(self.st, res("early", mid=25, eta=(15, 35)), T, iso(T), True)
-        self.st["learn"] = {"user": [report("dry", T + timedelta(minutes=3))]}
-        t1 = T + timedelta(minutes=5)
-        self.assertEqual(live.update(self.st, res("early", mid=20, eta=(10, 30)), t1, t1, iso(t1), send=self.send),
-                         "edit")
-        self.assertIn("עדיין לא הגיע אצלך (דיווחת 14:03)", self.sent[-1])
-
-    def test_family_dry_has_no_note(self):
-        self.assertIsNone(live._user_dry_after({"learn": {"user": [report("dry", T, "family")]}}, T - timedelta(1)))
-
-    def test_change_text(self):
-        self.assertEqual(live.change_text(T, T + timedelta(minutes=6)), "נדחה ב-6 דק'")
-        self.assertEqual(live.change_text(T, T - timedelta(minutes=8)), "הוקדם ב-8 דק'")
-        self.assertIsNone(live.change_text(T, T + timedelta(minutes=2)))
-
-    def test_shift_sets_direction(self):
+    def test_shift_later_needs_a_second_frame(self):
+        # 3.5: 14:08 -> 14:50 בפריים אחד לא שולח. רק כשגם הפריים הבא מאשר שזה מתעכב
         live.remember(self.st, res("imminent", mid=8, eta=(4, 12)), T, iso(T), True)
-        t1 = T + timedelta(minutes=5)
+        t1, t2 = T + timedelta(minutes=5), T + timedelta(minutes=10)
         self.assertEqual(live.update(self.st, res("early", mid=45, eta=(35, 55)), t1, t1, iso(t1), send=self.send),
-                         "shifted")
-        self.assertEqual(self.st["realert_dir"], "later")
+                         "pending")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(live.update(self.st, res("early", mid=40, eta=(30, 50)), t2, t2, iso(t2), send=self.send),
+                         "update")
+        self.assertIn("שעת הגעה משוערת: 14:50", self.sent[-1])
+        self.assertIn("מאוחר ב-42 דק' ממה שנאמר קודם (14:08)", self.sent[-1])
 
 
 class MessageTests(unittest.TestCase):
@@ -240,13 +217,6 @@ class MessageTests(unittest.TestCase):
         self.assertTrue(messages.wide_window(res("early", score=2)))
         self.assertFalse(messages.wide_window(res("early", score=3)))
         self.assertFalse(messages.wide_window(res("early", score=2, nowcast={"p": 0.9})))
-
-    def test_wave4_correction_header(self):
-        # 02:35: הודעת תיקון נראתה כמו עוד התראה רגילה
-        msg = messages.build_message(res("early", mid=40, eta=(30, 50), shift_dir="later"), T, T, None,
-                                     "forecast_changed")
-        self.assertIn("עדכון: הגשם הקרוב חלף או מתעכב", msg.splitlines()[0])
-        self.assertIn("14:40", msg.splitlines()[0])
 
     def test_wave20_regular_alert_unchanged(self):
         msg = messages.build_message(res("imminent", mid=8, eta=(4, 12)), T, T)
