@@ -158,6 +158,18 @@ def compare(a):
         vals = [r[k] if not isinstance(r[k], list) else len(r[k]) for r in res]
         print(k.ljust(24) + "".join(str(v).rjust(14) for v in vals))
     print("\nהתראות שווא:", " | ".join(f"{n}: {r['false_list']}" for n, r in zip(names, res)))
+    for n, d, r in zip(names, data, res):
+        rows = {x["t"]: x for x in d["rows"]}
+        for t in r["false_list"]:
+            x = rows[t]
+            print(f"  {n} {t} {x.get('stage')}/{x.get('src')} eta={x.get('eta')} p={x.get('p')} score={x.get('score')} "
+                  f"near={x.get('near')} boost={x.get('boost')} nearby={x.get('nh')} why={x.get('sent')}")
+    print("\nכל ההודעות בלילה 5-6.12 (22:30-00:40):")
+    for n, d in zip(names, data):
+        msgs = [f"{x['t'][6:]} {x.get('sent') or 'upd:' + str(x.get('upd'))}/{x.get('stage')}" for x in d["rows"]
+                if ("12-05 22:30" <= x["t"] or x["t"] <= "12-06 00:40") and x["t"] >= "12-05 22:30"
+                and (x.get("sent") or x.get("upd"))]
+        print(f"  {n}: {msgs}")
     print("'יורד גשם' בלי גשם:", " | ".join(f"{n}: {r['false_now']}" for n, r in zip(names, res)))
     print("\nלכל התחלת גשם (זמן מראש / טעות ההתראה הראשונה / טעות ההודעה האחרונה):")
     worse = []
