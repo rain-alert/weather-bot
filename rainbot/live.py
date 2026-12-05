@@ -18,7 +18,7 @@ from datetime import timedelta
 from . import learn, messages, telegram
 from .alerts import qualifies
 from .config import (LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
-                     DRIZZLE_DBZ, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
+                     DRIZZLE_DBZ, LIVE_OVERDUE_CANCEL_MIN, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
 from .storage import parse_ts
 
 APPROACH = ("early", "imminent")
@@ -226,7 +226,8 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         if _send(live, messages.update_message(why, now, radar_time, arr[0], old), send):
             return _sent(state, live, why, now, arr)
         return None
-    if (no_rain_coming(res) or (approach and kind != live.get("mkind"))) and not live.get("cancelled"):
+    if (no_rain_coming(res) or (approach and kind != live.get("mkind")) or _overdue_weak(live, res, now)) \
+            and not live.get("cancelled"):
         # 3.4: גם "תא גשם בעוד דקות ספורות" שהפך ל"גשם באזור" נחשב "הגשם כבר לא בדרך"
         live["miss"] = live.get("miss", 0) + 1
         live.pop("pend", None)
@@ -239,6 +240,15 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
                 live["close"] = False
                 return _sent(state, live, "cancel", now)
     return None
+
+
+def _overdue_weak(live, res, now):
+    """3.6: הזמן שנאמר עבר לפני 10+ דקות, ואין גשם שעובר את סף ההתראה (רק סימנים חלשים: חיזוי לנקודה / זיהוי
+    מוקדם), ולא מטפטף ליד הבית. בלילה 6.12 נאמר ~23:45, הגשם נחלש ונעצר 14 ק"מ מכאן, ולא נשלח שום עדכון"""
+    arr = parse_ts(live.get("arr"))
+    if arr is None or live.get("mkind") != "approach" or qualifies(res):
+        return False
+    return _mins(now, arr) >= LIVE_OVERDUE_CANCEL_MIN and not _drizzle_here(res)
 
 
 def _drizzle_here(res):

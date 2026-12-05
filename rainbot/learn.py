@@ -22,7 +22,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
+from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, ONSET_CONFIRM_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      SPREAD_DAYS, SPREAD_MAX_LEAD_MIN, THRESH_DBZ)
 from . import verify
@@ -184,9 +184,26 @@ def observe(state, raw, radar_time, alert_times=()):
     if lr.get("last_frame") == iso:
         return None
     wet = onset_wet(raw)
+    house = point_wet(raw)
     prev_t = parse_ts(lr.get("last_frame"))
     lr["last_frame"] = iso
     event = None
+    tent = lr.get("tent")
+    if tent:
+        # 3.6: התחלה זמנית (4 ק"מ): גשם מעל הבית קובע את הזמן; אחרי 20 דקות בלי - נשארת לפי 4 ק"מ
+        tt = parse_ts(tent.get("t"))
+        if tt is None:
+            lr.pop("tent", None)
+        elif house:
+            onset = max(tt, radar_time - (radar_time - prev_t) / 2 if prev_t else radar_time)
+            lr.pop("tent", None)
+            event = _evaluate(lr, onset, alert_times, now_alert_times(state))
+            event["by"] = "radar"
+            event["tent"] = tent["t"][11:16]
+        elif radar_time - tt >= timedelta(minutes=ONSET_CONFIRM_MIN):
+            lr.pop("tent", None)
+            event = _evaluate(lr, tt, alert_times, now_alert_times(state))
+            event["by"] = "radar4"
     if wet:
         dry_since = parse_ts(lr.get("dry_since"))
         if lr.get("wet") is False and dry_since and radar_time - dry_since >= timedelta(minutes=LEARN_DRY_MIN):
@@ -194,6 +211,9 @@ def observe(state, raw, radar_time, alert_times=()):
             u = _recent_user(lr, "rain", onset)
             if u is not None and u.get("evaluated"):
                 pass                    # כבר נבדק לפי הדיווח שלך: לא סופרים פעמיים
+            elif u is None and not house:
+                # 3.6: גשם עד 4 ק"מ אבל לא מעל הבית: מחכים עד 20 דקות לגשם מעל הבית או לדיווח שלך
+                lr["tent"] = {"t": onset.isoformat(timespec="seconds")}
             else:
                 if u is not None:       # הדיווח שלך מדויק יותר מהמכ"ם: הוא קובע את זמן ההתחלה
                     onset = parse_ts(u["t"])
@@ -659,6 +679,16 @@ def user_report(state, kind, t, alert_times=()):
         entry["evaluated"] = True
         entry["same_as"] = prev_rain["t"]
         return "continued"
+    tent = lr.pop("tent", None) if kind in ("rain", "dry") else None
+    if kind == "dry" and tent:
+        # 3.6: "יבש" אחרי התחלה זמנית לפי 4 ק"מ: הגשם עבר ליד הבית ולא אצלך. לא נרשמת התחלת גשם
+        entry["tent_dropped"] = tent["t"]
+    if kind == "rain" and tent:
+        # 3.6: התחלה זמנית לפי 4 ק"מ, ואז דיווחת "גשם": הזמן שלך קובע
+        ev = _evaluate(lr, t, alert_times, now_alert_times(state), rep=True)
+        ev["by"] = "user"
+        entry["evaluated"] = True
+        return "onset"
     if kind == "rain":
         if lr.get("wet"):
             ev = lr.get("last_event")

@@ -303,8 +303,11 @@ class LearningTests(unittest.TestCase):
         st = {}
         dry = np.zeros(XX.shape)
         learn.observe(st, dry, T)
-        ev = learn.observe(st, self.wet_at(3.5), T + timedelta(minutes=40))
+        # 3.6: 4 ק"מ בלי גשם מעל הבית = התחלה זמנית, שנרשמת אחרי 20 דקות (אם לא דיווחת "יבש")
+        self.assertIsNone(learn.observe(st, self.wet_at(3.5), T + timedelta(minutes=40)))
+        ev = learn.observe(st, self.wet_at(3.5), T + timedelta(minutes=60))
         self.assertIsNotNone(ev)
+        self.assertEqual(ev["by"], "radar4")
         st = {}
         learn.observe(st, dry, T)
         self.assertIsNone(learn.observe(st, self.wet_at(6.0), T + timedelta(minutes=40)))
