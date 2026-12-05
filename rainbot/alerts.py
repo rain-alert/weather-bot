@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims
-from .config import (NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from .config import (NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -39,7 +39,9 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
         return True, "escalation"                     # החמרה: early -> imminent -> now
     if last_stage == "now" and stage != "now":
         go, why = _after_now(state, now, last, radar_iso, peak, house)
-        if go and _drizzling(state, house) and not _user_dry_since(state, parse_ts(state.get("last_now_alert")) or last):
+        if not go and stage == "imminent" and _house_dry_frames(state, house, radar_iso):
+            go, why = True, "new_wave"
+        if go and _drizzling(state, house, radar_iso) and not _user_dry_since(state, parse_ts(state.get("last_now_alert")) or last):
             # 3.5: עוד מטפטף אצלנו (15+ dBZ עד 4 ק"מ). ב-4.12 (גלים 23, 24, 27) נשלח "גל חדש" 9-18 דקות
             # אחרי "יורד גשם" כשעוד טפטף. במקום זה: הודעה אחת "גשם חזק יותר בדרך", ולא יותר בגל הזה
             return (False, "drizzle") if state.get("heavier_sent") else (True, "heavier_soon")
@@ -89,9 +91,28 @@ def _after_now(state, now, last, radar_iso, peak, house):
     return False, None
 
 
-def _drizzling(state, house):
-    """3.5: 15+ dBZ עד 4 ק"מ מהבית בפריים הזה או בקודם"""
-    prev = state.get("last_house_dbz")
+def _house_dry_frames(state, house, radar_iso):
+    """3.6: אחרי "יורד גשם", גל חדש "בעוד דקות ספורות" לא מחכה 15 דקות: מספיקים 10 דקות בזמני הפריימים מהגשם
+    האחרון מעל הבית, ושני פריימים ברצף (זה והקודם) עם פחות מ-15 dBZ עד 4 ק"מ. ב-4.12 22:00 "בעוד דקות ספורות"
+    נבלע בהשתקה (10 דקות אחרי הגשם הקודם) והגשם הגיע ב-22:05, בלי התראה מראש"""
+    now_radar = parse_ts(state.get("last_now_radar"))
+    if not radar_iso or now_radar is None or house is None:
+        return False
+    if parse_ts(radar_iso) - now_radar < timedelta(minutes=NEW_WAVE_IMMINENT_FRAMES_MIN):
+        return False
+    if state.get("last_house_radar") == radar_iso:
+        prev = state.get("last_house_prev")      # ריצה שנייה על אותו פריים: הפריים הקודם נשמר בצד
+    else:
+        prev = state.get("last_house_dbz")
+    return prev is not None and max(house, prev) < DRIZZLE_DBZ
+
+
+def _drizzling(state, house, radar_iso=None):
+    """3.5: 15+ dBZ עד 4 ק"מ מהבית בפריים הזה או בקודם (3.6: גם בריצה שנייה על אותו פריים)"""
+    if radar_iso and state.get("last_house_radar") == radar_iso:
+        prev = state.get("last_house_prev")
+    else:
+        prev = state.get("last_house_dbz")
     vals = [v for v in (house, prev) if v is not None]
     return bool(vals) and max(vals) >= DRIZZLE_DBZ
 
@@ -142,6 +163,8 @@ def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False
         state.pop("heavier_sent", None)
     house = (res.get("diag") or {}).get("max_dbz_4km")
     if house is not None and state.get("last_house_radar") != radar_time.isoformat(timespec="seconds"):
+        if state.get("last_house_dbz") is not None:
+            state["last_house_prev"] = state["last_house_dbz"]   # 3.6: הפריים שלפני
         state["last_house_dbz"] = round(float(house), 1)     # 3.5: לטפטוף (הפריים הקודם)
         state["last_house_radar"] = radar_time.isoformat(timespec="seconds")
     if qualifies(res):
@@ -178,10 +201,13 @@ def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False
 # ------------------------------------------------------------------ מקורות נוספים
 
 def _ims_says_dry(cmp):
-    """3.4: מכ"ם השירות המטאורולוגי עדכני (עד 20 דק') ולא רואה גשם עד 4 ק"מ מהבית"""
+    """3.4: מכ"ם השירות המטאורולוגי עדכני (עד 20 דק') ולא רואה גשם מעל הבית.
+    3.6: גם כשהוא רואה גשם 3-4 ק"מ מהבית. עד עכשיו גשם של 20+ dBZ עד 4 ק"מ במכ"ם השירות הספיק כדי שפריים אחד
+    של RainViewer יקבע "יורד גשם". בלילה של 6.12 (00:10) RainViewer ראה 22 dBZ מעל הבית בפריים אחד, מכ"ם השירות
+    ראה גשם 3.2 ק"מ מכאן ולא מעל הבית, נשלח "יורד גשם", ובשעה 00:12 כתבת "יבש". כך גם ב-4.12 04:10"""
     d = (cmp or {}).get("ims")
     return bool(d and not d.get("err") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN
-                and not d.get("at") and float(d.get("pk") or 0.0) < THRESH_DBZ)
+                and not d.get("at"))
 
 
 def rv_confirmed(cmp, state):
@@ -257,7 +283,10 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
         # 29.11: גשם מעל הבית הוא גשם, גם כשהתאים קטנים מדי לבדיקת "גודל" (גשם קונבקטיבי)
         res.update(min_score=res["score"], boost="near")
     elif stage != "now" and (res.get("nearby") or res.get("nearby_also")) and res["score"] >= 1:
-        res.update(min_score=res["score"], boost="nearby")     # 3.3
+        if _nearby_fc_veto(res, fc, radar_time):
+            res["nearby_veto"] = "nowcast_forecast"
+        else:
+            res.update(min_score=res["score"], boost="nearby")     # 3.3
     elif (stage != "now" and res["src"] == "system" and res["score"] >= 2
           and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):
         # 29.11: החיזוי לנקודה בטוח (80%+ מהתרחישים פוגעים בבית) - לא מחכים לציון 3
@@ -269,6 +298,18 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
         if fcst.rain_between(fc, t0, t1, mm=FORECAST_BOOST_MM, prob=FORECAST_BOOST_PROB):
             res.update(min_score=res["score"], boost="forecast")
     return res
+
+
+def _nearby_fc_veto(res, fc, radar_time):
+    """3.6: "גשם באזור" בלי תמיכה: החיזוי לנקודה מתחת ל-20% והתחזית לא צופה גשם בשעה הקרובה.
+    5.12 10:33 ("גשם באזור" על 26 dBZ 6 ק"מ מכאן, החיזוי לנקודה 10%, התחזית לא הסכימה, ולא ירד גשם כל היום)"""
+    nc = res.get("nowcast")
+    if not nc or nc.get("p") is None or nc["p"] >= NEARBY_VETO_FC_P:
+        return False
+    agree = res.get("forecast_agree")
+    if agree is None and fc is not None:
+        agree = fcst.rain_between(fc, radar_time, radar_time + timedelta(minutes=60))
+    return agree is False
 
 
 # ------------------------------------------------------------------ הודעות מערכת

@@ -292,6 +292,8 @@ class NightWaveTests(unittest.TestCase):
         self.assertEqual(alerts.send_decision(self.st, "imminent", self.t, self.frame, 42.4, 0.0), (True, "new_wave"))
 
     def test_same_strength_or_rain_over_house_still_waits(self):
+        # 3.6: הפריים של "יורד גשם" היה רטוב מעל הבית (28 dBZ עד 4 ק"מ): עוד אין שני פריימים יבשים
+        self.st["last_house_dbz"] = 28.3
         self.assertFalse(alerts.send_decision(self.st, "imminent", self.t, self.frame, 33.0, 0.0)[0])
         self.assertFalse(alerts.send_decision(self.st, "imminent", self.t, self.frame, 42.4, 30.0)[0])
 

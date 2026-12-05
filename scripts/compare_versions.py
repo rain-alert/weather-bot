@@ -1,0 +1,210 @@
+"""3.6: השוואה בין שתי גרסאות על אותו ארכיון מכ"ם (מכ"ם השירות המטאורולוגי).
+
+    python scripts/compare_versions.py run  --start 2026-12-02T20:00 --end 2026-12-06T01:30 --out a.json
+    PYTHONPATH=../base python scripts/compare_versions.py run ... --out b.json      (הגרסה הקודמת)
+    python scripts/compare_versions.py score b.json a.json --names 3.5.1 3.6
+
+"אמת" = התחלת גשם מעל הבית (20+ dBZ עד 2.5 ק"מ אחרי 30+ דקות יבשות), ודיווחי "גשם" שלך (הדיווח קובע את
+הזמן כשהוא עד 30 דקות מהמכ"ם). "יבש" שלך מבטל התחלה לפי מכ"ם שעד 20 דקות ממנו.
+מדדים לכל גרסה: כמה התחלות קיבלו התראה מראש (3+ דקות), כמה זמן מראש, טעות זמן ההגעה של ההתראה הראשונה ושל
+ההודעה האחרונה לפני הגשם, התראות שווא, "יורד גשם" בלי גשם, ומספר ההודעות (התראות + עדכונים).
+"""
+import argparse
+import importlib
+import json
+import os
+import statistics
+import sys
+from datetime import datetime, timedelta
+
+# דיווחי "גשם" ו"יבש" שלך (status.json, learning.user) בטווח הארכיון, וגם מה שסיפרת על השבת (09:15)
+USER_RAIN = ["2026-12-02T20:15", "2026-12-02T21:59", "2026-12-02T23:34", "2026-12-03T07:58", "2026-12-03T08:58",
+             "2026-12-03T10:10", "2026-12-03T12:29", "2026-12-03T14:27", "2026-12-03T15:57", "2026-12-03T19:31",
+             "2026-12-03T20:57", "2026-12-03T22:25", "2026-12-04T01:28", "2026-12-04T10:47", "2026-12-04T14:01",
+             "2026-12-04T15:49", "2026-12-05T09:15", "2026-12-05T19:28"]
+USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12"]
+
+
+def run(a):
+    sys.path.insert(0, os.environ.get("PYTHONPATH", "").split(":")[0] or os.getcwd())
+    backtest = importlib.import_module("rainbot.backtest")
+    config = importlib.import_module("rainbot.config")
+    tz = config.TZ
+    cache = os.environ.get("FRAME_CACHE")
+    if cache:
+        # שתי הגרסאות קוראות את אותם פריימים: נשמרים בדיסק בפעם הראשונה
+        import numpy as np
+        os.makedirs(cache, exist_ok=True)
+        orig = backtest.Frames.get
+
+        def get(self, t):
+            fn = os.path.join(cache, f"{t:%Y%m%d%H%M}.npy")
+            if os.path.exists(fn):
+                return np.load(fn)
+            if os.path.exists(fn + ".none"):
+                return None
+            v = orig(self, t)
+            if v is None:
+                open(fn + ".none", "w").close()
+            else:
+                np.save(fn, v)
+            return v
+        backtest.Frames.get = get
+    start = datetime.fromisoformat(a.start).replace(tzinfo=tz)
+    end = datetime.fromisoformat(a.end).replace(tzinfo=tz)
+    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None)
+    out = {"version": config.VERSION, "rows": rows, "report": backtest.report(state)}
+    with open(a.out, "w") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(config.VERSION, len(rows), "frames", sum(1 for r in rows if r.get("sent")), "alerts")
+
+
+def _t(r, year=2026):
+    return datetime.strptime(f"{year}-{r['t']}", "%Y-%m-%d %H:%M")
+
+
+def truth(rows):
+    """התחלות גשם: מכ"ם מעל הבית אחרי 30 דק' יבשות, מתוקן לפי הדיווחים שלך"""
+    ons, dry_since, wet = [], None, None
+    for r in rows:
+        t = _t(r)
+        if r.get("at"):
+            if wet is False and dry_since and t - dry_since >= timedelta(minutes=30):
+                ons.append({"t": t, "by": "radar"})
+            wet = True
+        else:
+            if wet is not False:
+                dry_since = t
+            wet = False
+    t0, t1 = _t(rows[0]), _t(rows[-1])
+    for s in USER_RAIN:
+        u = datetime.fromisoformat(s)
+        if not (t0 <= u <= t1):
+            continue
+        near = [o for o in ons if abs((o["t"] - u).total_seconds()) <= 30 * 60]
+        if near:
+            near[0].update(t=u, by="user")
+        elif not any(o["by"] == "user" and abs((o["t"] - u).total_seconds()) <= 30 * 60 for o in ons):
+            ons.append({"t": u, "by": "user"})
+    for s in USER_DRY:
+        d = datetime.fromisoformat(s)
+        ons = [o for o in ons if not (o["by"] == "radar" and timedelta(0) <= d - o["t"] <= timedelta(minutes=20))]
+    return sorted(ons, key=lambda o: o["t"])
+
+
+def _mid(r):
+    e = r.get("eta") or [0, 0]
+    return (e[0] + e[1]) / 2.0
+
+
+def score(rows, ons):
+    alerts = [r for r in rows if r.get("sent") and r.get("stage") in ("early", "imminent")]
+    nows = [r for r in rows if r.get("sent") and r.get("stage") == "now"]
+    upds = [r for r in rows if r.get("upd")]
+    per, used = [], set()
+    prev_on = None
+    for o in ons:
+        lo = o["t"] - timedelta(minutes=90)
+        if prev_on is not None:
+            lo = max(lo, prev_on + timedelta(minutes=20))
+        mine = [r for r in alerts if lo <= _t(r) <= o["t"] - timedelta(minutes=3)]
+        msgs = [r for r in alerts + upds if lo <= _t(r) < o["t"] and r.get("eta")]
+        rec = {"onset": o["t"].strftime("%m-%d %H:%M"), "by": o["by"], "lead": None, "err_first": None,
+               "err_last": None}
+        if mine:
+            first = min(mine, key=_t)
+            rec["lead"] = round((o["t"] - _t(first)).total_seconds() / 60)
+            rec["err_first"] = round((_t(first) + timedelta(minutes=_mid(first)) - o["t"]).total_seconds() / 60)
+            used.update(id(r) for r in mine)
+        if msgs:
+            last = max(msgs, key=_t)
+            if last.get("stage") in ("early", "imminent"):
+                rec["err_last"] = round((_t(last) + timedelta(minutes=_mid(last)) - o["t"]).total_seconds() / 60)
+        per.append(rec)
+        prev_on = o["t"]
+    false = []
+    for r in alerts:
+        if id(r) in used:
+            continue
+        hi = (r.get("eta") or [0, 60])[1]
+        t = _t(r)
+        if not any(t - timedelta(minutes=3) <= o["t"] <= t + timedelta(minutes=hi + 30) for o in ons):
+            false.append(r["t"])
+    wet_t = [_t(r) for r in rows if r.get("at")]
+    false_now = [r["t"] for r in nows
+                 if not any(abs((w - _t(r)).total_seconds()) <= 15 * 60 for w in wet_t)
+                 and not any(abs((o["t"] - _t(r)).total_seconds()) <= 15 * 60 for o in ons)]
+    leads = [p["lead"] for p in per if p["lead"] is not None]
+    ef = [abs(p["err_first"]) for p in per if p["err_first"] is not None]
+    el = [abs(p["err_last"]) for p in per if p["err_last"] is not None]
+    return {"onsets": len(per), "warned": len(leads), "missed": len(per) - len(leads),
+            "lead_median": statistics.median(leads) if leads else None,
+            "abs_err_first_median": statistics.median(ef) if ef else None,
+            "abs_err_last_median": statistics.median(el) if el else None,
+            "false_alarms": len(false), "false_list": false, "false_now": false_now,
+            "alerts": len(alerts) + len(nows), "updates": len(upds), "messages": len(alerts) + len(nows) + len(upds),
+            "per": per}
+
+
+def compare(a):
+    data = [json.load(open(p)) for p in a.files]
+    names = a.names or [d["version"] for d in data]
+    ons = truth(data[-1]["rows"])
+    res = [score(d["rows"], ons) for d in data]
+    keys = ["onsets", "warned", "missed", "lead_median", "abs_err_first_median", "abs_err_last_median",
+            "false_alarms", "false_now", "alerts", "updates", "messages"]
+    print("מדד".ljust(24) + "".join(n.rjust(14) for n in names))
+    for k in keys:
+        vals = [r[k] if not isinstance(r[k], list) else len(r[k]) for r in res]
+        print(k.ljust(24) + "".join(str(v).rjust(14) for v in vals))
+    print("\nהתראות שווא:", " | ".join(f"{n}: {r['false_list']}" for n, r in zip(names, res)))
+    for n, d, r in zip(names, data, res):
+        rows = {x["t"]: x for x in d["rows"]}
+        for t in r["false_list"]:
+            x = rows[t]
+            print(f"  {n} {t} {x.get('stage')}/{x.get('src')} eta={x.get('eta')} p={x.get('p')} score={x.get('score')} "
+                  f"near={x.get('near')} boost={x.get('boost')} nearby={x.get('nh')} why={x.get('sent')}")
+    print("\nכל ההודעות בלילה 5-6.12 (22:30-00:40):")
+    for n, d in zip(names, data):
+        msgs = [f"{x['t'][6:]} {x.get('sent') or 'upd:' + str(x.get('upd'))}/{x.get('stage')}" for x in d["rows"]
+                if ("12-05 22:30" <= x["t"] or x["t"] <= "12-06 00:40") and x["t"] >= "12-05 22:30"
+                and (x.get("sent") or x.get("upd"))]
+        print(f"  {n}: {msgs}")
+    print("'יורד גשם' בלי גשם:", " | ".join(f"{n}: {r['false_now']}" for n, r in zip(names, res)))
+    print("\nלכל התחלת גשם (זמן מראש / טעות ההתראה הראשונה / טעות ההודעה האחרונה):")
+    worse = []
+    for i, o in enumerate(res[0]["per"]):
+        cells = []
+        for r in res:
+            p = r["per"][i]
+            cells.append(f"{p['lead']}/{p['err_first']}/{p['err_last']}".rjust(16))
+        old, new = res[0]["per"][i], res[-1]["per"][i]
+        flag = ""
+        if old["lead"] is not None and (new["lead"] is None or new["lead"] < old["lead"] - 2):
+            flag = "  <-- נסיגה"
+            worse.append(o["onset"])
+        print(f"  {o['onset']} ({o['by']})" + "".join(cells) + flag)
+    print("\nנסיגות (התחלה שקיבלה התראה מוקדם יותר בגרסה הקודמת):", worse or "אין")
+    if a.out:
+        with open(a.out, "w") as f:
+            json.dump({"names": names, "results": res, "regressions": worse}, f, ensure_ascii=False, default=str)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--start", required=True)
+    r.add_argument("--end", required=True)
+    r.add_argument("--step", type=int, default=10)
+    r.add_argument("--out", required=True)
+    s = sub.add_parser("score")
+    s.add_argument("files", nargs="+")
+    s.add_argument("--names", nargs="*")
+    s.add_argument("--out")
+    a = ap.parse_args(argv)
+    run(a) if a.cmd == "run" else compare(a)
+
+
+if __name__ == "__main__":
+    main()

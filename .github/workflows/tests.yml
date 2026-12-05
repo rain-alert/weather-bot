@@ -82,3 +82,53 @@ jobs:
           name: backtest-${{ github.run_id }}
           path: backtest/*
           retention-days: 30
+
+  # 3.6: השוואה מלאה בין הגרסה שב-main לגרסה של ה-PR, על אותו ארכיון מכ"ם (29.11, 2-6.12 כולל השבת והלילה).
+  # מדדים: התחלות גשם שקיבלו התראה, זמן מראש, טעות זמן ההגעה, התראות שווא, "יורד גשם" בלי גשם, מספר הודעות,
+  # ונסיגות (התחלה שהגרסה הקודמת התריעה עליה מוקדם יותר). מידע בלבד, לא מכשיל
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Previous version (main)
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add ../base FETCH_HEAD
+          grep VERSION ../base/rainbot/config.py | head -1
+
+      - name: Backtest both versions
+        continue-on-error: true
+        env:
+          FRAME_CACHE: /tmp/frames
+        run: |
+          mkdir -p compare
+          for w in "2026-11-29T00:30 2026-11-29T18:30 nov29" "2026-12-02T20:00 2026-12-06T01:30 dec2_6"; do
+            set -- $w
+            PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --out compare/base_$3.json
+            python scripts/compare_versions.py run --start $1 --end $2 --out compare/new_$3.json
+          done
+
+      - name: Score
+        continue-on-error: true
+        run: |
+          for n in nov29 dec2_6; do
+            echo "=== $n"
+            python scripts/compare_versions.py score compare/base_$n.json compare/new_$n.json --out compare/score_$n.json
+          done
+
+      - name: Upload comparison
+        if: ${{ always() && hashFiles('compare/*') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compare-${{ github.run_id }}
+          path: compare/*
+          retention-days: 30
