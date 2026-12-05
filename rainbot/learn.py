@@ -200,6 +200,8 @@ def observe(state, raw, radar_time, alert_times=()):
             event = _evaluate(lr, onset, alert_times, now_alert_times(state))
             event["by"] = "radar"
             event["tent"] = tent["t"][11:16]
+        elif radar_time - tt >= timedelta(minutes=ONSET_CONFIRM_MIN) and tent.get("no4"):
+            lr.pop("tent", None)      # 3.6: אחרי "יבש" שלך רק גשם מעל הבית (או "גשם" שלך) נרשם כהתחלה
         elif radar_time - tt >= timedelta(minutes=ONSET_CONFIRM_MIN):
             lr.pop("tent", None)
             event = _evaluate(lr, tt, alert_times, now_alert_times(state))
@@ -213,7 +215,10 @@ def observe(state, raw, radar_time, alert_times=()):
                 pass                    # כבר נבדק לפי הדיווח שלך: לא סופרים פעמיים
             elif u is None and not house:
                 # 3.6: גשם עד 4 ק"מ אבל לא מעל הבית: מחכים עד 20 דקות לגשם מעל הבית או לדיווח שלך
-                lr["tent"] = {"t": onset.isoformat(timespec="seconds")}
+                lr["tent"] = {"t": onset.isoformat(timespec="seconds"), "dry_since": lr.get("dry_since")}
+                blk = parse_ts(lr.get("tent_block"))
+                if blk is not None and radar_time <= blk:
+                    lr["tent"]["no4"] = True
             else:
                 if u is not None:       # הדיווח שלך מדויק יותר מהמכ"ם: הוא קובע את זמן ההתחלה
                     onset = parse_ts(u["t"])
@@ -681,8 +686,13 @@ def user_report(state, kind, t, alert_times=()):
         return "continued"
     tent = lr.pop("tent", None) if kind in ("rain", "dry") else None
     if kind == "dry" and tent:
-        # 3.6: "יבש" אחרי התחלה זמנית לפי 4 ק"מ: הגשם עבר ליד הבית ולא אצלך. לא נרשמת התחלת גשם
+        # 3.6: "יבש" אחרי התחלה זמנית לפי 4 ק"מ: הגשם עבר ליד הבית ולא אצלך. לא נרשמת התחלת גשם.
+        # ממשיכים לחכות לגשם מעל הבית (wet=False), ובשעה הקרובה גשם עד 4 ק"מ לבד לא נרשם כהתחלה
         entry["tent_dropped"] = tent["t"]
+        lr["wet"] = False
+        if tent.get("dry_since"):
+            lr["dry_since"] = tent["dry_since"]
+        lr["tent_block"] = (t + timedelta(minutes=60)).isoformat(timespec="seconds")
     if kind == "rain" and tent:
         # 3.6: התחלה זמנית לפי 4 ק"מ, ואז דיווחת "גשם": הזמן שלך קובע
         ev = _evaluate(lr, t, alert_times, now_alert_times(state), rep=True)

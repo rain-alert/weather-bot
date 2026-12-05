@@ -76,6 +76,10 @@ def active(state, now, approaching=False):
     limit = until if until is not None else (t + timedelta(minutes=LIVE_MAX_MIN) if t else None)
     if until is not None and approaching:
         limit = until + timedelta(minutes=LIVE_OVERDUE_MIN)
+    arr = parse_ts(live.get("arr"))
+    if limit is not None and arr is not None and not live.get("cancelled"):
+        # 3.6: ממשיכים לעקוב מספיק זמן אחרי הזמן שנאמר כדי לשלוח "כבר לא צפוי" (שני פריימים אחרי 10 דקות)
+        limit = max(limit, arr + timedelta(minutes=LIVE_OVERDUE_CANCEL_MIN + 5 * LIVE_CANCEL_FRAMES + 5))
     if t is None or now > limit or now - t > timedelta(minutes=LIVE_TRACK_MAX_MIN):
         state.pop("live", None)
         return None
@@ -168,6 +172,7 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
             if ca is not None and now - ca <= timedelta(minutes=UPD_RESUME_MIN) and kind == "approach" and arr:
                 if _send(live, messages.update_message("back", now, radar_time, arr[0]), send):
                     live["cancelled"] = False
+                    state.pop("cancelled_alert", None)   # 3.6: אחרי "שוב בדרך" לא שולחים גם התראה חדשה (resume)
                     return _sent(state, live, "back", now, arr)
             return None           # אחרי 15 דקות: התראה חדשה (resume)
         if kind == "nearby":

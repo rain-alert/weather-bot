@@ -169,6 +169,21 @@ class TentativeOnsetTests(unittest.TestCase):
         self.assertEqual(len(st["learn"].get("events", [])), n)
         self.assertTrue(st["learn"]["user"][-1].get("tent_dropped"))
 
+    def test_house_rain_after_user_dry_still_counts(self):
+        # "יבש" שלך מבטל את ההתחלה הזמנית, אבל גשם שמגיע אחר כך מעל הבית עדיין נרשם
+        st = self.start()
+        learn.user_report(st, "dry", self.T + timedelta(minutes=42))
+        self.assertIsNone(learn.observe(st, wet_at(3.5), self.T + timedelta(minutes=45)))
+        ev = learn.observe(st, wet_at(1.0), self.T + timedelta(minutes=55))
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev["by"], "radar")
+
+    def test_ring_only_after_user_dry_never_counts(self):
+        st = self.start()
+        learn.user_report(st, "dry", self.T + timedelta(minutes=42))
+        for k in range(45, 95, 5):
+            self.assertIsNone(learn.observe(st, wet_at(3.5), self.T + timedelta(minutes=k)))
+
     def test_user_rain_sets_onset_time(self):
         st = self.start()
         out = learn.user_report(st, "rain", self.T + timedelta(minutes=48))
@@ -224,6 +239,25 @@ class OverdueWeakTests(unittest.TestCase):
 
     def t0_plus(self, i):
         return 5 * (i + 1)
+
+    def test_cancel_even_with_narrow_window(self):
+        # טווח צר (ודאות גבוהה): המעקב לא נגמר לפני שנשלח "כבר לא צפוי"
+        self.setUp()
+        first = res(mid=45, score=3, nowcast={"p": 0.95, "eta_mid": 45})
+        self.st = {}
+        stability.track(self.st, first, self.T0)
+        live.remember(self.st, first, self.T0, iso(self.T0), True)
+        self.t = self.T0
+        out = [self.frame(self.weak()) for _ in range(14)]
+        self.assertIn("cancel", out)
+
+    def test_back_update_blocks_resume(self):
+        self.st["live"].update(cancelled=True, cancelled_at=iso(self.T0 + timedelta(minutes=20)))
+        self.st["cancelled_alert"] = iso(self.T0 + timedelta(minutes=20))
+        self.st["last_alert"] = iso(self.T0)
+        self.t = self.T0 + timedelta(minutes=20)
+        self.assertEqual(self.frame(res(mid=20)), "back")
+        self.assertFalse(live.resume(self.st, self.t + timedelta(minutes=5), "cooldown"))
 
     def test_no_cancel_before_said_time(self):
         out = [self.frame(self.weak()) for _ in range(8)]    # עד 23:37

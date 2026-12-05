@@ -41,7 +41,7 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
         go, why = _after_now(state, now, last, radar_iso, peak, house)
         if not go and stage == "imminent" and _house_dry_frames(state, house, radar_iso):
             go, why = True, "new_wave"
-        if go and _drizzling(state, house) and not _user_dry_since(state, parse_ts(state.get("last_now_alert")) or last):
+        if go and _drizzling(state, house, radar_iso) and not _user_dry_since(state, parse_ts(state.get("last_now_alert")) or last):
             # 3.5: עוד מטפטף אצלנו (15+ dBZ עד 4 ק"מ). ב-4.12 (גלים 23, 24, 27) נשלח "גל חדש" 9-18 דקות
             # אחרי "יורד גשם" כשעוד טפטף. במקום זה: הודעה אחת "גשם חזק יותר בדרך", ולא יותר בגל הזה
             return (False, "drizzle") if state.get("heavier_sent") else (True, "heavier_soon")
@@ -107,9 +107,12 @@ def _house_dry_frames(state, house, radar_iso):
     return prev is not None and max(house, prev) < DRIZZLE_DBZ
 
 
-def _drizzling(state, house):
-    """3.5: 15+ dBZ עד 4 ק"מ מהבית בפריים הזה או בקודם"""
-    prev = state.get("last_house_dbz")
+def _drizzling(state, house, radar_iso=None):
+    """3.5: 15+ dBZ עד 4 ק"מ מהבית בפריים הזה או בקודם (3.6: גם בריצה שנייה על אותו פריים)"""
+    if radar_iso and state.get("last_house_radar") == radar_iso:
+        prev = state.get("last_house_prev")
+    else:
+        prev = state.get("last_house_dbz")
     vals = [v for v in (house, prev) if v is not None]
     return bool(vals) and max(vals) >= DRIZZLE_DBZ
 
