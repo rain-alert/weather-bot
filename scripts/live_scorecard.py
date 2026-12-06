@@ -54,12 +54,12 @@ def user_reports(recs):
     return rain, dry
 
 
-def onsets(series, rain, dry, tz):
+def onsets(series, rain, dry, tz, dry_min=30):
     ons, dry_since, wet = [], None, None
     for ft, w in series.items():
         t = datetime.fromtimestamp(ft, tz)
         if w:
-            if wet is False and dry_since and t - dry_since >= timedelta(minutes=30):
+            if wet is False and dry_since and t - dry_since >= timedelta(minutes=dry_min):
                 ons.append({"t": t, "by": "radar"})
             wet = True
         else:
@@ -110,11 +110,15 @@ def score(recs, ons, series, tz):
         if mine:
             f = min(mine, key=lambda d: d["t"])
             rec["lead"] = round((o["t"] - P(f["t"])).total_seconds() / 60)
-            rec["err_first"] = round((arrival(f) - o["t"]).total_seconds() / 60)
             rec["first"] = f"{f['t'][11:16]} {f['stage']} {f.get('sent_why')}"
             used.update(d["t"] for d in mine)
-            last = max(mine, key=lambda d: d["t"])
-            rec["err_last"] = round((arrival(last) - o["t"]).total_seconds() / 60)
+            timed = [d for d in mine if d.get("boost") != "nearby"]   # "גשם באזור" בלי זמן הגעה
+            if timed:
+                ft = min(timed, key=lambda d: d["t"])
+                rec["err_first"] = round((arrival(ft) - o["t"]).total_seconds() / 60)
+                last = max(timed, key=lambda d: d["t"])
+                rec["err_last"] = round((arrival(last) - o["t"]).total_seconds() / 60)
+                rec["first_timed"] = ft["t"][11:16]
         nw = [d for d in nows if o["t"] - timedelta(minutes=20) <= P(d["t"]) <= o["t"] + timedelta(minutes=40)]
         if nw:
             rec["now_after"] = round((P(nw[0]["t"]) - o["t"]).total_seconds() / 60)
@@ -160,13 +164,14 @@ def by_lead(recs, ons):
 
 def summarize(per, fa, fnow, n_alerts):
     w = [r for r in per if r["lead"] is not None]
+    we = [r for r in w if r["err_first"] is not None]
     med = lambda xs: round(statistics.median(xs), 1) if xs else None
     return {"onsets": len(per), "warned": len(w), "missed": len(per) - len(w),
             "lead_med": med([r["lead"] for r in w]),
-            "err_first_med_abs": med([abs(r["err_first"]) for r in w]),
-            "err_first_bias": med([r["err_first"] for r in w]),
-            "err_last_med_abs": med([abs(r["err_last"]) for r in w]),
-            "within10_first": round(sum(1 for r in w if abs(r["err_first"]) <= 10) / len(w), 2) if w else None,
+            "err_first_med_abs": med([abs(r["err_first"]) for r in we]),
+            "err_first_bias": med([r["err_first"] for r in we]),
+            "err_last_med_abs": med([abs(r["err_last"]) for r in we]),
+            "within10_first": round(sum(1 for r in we if abs(r["err_first"]) <= 10) / len(we), 2) if we else None,
             "approach_alerts": n_alerts, "false_alarms": len(fa), "false_now": len(fnow)}
 
 
@@ -176,6 +181,7 @@ def main():
     ap.add_argument("--from", dest="t0")
     ap.add_argument("--to", dest="t1")
     ap.add_argument("--out")
+    ap.add_argument("--dry", type=int, default=30, help="דקות יבשות לפני התחלה (20 = גם גל אחרי הפסקה קצרה)")
     a = ap.parse_args()
     from zoneinfo import ZoneInfo
     tz = ZoneInfo("Asia/Jerusalem")
@@ -186,7 +192,7 @@ def main():
         recs = [d for d in recs if d["t"] <= a.t1]
     series = ims_series(recs)
     rain, dry = user_reports(recs)
-    ons = onsets(series, rain, dry, tz)
+    ons = onsets(series, rain, dry, tz, a.dry)
     per, fa, fnow = score(recs, ons, series, tz)
     n_alerts = sum(1 for d in recs if d.get("sent") and d.get("stage") in APPROACH)
     out = {"summary": summarize(per, fa, fnow, n_alerts), "by_lead": by_lead(recs, ons), "onsets": per,
