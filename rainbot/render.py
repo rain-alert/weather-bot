@@ -54,3 +54,27 @@ def render_png(raw, res, radar_time=None, scale=6):
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ 4.0: שכבת מכ"ם לאתר
+
+def overlay_bounds():
+    """גבולות הרשת (קו רוחב/אורך) לשכבה במפה: [[דרום, מערב], [צפון, מזרח]]"""
+    cos0 = math.cos(math.radians(TARGET_LAT))
+    lat = lambda y: TARGET_LAT + y / KM_PER_DEG
+    lon = lambda x: TARGET_LON + x / (KM_PER_DEG * cos0)
+    return [[round(lat(Y_RANGE[0]), 5), round(lon(X_RANGE[0]), 5)], [round(lat(Y_RANGE[1]), 5), round(lon(X_RANGE[1]), 5)]]
+
+
+def overlay_png(raw, scale=3):
+    """שדה dBZ -> PNG שקוף (רק 15+ dBZ), צפון למעלה, לשכבה מעל המפה באתר. אותם צבעים כמו בתמונה בטלגרם"""
+    ny, nx = raw.shape
+    rgba = np.zeros((ny, nx, 4), np.uint8)
+    for lo, col in DBZ_COLORS:
+        m = raw >= lo
+        rgba[m, :3] = col
+        rgba[m, 3] = 200
+    img = Image.fromarray(np.flipud(rgba), "RGBA").resize((nx * scale, ny * scale), Image.BILINEAR)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

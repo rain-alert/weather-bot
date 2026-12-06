@@ -11,9 +11,10 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import alerts, family, feedback, forecast, ims, ims_radar, learn, live, messages, stability, storage, telegram, thresholds
+from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, sources, stability,
+               storage, telegram, thresholds, timing)
 from .analysis import analyze
-from .config import (IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
+from .config import (AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
@@ -48,11 +49,8 @@ def get_radar(session, now):
     cmp = {k: (_quick_diag(v[0], v[1], now) if v[2] is None else {"err": v[2][:60]}) for k, v in got.items()}
     order = [RADAR_PRIMARY] + [k for k in ("rainviewer", "ims") if k != RADAR_PRIMARY]
     ok = [k for k in order if k in got and got[k][2] is None]
-    use = None
-    if ok:
-        use = ok[0]
-        if len(ok) > 1 and cmp[ok[0]]["age"] - cmp[ok[1]]["age"] >= RADAR_STALE_SWITCH_MIN:
-            use = ok[1]
+    # 4.0: מכ"ם השירות ראשי כל עוד הוא עדכני (עד 20 דק' מזמן המדידה); RainViewer רק כגיבוי (sources.py)
+    use = sources.choose(ok, cmp, RADAR_PRIMARY) if ok else None
     RADAR_INFO.update(src=use, cmp=cmp if len(got) > 1 else None)
     if use is None:
         return got["rainviewer"] if RADAR_PRIMARY not in got else got[RADAR_PRIMARY]
@@ -171,9 +169,14 @@ def run(dry_run=False, png=None, save_frames=None):
     lp = learn.params(state)["system"]
     res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
+    if AGE_AWARE_STAGE:
+        timing.apply_age(res, age_min)   # 4.0: השלב לפי הזמן שנשאר מעכשיו (המכ"ם מגיע באיחור של 7-15 דק')
     alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"), state)
     alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
     stability.track(state, res, radar_time)   # 3.5: מהירות חריגה, וזמן הגעה שקופץ בין פריימים
+    res["conf"] = confidence.assess(res, age_min, RADAR_INFO.get("src") or "rainviewer")   # 4.0: ביטחון בזמן
+    if not dry_run:
+        sources.track(state, RADAR_INFO.get("cmp"), RADAR_INFO.get("src"))
     raw = fields[-1]
 
     if health == "up":
@@ -188,8 +191,10 @@ def run(dry_run=False, png=None, save_frames=None):
     elif not alerts.qualifies(res):
         hold = "low_score"
     else:
-        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"),
-                                       (res.get("diag") or {}).get("max_dbz_4km"))
+        diag = res.get("diag") or {}
+        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"), diag.get("max_dbz_4km"),
+                                       near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
+                                                     "p": (res.get("nowcast") or {}).get("p")})
         if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
             go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
         if go and stage != "now" and age_min > STALE_ALERT_MIN:
@@ -291,6 +296,14 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["unc"] = [x.strftime("%H:%M") for x in res["unclear"]]   # 3.5: זמן ההגעה לא ברור
     if res.get("speed_outlier"):
         summary["so"] = res["speed_outlier"]   # 3.5: מהירות חריגה [המהירות, החציון הקודם]
+    if res.get("conf"):
+        summary["conf"] = res["conf"]["level"][0] + (":" + ",".join(res["conf"]["why"]) if res["conf"]["why"] else "")
+    if res.get("eta_now") is not None:
+        summary["eta_now"] = res["eta_now"]      # 4.0: זמן ההגעה מעכשיו (אחרי גיל הפריים)
+    if res.get("stage_frame"):
+        summary["stage_frame"] = res["stage_frame"]   # 4.0: השלב לפי זמן הפריים, כשהוא שונה
+    if res.get("eta_mid") is not None and res.get("stage") in ("early", "imminent"):
+        summary["eta_mid"] = res["eta_mid"]
     if res.get("rv_rejected"):
         summary["rv_rej"] = True               # 3.4: RainViewer לבד, בלי אישור בפריים שני
     if thr_ch:
@@ -306,6 +319,10 @@ def run(dry_run=False, png=None, save_frames=None):
     print(json.dumps(summary, ensure_ascii=False))
 
     if not dry_run:
+        try:      # 4.0: שכבות המכ"ם לאתר (המכ"ם שנותח, עם זמני המדידה)
+            state["_frames_pub"] = dict(storage.write_overlays(fields, times), src=RADAR_INFO.get("src"))
+        except (OSError, ValueError) as e:
+            print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
         alerts.update_state(state, res, now, radar_time, sent, delivery, virtual=(hold == "user_rain"))
         alerts.remember_rv(state, RADAR_INFO.get("cmp"))
         if storm_weather(res):

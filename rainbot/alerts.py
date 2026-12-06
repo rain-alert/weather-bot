@@ -2,8 +2,8 @@
 from datetime import timedelta
 
 from . import forecast as fcst
-from . import ims
-from .config import (NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from . import ims, sources
+from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -17,7 +17,7 @@ def qualifies(res):
     return res["stage"] is not None and res["score"] >= res["min_score"]
 
 
-def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
+def send_decision(state, stage, now, radar_iso=None, peak=None, house=None, near=None):
     """האם לשלוח התראה בשלב stage. מחזיר (שולחים?, סיבה). הסיבה נרשמת בלוג:
     first / new_episode / escalation / new_wave / intensify / cooldown_over  -> שולחים
     same_frame / cooldown                                      -> לא שולחים"""
@@ -59,11 +59,42 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None):
             return True, "new_wave"
     elif now - last >= timedelta(minutes=COOLDOWN_MIN):
         return True, "cooldown_over"
-    # 3.2: באמצע הגשם הוא הפך לחזק, וההתראה האחרונה הייתה על גשם חלש/בינוני. 2.12: פעם אחת בכל גשם
-    if (stage == "now" and peak is not None and peak >= HEAVY_DBZ and not state.get("intensified")
-            and (state.get("last_alert_peak") or 0.0) <= HEAVY_PREV_MAX_DBZ):
+    # 3.2: באמצע הגשם הוא הפך לחזק, וההתראה האחרונה הייתה על גשם חלש/בינוני. 2.12: פעם אחת בכל גשם.
+    # 3.6.1: שוב מותר אחרי שהגשם מעל הבית נחלש (2 פריימים מתחת ל-30 dBZ), אם לא נשלח "גשם חזק מתקרב" בחצי השעה האחרונה
+    if stage == "now" and peak is not None and peak >= HEAVY_DBZ and not state.get("intensified") \
+            and (state.get("last_alert_peak") or 0.0) <= HEAVY_PREV_MAX_DBZ:
         return True, "intensify"
+    rearmed = state.get("intensified") and state.get("intensify_armed")
+    if (stage == "now" and rearmed and peak is not None and peak >= HEAVY_DBZ
+            and house is not None and house >= HEAVY_DBZ - 5
+            and not _recent(state, "heavy_soon_t", now, HEAVY_SOON_GAP_MIN)):
+        return True, "intensify"
+    if _heavy_coming(state, stage, now, peak, house, near):
+        return True, "heavy_soon"
     return False, "cooldown"
+
+
+def _recent(state, key, now, minutes):
+    t = parse_ts(state.get(key))
+    return t is not None and now - t < timedelta(minutes=minutes)
+
+
+def _heavy_coming(state, stage, now, peak, house, near):
+    """3.6.1: גשם חזק (40+ dBZ) בדרך, באמצע גשם רציף, כשמעל הבית עכשיו חלש יותר (פחות מ-30 dBZ).
+    near = {"d10": העוצמה הגבוהה עד 10 ק"מ, "up": המרחק לגשם הקרוב במעלה הזרם, "p": הסתברות החיזוי}"""
+    if house is None or house >= HEAVY_SOON_HOUSE_MAX:
+        return False
+    if _recent(state, "heavy_soon_t", now, HEAVY_SOON_GAP_MIN) or _recent(state, "last_alert", now, 10):
+        return False
+    near = near or {}
+    if stage == "imminent":
+        return ((peak or 0.0) >= HEAVY_DBZ and (near.get("d10") or 0.0) < HEAVY_DBZ
+                and (near.get("p") or 0.0) >= HEAVY_SOON_MIN_P)
+    if stage == "now":
+        up = near.get("up")
+        return ((near.get("d10") or 0.0) >= HEAVY_DBZ and up is not None and up <= HEAVY_SOON_UPWIND_KM
+                and house < THRESH_DBZ)
+    return False
 
 
 def _after_now(state, now, last, radar_iso, peak, house):
@@ -165,6 +196,10 @@ def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False
     if house is not None and state.get("last_house_radar") != radar_time.isoformat(timespec="seconds"):
         if state.get("last_house_dbz") is not None:
             state["last_house_prev"] = state["last_house_dbz"]   # 3.6: הפריים שלפני
+        # 3.6.1: כמה פריימים ברצף הגשם מעל הבית חלש (פחות מ-30 dBZ) - ל"מתחזק" שוב
+        state["house_weak_frames"] = (state.get("house_weak_frames", 0) + 1) if float(house) < HEAVY_SOON_HOUSE_MAX else 0
+        if state.get("intensified") and state["house_weak_frames"] >= HEAVY_REARM_FRAMES:
+            state["intensify_armed"] = True
         state["last_house_dbz"] = round(float(house), 1)     # 3.5: לטפטוף (הפריים הקודם)
         state["last_house_radar"] = radar_time.isoformat(timespec="seconds")
     if qualifies(res):
@@ -186,6 +221,10 @@ def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False
             state.pop("heavier_sent", None)     # הגשם הגיע (או גל חדש): "חזק יותר בדרך" מותר שוב בהמשך
         if why == "intensify":
             state["intensified"] = True
+            state["house_weak_frames"] = 0
+            state.pop("intensify_armed", None)
+        if why == "heavy_soon":
+            state["heavy_soon_t"] = now.isoformat()
         elif stage != "now" or why in ("new_wave", "new_episode", "first"):
             state.pop("intensified", None)
         alert = {"t": now.isoformat(timespec="seconds"), "stage": stage,
@@ -237,6 +276,12 @@ def _radar_override(res, cmp, state=None):
         return None
     for name, d in cmp.items():
         if d and d.get("at") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN:
+            if name == "rainviewer" and not sources.backup_allowed(cmp):
+                # 4.0: RainViewer גיבוי בלבד. כשמכ"ם השירות עדכני, הוא לא קובע "יורד גשם" (גם לא בשני פריימים).
+                # 6.12 20:35-20:45: שני פריימים של RainViewer "מעל הבית", במכ"ם השירות 0 dBZ עד 4 ק"מ והרצועה
+                # של 50 dBZ 5-8 ק"מ מכאן. הבוט נשאר ב"יורד גשם" ולא שלח "גשם חזק בעוד דקות" לפני 20:51
+                res["rv_rejected"] = True
+                continue
             if name == "rainviewer" and state is not None and _ims_says_dry(cmp) and not rv_confirmed(cmp, state):
                 res["rv_rejected"] = True
                 continue

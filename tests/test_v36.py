@@ -39,7 +39,7 @@ def wet_at(km, dbz=30.0):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "3.6-beta")
+        self.assertEqual(VERSION, "4.0-beta")
 
 
 class RainViewerAloneTests(unittest.TestCase):
@@ -56,12 +56,13 @@ class RainViewerAloneTests(unittest.TestCase):
         self.assertTrue(r.get("rv_rejected"))
 
     def test_two_rv_frames_still_count(self):
-        # 4.12 17:40: RainViewer ראה גשם מעל הבית גם בפריים 17:30, ומכ"ם השירות אישר ב-17:35
+        # 4.12 17:40: RainViewer ראה גשם מעל הבית גם בפריים 17:30, ומכ"ם השירות אישר ב-17:35.
+        # 4.0: RainViewer גיבוי בלבד. כשמכ"ם השירות עדכני "יורד גשם" מחכה לו (כאן: הפריים של 17:35)
         st = {"rv_wet": [1796508600 - 600]}
         r = res(stage=None, score=0, eta=None, eta_mid=None)
         r = alerts.apply_sources(r, None, None, self.RT, self.CMP, state=st)
-        self.assertEqual(r["stage"], "now")
-        self.assertEqual(r["boost"], "radar_rainviewer")
+        self.assertIsNone(r["stage"])
+        self.assertTrue(r.get("rv_rejected"))
 
     def test_ims_over_house_still_overrides(self):
         cmp = {"ims": {"age": 7.0, "near": 1.4, "at": True, "pk": 24.0}}
@@ -272,3 +273,119 @@ class OverdueWeakTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseRainNearbyFrameTests(unittest.TestCase):
+    """3.6.1: 6.12 03:18 "בדרך" (~04:15). ב-03:52 גשם של 20 dBZ עד 4 ק"מ, אבל הפריים זוהה כ"גשם באזור", ולא
+    נשלח "עלול להתחיל בכל רגע". הגשם ירד ב-03:47"""
+
+    def test_close_update_on_nearby_frame(self):
+        telegram.LAST.clear()
+        telegram.LAST.update(id=11, kind="photo")
+        st, sent = {}, []
+        t0 = datetime(2026, 12, 6, 3, 18, tzinfo=TZ)
+        first = res(mid=57)
+        stability.track(st, first, t0)
+        live.remember(st, first, t0, iso(t0), True)
+        t = t0 + timedelta(minutes=34)
+        r = res(stage="early", score=2, nearby=True, eta=(0, 53), eta_mid=30, house=20.3, boost="nearby")
+        out = live.update(st, r, t, t, iso(t), send=lambda *a: sent.append(a) or "ok")
+        self.assertEqual(out, "close")
+        self.assertEqual(len(sent), 1)
+
+
+class EdgeGuardTests(unittest.TestCase):
+    def test_off_by_default(self):
+        from rainbot import config
+        self.assertEqual(config.ETA_EDGE_GUARD, os.environ.get("ETA_EDGE_GUARD", "off"))
+
+    def test_cap_and_avg(self):
+        r = {"diag": {"upwind20_km": 8.6}, "motion": {"speed": 39.7, "consistent": True}}
+        from unittest import mock
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "cap"):
+            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), 8.6 / 39.7 * 60 + 15, places=3)
+            self.assertEqual(learn._edge_guard(dict(r), 20.0), 20.0)
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "avg"):
+            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), (57.0 + 8.6 / 39.7 * 60) / 2, places=3)
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "off"):
+            self.assertEqual(learn._edge_guard(dict(r), 57.0), 57.0)
+
+
+class HeavyMidRainTests(unittest.TestCase):
+    """3.6.1: 6.12 ערב. "מתחזק" ב-19:48 (47.6 dBZ), ואז רצועות של 49-51 dBZ ב-20:20 וב-20:51 בלי שום הודעה"""
+
+    def setUp(self):
+        self.st = {}
+        d = datetime(2026, 12, 6, 19, 40, tzinfo=TZ)
+        r = res("now", house=47.6, peak_dbz=47.6)
+        alerts.update_state(self.st, r, d + timedelta(minutes=8), d, True)
+        self.st["intensified"] = True
+        self.st["last_alert_peak"] = 47.6
+        for mm, house in ((45, 27.1), (50, 19.7), (55, 22.0), (60, 23.8), (65, 0.0)):
+            rt = d + timedelta(minutes=mm - 40)
+            alerts.update_state(self.st, res("now", house=house, peak_dbz=house), rt + timedelta(minutes=7), rt, False)
+
+    def still_raining(self, t, frame):
+        # הגשם נמשך ("יורד גשם" בפריים הקודם), כמו בערב של 6.12
+        self.st["last_now_seen"] = (t - timedelta(minutes=5)).isoformat()
+        self.st["last_now_radar"] = frame
+
+    def test_heavy_band_imminent_mid_rain(self):
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 46.0, 0.0,
+                                       near={"d10": 37.9, "up": 5.8, "p": 1.0})
+        self.assertEqual((go, why), (True, "heavy_soon"))
+
+    def test_heavy_band_imminent_needs_sure_nowcast_and_far_core(self):
+        # ארכיון 2-6.12: חיזוי לא בטוח, או 40+ כבר עד 10 ק"מ כשהבית יבש = תאים שעוברים ליד
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        for near in ({"d10": 37.9, "up": 5.8, "p": 0.28}, {"d10": 44.1, "up": 5.1, "p": 1.0}):
+            go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 46.0, 0.0,
+                                           near=near)
+            self.assertEqual((go, why), (False, "cooldown"))
+
+    def test_heavy_band_close_while_dry_now_stage(self):
+        t = datetime(2026, 12, 6, 20, 48, tzinfo=TZ)
+        self.still_raining(t, "2026-12-06T20:35:00+02:00")
+        go, why = alerts.send_decision(self.st, "now", t, "2026-12-06T20:40:00+02:00", 20.0, 0.0,
+                                       near={"d10": 50.7, "up": 5.1})
+        self.assertEqual((go, why), (True, "heavy_soon"))
+
+    def test_intensify_rearmed_after_weak_frames(self):
+        t = datetime(2026, 12, 6, 20, 27, tzinfo=TZ)
+        self.still_raining(t, "2026-12-06T20:15:00+02:00")
+        go, why = alerts.send_decision(self.st, "now", t, "2026-12-06T20:20:00+02:00", 47.7, 47.7,
+                                       near={"d10": 47.7, "up": 1.4})
+        self.assertEqual((go, why), (True, "intensify"))
+
+    def test_no_heavy_soon_twice_in_30_min(self):
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        r = res("imminent", house=0.0, peak_dbz=46.0)
+        alerts.update_state(self.st, dict(r, sent_why="heavy_soon"), t, t - timedelta(minutes=7), True)
+        self.st["heavy_soon_t"] = t.isoformat()
+        t2 = t + timedelta(minutes=20)
+        go, _ = alerts.send_decision(self.st, "imminent", t2, "2026-12-06T20:25:00+02:00", 48.0, 0.0,
+                                     near={"d10": 48.0, "up": 5.0})
+        self.assertFalse(go)
+
+    def test_not_when_house_already_heavy(self):
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 46.0, 33.0,
+                                       near={"d10": 46.0, "up": 2.0})
+        self.assertNotEqual(why, "heavy_soon")
+
+    def test_weak_band_no_alert(self):
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 30.0, 0.0,
+                                       near={"d10": 30.0, "up": 5.8})
+        self.assertFalse(go)
+
+    def test_message_text(self):
+        from rainbot import messages
+        t = datetime(2026, 12, 6, 20, 42, tzinfo=TZ)
+        r = res("now", house=0.0, peak_dbz=20.0)
+        r["diag"]["max_dbz_10km"] = 50.7
+        msg = messages.build_message(r, t, t, None, "heavy_soon")
+        self.assertIn("גשם חזק מתקרב", msg)
+        self.assertIn("51 dBZ", msg)
+        self.assertNotIn("יורד גשם", msg)

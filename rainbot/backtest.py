@@ -7,6 +7,8 @@
 --seed-state state/state.json שומר את מה שנלמד כנקודת התחלה לבוט החי (כיול לפני הסערה).
 """
 import argparse
+import importlib
+import inspect
 import json
 import os
 import statistics
@@ -37,10 +39,24 @@ class Frames:
         return self.cache[t]
 
 
-def run(start, end, step=10, state=None, frames=None, log=print):
+def _opt(name):
+    """מודול שקיים רק בגרסאות חדשות (כדי שאותה בדיקה תרוץ גם על הגרסה הקודמת, compare_versions.py)"""
+    try:
+        return importlib.import_module(f"{__package__}.{name}")
+    except ImportError:
+        return None
+
+
+def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
+    """lag: 4.0 - הדמיית האיחור של מכ"ם השירות. הפריים של זמן t "מגיע" ומנותח ב-t + lag דקות (בבוט החי: 7-10).
+    כל ההחלטות (השתקה, שליחה, עדכונים) נעשות בזמן הזה, וזמן השליחה נרשם ב-tn"""
     state = state if state is not None else {}
     rows = []
     t = start
+    timing, confidence = _opt("timing"), _opt("confidence")
+    cfg = importlib.import_module(f"{__package__}.config")
+    age_aware = getattr(cfg, "AGE_AWARE_STAGE", False)
+    near_kw = "near" in inspect.signature(alerts.send_decision).parameters
     with requests.Session() as session:
         frames = frames or Frames(session)
         while t <= end:
@@ -49,15 +65,25 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             if any(f is None for f in fields):
                 t += timedelta(minutes=step)
                 continue
+            now = t + timedelta(minutes=lag)
             times = [int(x.timestamp()) for x in ts]
             res = analyze(fields, times, spread=learn.params(state)["system"]["spread"], thr=thresholds.current(state))
             learn.apply(res, state)
+            if timing and age_aware:
+                timing.apply_age(res, lag)
             alerts.apply_sources(res, None, None, t)
             stability.track(state, res, t)
+            if confidence:
+                res["conf"] = confidence.assess(res, lag, "ims")
             sent, why = False, None
             if alerts.qualifies(res):
-                go, why = alerts.send_decision(state, res["stage"], t, t.isoformat(timespec="seconds"),
-                                               res.get("peak_dbz"), (res.get("diag") or {}).get("max_dbz_4km"))
+                diag = res.get("diag") or {}
+                kw = {"near": {"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
+                               "p": (res.get("nowcast") or {}).get("p")}} if near_kw else {}
+                go, why = alerts.send_decision(state, res["stage"], now, t.isoformat(timespec="seconds"),
+                                               res.get("peak_dbz"), diag.get("max_dbz_4km"), **kw)
+                if go and res["stage"] != "now" and lag > getattr(cfg, "STALE_ALERT_MIN", 1e9):
+                    go, why = False, "stale_frame"
                 sent = go
             if sent:
                 res["sent_why"] = why
@@ -66,22 +92,26 @@ def run(start, end, step=10, state=None, frames=None, log=print):
             if sent:
                 telegram.LAST.clear()
                 telegram.LAST.update(id=len(rows) + 1, kind="photo")
-                live.remember(state, res, t, t.isoformat(timespec="seconds"), True)
+                live.remember(state, res, now, t.isoformat(timespec="seconds"), True)
             else:
-                upd = live.update(state, res, t, t, t.isoformat(timespec="seconds"), send=lambda *_: "ok")
-            alerts.update_state(state, res, t, t, sent)
+                upd = live.update(state, res, t, now, t.isoformat(timespec="seconds"), send=lambda *_: "ok")
+            alerts.update_state(state, res, now, t, sent)
             alert_times = [learn.parse_ts(a["t"]) for a in state.get("alerts", [])]
             ev = learn.observe(state, fields[-1], t, alert_times)
             learn.record(state, res, t, sent)
             learn.verify_step(state, fields[-1], t, res.get("motion"))
             thr_ch = thresholds.step(state, res, t, learn.point_wet(fields[-1]))
             nc = res.get("nowcast") or {}
-            row = {"t": t.strftime("%m-%d %H:%M"), "stage": res["stage"], "src": res["src"], "eta": res["eta"],
+            row = {"t": t.strftime("%m-%d %H:%M"), "tn": now.strftime("%m-%d %H:%M"), "stage": res["stage"],
+                   "src": res["src"], "eta": res["eta"], "mid": res.get("eta_mid"),
                    "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None,
                    "near": (res.get("diag") or {}).get("nearest_km"), "d10": (res.get("diag") or {}).get("max_dbz_10km"),
                    "score": res.get("score"), "spd": round((res.get("motion") or {}).get("speed") or 0, 1),
                    "nh": bool(res.get("nearby")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost"),
-                   "upd": upd if upd not in ("pending", "wait") else None}
+                   "upd": upd if upd not in ("pending", "wait") else None,
+                   "hp": round(float(fields[-1][learn.POINT].max()), 1),
+                   "h4": (res.get("diag") or {}).get("max_dbz_4km"), "pk": res.get("peak_dbz"),
+                   "conf": (res.get("conf") or {}).get("level")}
             rows.append(row)
             if thr_ch:
                 row["thr"] = thr_ch

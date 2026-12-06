@@ -11,6 +11,7 @@
 """
 import argparse
 import importlib
+import importlib.util
 import json
 import os
 import statistics
@@ -21,14 +22,24 @@ from datetime import datetime, timedelta
 USER_RAIN = ["2026-12-02T20:15", "2026-12-02T21:59", "2026-12-02T23:34", "2026-12-03T07:58", "2026-12-03T08:58",
              "2026-12-03T10:10", "2026-12-03T12:29", "2026-12-03T14:27", "2026-12-03T15:57", "2026-12-03T19:31",
              "2026-12-03T20:57", "2026-12-03T22:25", "2026-12-04T01:28", "2026-12-04T10:47", "2026-12-04T14:01",
-             "2026-12-04T15:49", "2026-12-05T09:15", "2026-12-05T19:28"]
-USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12"]
+             "2026-12-04T15:49", "2026-12-05T09:15", "2026-12-05T19:28", "2026-12-06T13:09", "2026-12-06T15:29",
+             "2026-12-06T16:44", "2026-12-06T17:32", "2026-12-06T18:53"]
+# 3.6.1: גשם זלעפות באמצע גשם רציף, בלי שום הודעה ב-3.6 (6.12)
+HEAVY = ["2026-12-06T20:20", "2026-12-06T20:51"]
+USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12", "2026-12-06T18:36"]
 
 
 def run(a):
     sys.path.insert(0, os.environ.get("PYTHONPATH", "").split(":")[0] or os.getcwd())
-    backtest = importlib.import_module("rainbot.backtest")
+    importlib.import_module("rainbot")
     config = importlib.import_module("rainbot.config")
+    # 4.0: אותה מסגרת בדיקה לשתי הגרסאות (הדמיית האיחור של המכ"ם, זמן שליחה), מהעץ של הגרסה החדשה
+    harness = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rainbot", "backtest.py")
+    spec = importlib.util.spec_from_file_location("rainbot.backtest", harness)
+    backtest = importlib.util.module_from_spec(spec)
+    backtest.__package__ = "rainbot"
+    sys.modules["rainbot.backtest"] = backtest
+    spec.loader.exec_module(backtest)
     tz = config.TZ
     cache = os.environ.get("FRAME_CACHE")
     if cache:
@@ -52,8 +63,8 @@ def run(a):
         backtest.Frames.get = get
     start = datetime.fromisoformat(a.start).replace(tzinfo=tz)
     end = datetime.fromisoformat(a.end).replace(tzinfo=tz)
-    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None)
-    out = {"version": config.VERSION, "rows": rows, "report": backtest.report(state)}
+    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None, lag=a.lag)
+    out = {"version": config.VERSION, "lag": a.lag, "rows": rows, "report": backtest.report(state)}
     with open(a.out, "w") as f:
         json.dump(out, f, ensure_ascii=False)
     print(config.VERSION, len(rows), "frames", sum(1 for r in rows if r.get("sent")), "alerts")
@@ -93,8 +104,33 @@ def truth(rows):
 
 
 def _mid(r):
+    """4.0: זמן ההגעה שמוצג (eta_mid, מזמן הפריים) כשנרשם; אחרת אמצע הטווח"""
+    if r.get("mid") is not None:
+        return float(r["mid"])
     e = r.get("eta") or [0, 0]
     return (e[0] + e[1]) / 2.0
+
+
+def _sent_t(r):
+    """4.0: זמן השליחה בפועל (הפריים + האיחור), כשנרשם"""
+    return datetime.strptime(f"2026-{r['tn']}", "%Y-%m-%d %H:%M") if r.get("tn") else _t(r)
+
+
+def conf_errors(rows, ons):
+    """4.0: טעות זמן ההגעה של כל חיזוי "בדרך" מול ההתחלה הבאה, לפי דרגת הביטחון (האם הדרגות כנות)"""
+    out = {}
+    for r in rows:
+        if r.get("stage") not in ("early", "imminent") or not r.get("eta") or not r.get("conf") or r.get("nh"):
+            continue
+        t = _t(r)
+        nxt = next((o["t"] for o in ons if o["t"] > t), None)
+        if nxt is None or nxt - t > timedelta(minutes=120):
+            continue
+        err = (t + timedelta(minutes=_mid(r)) - nxt).total_seconds() / 60
+        if abs(err) <= 60:
+            out.setdefault(r["conf"], []).append(abs(err))
+    return {k: {"n": len(v), "med_abs": round(statistics.median(v), 1),
+                "within10": round(sum(1 for x in v if x <= 10) / len(v), 2)} for k, v in out.items()}
 
 
 def score(rows, ons):
@@ -107,15 +143,21 @@ def score(rows, ons):
         lo = o["t"] - timedelta(minutes=90)
         if prev_on is not None:
             lo = max(lo, prev_on + timedelta(minutes=20))
-        mine = [r for r in alerts if lo <= _t(r) <= o["t"] - timedelta(minutes=3)]
-        msgs = [r for r in alerts + upds if lo <= _t(r) < o["t"] and r.get("eta")]
+        mine = [r for r in alerts if lo <= _sent_t(r) <= o["t"] - timedelta(minutes=3)]
+        msgs = [r for r in alerts + upds if lo <= _sent_t(r) < o["t"] and r.get("eta")]
         rec = {"onset": o["t"].strftime("%m-%d %H:%M"), "by": o["by"], "lead": None, "err_first": None,
                "err_last": None}
         if mine:
             first = min(mine, key=_t)
-            rec["lead"] = round((o["t"] - _t(first)).total_seconds() / 60)
-            rec["err_first"] = round((_t(first) + timedelta(minutes=_mid(first)) - o["t"]).total_seconds() / 60)
+            rec["lead"] = round((o["t"] - _sent_t(first)).total_seconds() / 60)
+            # 4.0: "גשם באזור" לא נותן זמן הגעה (בהודעה: "עלול להגיע בכל רגע"), אז הטעות נמדדת מההתראה
+            # הראשונה שיש בה זמן הגעה אמיתי
+            timed = [r for r in mine if not r.get("nh")]
+            if timed:
+                ft = min(timed, key=_t)
+                rec["err_first"] = round((_t(ft) + timedelta(minutes=_mid(ft)) - o["t"]).total_seconds() / 60)
             used.update(id(r) for r in mine)
+        msgs = [r for r in msgs if not r.get("nh")]
         if msgs:
             last = max(msgs, key=_t)
             if last.get("stage") in ("early", "imminent"):
@@ -124,7 +166,7 @@ def score(rows, ons):
         prev_on = o["t"]
     false = []
     for r in alerts:
-        if id(r) in used:
+        if id(r) in used or r.get("sent") == "heavy_soon":   # נבדק בנפרד מול גשם חזק (heavy_score)
             continue
         hi = (r.get("eta") or [0, 60])[1]
         t = _t(r)
@@ -137,7 +179,10 @@ def score(rows, ons):
     leads = [p["lead"] for p in per if p["lead"] is not None]
     ef = [abs(p["err_first"]) for p in per if p["err_first"] is not None]
     el = [abs(p["err_last"]) for p in per if p["err_last"] is not None]
+    w10 = [p for p in per if p["err_first"] is not None]
     return {"onsets": len(per), "warned": len(leads), "missed": len(per) - len(leads),
+            "within10_first": round(sum(1 for p in w10 if abs(p["err_first"]) <= 10) / len(w10), 2) if w10 else None,
+            "conf": conf_errors(rows, ons),
             "lead_median": statistics.median(leads) if leads else None,
             "abs_err_first_median": statistics.median(ef) if ef else None,
             "abs_err_last_median": statistics.median(el) if el else None,
@@ -146,12 +191,43 @@ def score(rows, ons):
             "per": per}
 
 
+def heavy_events(rows):
+    """3.6.1: גשם חזק מעל הבית (40+ dBZ עד 2.5 ק"מ) אחרי 30+ דקות בלי גשם חזק - גם באמצע גשם רציף"""
+    ev, last_hv = [], None
+    for r in rows:
+        if r.get("hp") is None:
+            continue
+        t = _t(r)
+        if r["hp"] >= 40:
+            if last_hv is None or t - last_hv >= timedelta(minutes=30):
+                ev.append(t)
+            last_hv = t
+    return ev
+
+
+def heavy_score(rows, hev):
+    """לכל גשם חזק: האם הייתה הודעה כלשהי 5-40 דק' לפני. לכל 'גשם חזק מתקרב'/'מתחזק': האם הגיע 40+ עד 45 דק'"""
+    msgs = [r for r in rows if r.get("sent") or r.get("upd")]
+    warned = []
+    for h in hev:
+        m = [r for r in msgs if h - timedelta(minutes=40) <= _t(r) <= h - timedelta(minutes=5)]
+        warned.append((h.strftime("%m-%d %H:%M"), [f"{x['t'][6:]} {x.get('sent') or 'upd'}" for x in m]))
+    hs = []
+    for r in rows:
+        if r.get("sent") in ("heavy_soon", "intensify"):
+            t = _t(r)
+            hit = any(timedelta(0) <= h - t <= timedelta(minutes=45) or abs((h - t).total_seconds()) <= 600
+                      for h in hev)
+            hs.append((r["t"], r["sent"], hit))
+    return warned, hs
+
+
 def compare(a):
     data = [json.load(open(p)) for p in a.files]
     names = a.names or [d["version"] for d in data]
     ons = truth(data[-1]["rows"])
     res = [score(d["rows"], ons) for d in data]
-    keys = ["onsets", "warned", "missed", "lead_median", "abs_err_first_median", "abs_err_last_median",
+    keys = ["onsets", "warned", "missed", "lead_median", "abs_err_first_median", "within10_first", "abs_err_last_median",
             "false_alarms", "false_now", "alerts", "updates", "messages"]
     print("מדד".ljust(24) + "".join(n.rjust(14) for n in names))
     for k in keys:
@@ -170,6 +246,33 @@ def compare(a):
                 if ("12-05 22:30" <= x["t"] or x["t"] <= "12-06 00:40") and x["t"] >= "12-05 22:30"
                 and (x.get("sent") or x.get("upd"))]
         print(f"  {n}: {msgs}")
+    print("\nגשם זלעפות (הודעה ב-30 הדקות שלפני):")
+    for h in HEAVY:
+        ht = datetime.fromisoformat(h)
+        cells = []
+        for n, d in zip(names, data):
+            m = [f"{x['t'][6:]} {x.get('sent') or 'upd:' + str(x.get('upd'))}" for x in d["rows"]
+                 if (x.get("sent") or x.get("upd")) and ht - timedelta(minutes=30) <= _t(x) <= ht]
+            cells.append(f"{n}: {m or 'אין'}")
+        print(f"  {h[5:]}  " + " | ".join(cells))
+    hev = heavy_events(data[-1]["rows"])
+    if hev:
+        print("\nגשם חזק מעל הבית (40+ dBZ עד 2.5 ק\"מ) - הודעות ב-5-40 הדקות שלפני:")
+        sc = [heavy_score(d["rows"], hev) for d in data]
+        for i, h in enumerate(hev):
+            print(f"  {h:%m-%d %H:%M}  " + " | ".join(f"{n}: {s_[0][i][1] or 'אין'}" for n, s_ in zip(names, sc)))
+        for n, d, s_ in zip(names, data, sc):
+            byt = {x["t"]: x for x in data[-1]["rows"]}
+            for t, why, hit in s_[1]:
+                x = [r for r in d["rows"] if r["t"] == t][0]
+                t0 = _t(x)
+                nxt = [r.get("hp") or 0 for r in data[-1]["rows"]
+                       if t0 <= _t(r) <= t0 + timedelta(minutes=45)]
+                cur = byt.get(t, {})
+                print(f"    {n} {t} {why} hit={hit} stage={x.get('stage')} eta={x.get('eta')} p={x.get('p')} "
+                      f"near={x.get('near')} d10={x.get('d10')} spd={x.get('spd')} hp={cur.get('hp')} "
+                      f"hp45={max(nxt) if nxt else None} nh={x.get('nh')} src={x.get('src')}")
+            print(f"  {n}: גשם חזק/מתחזק שנשלחו: {s_[1]}  (פגעו: {sum(1 for x in s_[1] if x[2])}/{len(s_[1])})")
     print("'יורד גשם' בלי גשם:", " | ".join(f"{n}: {r['false_now']}" for n, r in zip(names, res)))
     print("\nלכל התחלת גשם (זמן מראש / טעות ההתראה הראשונה / טעות ההודעה האחרונה):")
     worse = []
@@ -183,8 +286,12 @@ def compare(a):
         if old["lead"] is not None and (new["lead"] is None or new["lead"] < old["lead"] - 2):
             flag = "  <-- נסיגה"
             worse.append(o["onset"])
+        elif (old["err_first"] is not None and new["err_first"] is not None
+              and abs(new["err_first"]) > abs(old["err_first"]) + 5):
+            flag = "  <-- זמן פחות מדויק"
         print(f"  {o['onset']} ({o['by']})" + "".join(cells) + flag)
     print("\nנסיגות (התחלה שקיבלה התראה מוקדם יותר בגרסה הקודמת):", worse or "אין")
+    print("\nביטחון בזמן (טעות חציונית לפי דרגה):", " | ".join(f"{n}: {r['conf']}" for n, r in zip(names, res)))
     if a.out:
         with open(a.out, "w") as f:
             json.dump({"names": names, "results": res, "regressions": worse}, f, ensure_ascii=False, default=str)
@@ -197,6 +304,7 @@ def main(argv=None):
     r.add_argument("--start", required=True)
     r.add_argument("--end", required=True)
     r.add_argument("--step", type=int, default=10)
+    r.add_argument("--lag", type=float, default=0.0, help="4.0: איחור המכ\"ם בדקות (בבוט החי 7-10)")
     r.add_argument("--out", required=True)
     s = sub.add_parser("score")
     s.add_argument("files", nargs="+")
