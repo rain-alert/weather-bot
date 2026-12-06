@@ -22,7 +22,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, ONSET_CONFIRM_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
+from .config import (CELL_EDGE_ETA, ETA_EDGE_GAP, ETA_EDGE_GUARD, ETA_EDGE_MIN_SPEED, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_CARDS_MAX, ONSET_KM, ONSET_CONFIRM_MIN, LEARN_DRY_MIN, LEARN_SEED, LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES,
                      LEARN_PRIOR_N, LEARN_SCALE_RANGE, LEARN_SPREAD_RANGE, LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P,
                      SPREAD_DAYS, SPREAD_MAX_LEAD_MIN, THRESH_DBZ)
 from . import verify
@@ -109,6 +109,7 @@ def apply(res, state):
         scale = blend_scale(state, res["eta_blend"])
         new_mid = res["eta_blend"] * scale
         res["eta_method"] = "blend"
+        new_mid = _edge_guard(res, new_mid)
     elif approach and src == "cell" and CELL_EDGE_ETA and res.get("eta_edge") is not None:
         scale = 1.0
         new_mid = float(res["eta_edge"])
@@ -139,6 +140,22 @@ def apply(res, state):
         if w.get("eta_mid") is not None:
             w["eta_mid"] = int(round(w["eta_mid"] * p["system"]["eta_scale"]))
     return res
+
+
+def _edge_guard(res, mid):
+    """3.6.1 (ניסוי, כבוי כברירת מחדל): זמן ההגעה לא רחוק בהרבה מהזמן שהגשם הקרוב במעלה הזרם צריך כדי להגיע"""
+    if ETA_EDGE_GUARD not in ("cap", "avg"):
+        return mid
+    up = (res.get("diag") or {}).get("upwind20_km")
+    m = res.get("motion") or {}
+    spd = m.get("speed") or 0.0
+    if up is None or spd < ETA_EDGE_MIN_SPEED or not m.get("consistent", True):
+        return mid
+    edge = up / spd * 60.0
+    res["eta_guard"] = round(edge, 1)
+    if mid <= edge + ETA_EDGE_GAP:
+        return mid
+    return edge + ETA_EDGE_GAP if ETA_EDGE_GUARD == "cap" else (mid + edge) / 2.0
 
 
 # ------------------------------------------------------------------ רישום חיזויים

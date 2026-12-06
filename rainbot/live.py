@@ -231,6 +231,17 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         if _send(live, messages.update_message(why, now, radar_time, arr[0], old), send):
             return _sent(state, live, why, now, arr)
         return None
+    if (live.get("mkind") == "approach" and not live.get("cancelled") and not live.get("close")
+            and messages.close_rain(res) and res["stage"] in APPROACH):
+        # 3.6.1: גשם של 20+ dBZ עד 4 ק"מ אחרי התראה "בדרך", גם כשהפריים הזה מזוהה רק כ"גשם באזור" או בציון נמוך.
+        # ב-6.12 03:52 זה נספר כ"כבר לא בדרך" במקום "עלול להתחיל בכל רגע", והגשם ירד ב-03:47
+        arr = parse_ts(live.get("arr"))
+        if arr is None or _mins(arr, now) > 10:
+            if _send(live, messages.update_close_message(now, radar_time), send):
+                live["close"] = True
+                live["miss"] = 0
+                return _sent(state, live, "close", now)
+            return None
     if (no_rain_coming(res) or (approach and kind != live.get("mkind")) or _overdue_weak(live, res, now)) \
             and not live.get("cancelled"):
         # 3.4: גם "תא גשם בעוד דקות ספורות" שהפך ל"גשם באזור" נחשב "הגשם כבר לא בדרך"

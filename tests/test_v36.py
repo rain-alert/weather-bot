@@ -272,3 +272,39 @@ class OverdueWeakTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseRainNearbyFrameTests(unittest.TestCase):
+    """3.6.1: 6.12 03:18 "בדרך" (~04:15). ב-03:52 גשם של 20 dBZ עד 4 ק"מ, אבל הפריים זוהה כ"גשם באזור", ולא
+    נשלח "עלול להתחיל בכל רגע". הגשם ירד ב-03:47"""
+
+    def test_close_update_on_nearby_frame(self):
+        telegram.LAST.clear()
+        telegram.LAST.update(id=11, kind="photo")
+        st, sent = {}, []
+        t0 = datetime(2026, 12, 6, 3, 18, tzinfo=TZ)
+        first = res(mid=57)
+        stability.track(st, first, t0)
+        live.remember(st, first, t0, iso(t0), True)
+        t = t0 + timedelta(minutes=34)
+        r = res(stage="early", score=2, nearby=True, eta=(0, 53), eta_mid=30, house=20.3, boost="nearby")
+        out = live.update(st, r, t, t, iso(t), send=lambda *a: sent.append(a) or "ok")
+        self.assertEqual(out, "close")
+        self.assertEqual(len(sent), 1)
+
+
+class EdgeGuardTests(unittest.TestCase):
+    def test_off_by_default(self):
+        from rainbot import config
+        self.assertEqual(config.ETA_EDGE_GUARD, os.environ.get("ETA_EDGE_GUARD", "off"))
+
+    def test_cap_and_avg(self):
+        r = {"diag": {"upwind20_km": 8.6}, "motion": {"speed": 39.7, "consistent": True}}
+        from unittest import mock
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "cap"):
+            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), 8.6 / 39.7 * 60 + 15, places=3)
+            self.assertEqual(learn._edge_guard(dict(r), 20.0), 20.0)
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "avg"):
+            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), (57.0 + 8.6 / 39.7 * 60) / 2, places=3)
+        with mock.patch.object(learn, "ETA_EDGE_GUARD", "off"):
+            self.assertEqual(learn._edge_guard(dict(r), 57.0), 57.0)
