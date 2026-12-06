@@ -116,6 +116,11 @@ jobs:
             PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --out compare/base_$3.json
             python scripts/compare_versions.py run --start $1 --end $2 --out compare/new_$3.json
           done
+          # 3.6.1 ניסוי: תקרה לזמן ההגעה לפי הגשם הקרוב במעלה הזרם (כבוי בבוט החי)
+          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/cap_dec2_6.json
+          ETA_EDGE_GUARD=avg python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/avg_dec2_6.json
+          ETA_EDGE_GUARD=cap ETA_EDGE_GAP=25 python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/cap25_dec2_6.json
+          python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/new2_dec2_6.json
 
       - name: Score
         continue-on-error: true
@@ -124,6 +129,8 @@ jobs:
             echo "=== $n"
             python scripts/compare_versions.py score compare/base_$n.json compare/new_$n.json --out compare/score_$n.json
           done
+          echo "=== edge guard experiment (3.6 off / cap15 / avg / cap25)"
+          python scripts/compare_versions.py score compare/new2_dec2_6.json compare/cap_dec2_6.json compare/avg_dec2_6.json compare/cap25_dec2_6.json --names off cap15 avg cap25 --out compare/score_guard.json
 
       - name: Upload comparison
         if: ${{ always() && hashFiles('compare/*') != '' }}
