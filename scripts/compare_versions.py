@@ -219,7 +219,7 @@ def compare(a):
         sc = [heavy_score(d["rows"], hev) for d in data]
         for i, h in enumerate(hev):
             print(f"  {h:%m-%d %H:%M}  " + " | ".join(f"{n}: {s_[0][i][1] or 'אין'}" for n, s_ in zip(names, sc)))
-        for n, s_ in zip(names, sc):
+        for n, d, s_ in zip(names, data, sc):
             byt = {x["t"]: x for x in data[-1]["rows"]}
             for t, why, hit in s_[1]:
                 x = [r for r in d["rows"] if r["t"] == t][0]
