@@ -111,16 +111,16 @@ jobs:
           FRAME_CACHE: /tmp/frames
         run: |
           mkdir -p compare
-          for w in "2026-11-29T00:30 2026-11-29T18:30 nov29" "2026-12-02T20:00 2026-12-06T01:30 dec2_6"; do
+          for w in "2026-11-29T00:30 2026-11-29T18:30 nov29" "2026-12-02T20:00 2026-12-06T21:30 dec2_6"; do
             set -- $w
             PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --out compare/base_$3.json
             python scripts/compare_versions.py run --start $1 --end $2 --out compare/new_$3.json
           done
           # 3.6.1 ניסוי: תקרה לזמן ההגעה לפי הגשם הקרוב במעלה הזרם (כבוי בבוט החי)
-          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/cap_dec2_6.json
-          ETA_EDGE_GUARD=avg python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/avg_dec2_6.json
-          ETA_EDGE_GUARD=cap ETA_EDGE_GAP=25 python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/cap25_dec2_6.json
-          python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T04:30 --out compare/new2_dec2_6.json
+          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/cap_dec2_6.json
+          ETA_EDGE_GUARD=avg python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/avg_dec2_6.json
+          ETA_EDGE_GUARD=cap ETA_EDGE_GAP=25 python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/cap25_dec2_6.json
+          python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/new2_dec2_6.json
 
       - name: Score
         continue-on-error: true

@@ -164,7 +164,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > CLOSE_RAIN_MIN_ETA
     unclear = res.get("unclear") if (stage != "now" and shown and not popup and not res.get("nearby")) else None
 
-    if why == "intensify":
+    if why == "heavy_soon":
+        # 3.6.1: גשם חזק בדרך באמצע גשם רציף (6.12 20:20, 20:51)
+        head = f"⛈️ <b>גשם חזק מתקרב לגבעת שמואל ({max(dbz, (res.get('diag') or {}).get('max_dbz_10km') or 0):.0f} dBZ)</b>"
+    elif why == "intensify":
         head = "⛈️ <b>הגשם מתחזק: גשם חזק עכשיו בגבעת שמואל</b>"
     elif why == "heavier_soon" and stage != "now":
         # 3.5: אחרי "יורד גשם", כשעוד מטפטף: לא "גל חדש" אלא "גשם חזק יותר בדרך" (גלים 23, 24, 27 ב-4.12)
@@ -205,6 +208,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         lines.append(unclear_line(now, unclear) if unclear else eta_line(now, *shown, prefix="הגשם העיקרי"))
     elif unclear:
         lines.append(unclear_line(now, unclear))
+    elif why == "heavy_soon" and (stage == "now" or not shown):
+        lines.append("⏱️ <b>עלול להגיע בכל רגע</b> · גשם חזק נמצא עד 10 ק\"מ מכאן ונע לכיוון שלנו")
+    elif shown and why == "heavy_soon":
+        lines.append(eta_line(now, *shown, prefix="הגשם החזק מגיע"))
     elif shown and why == "heavier_soon":
         lines.append(eta_line(now, *shown, prefix="הגשם החזק יותר מגיע"))
     elif shown:
@@ -226,10 +233,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
         note = "תא מקומי, הגשם יכול להיות קצר"
     agree = res.get("forecast_agree") if stage != "now" else None
     lines.append(confidence_line(res["score"], res.get("boost"), agree, note))
-    tip = TIP.get(stage) if why != "intensify" else None
+    tip = TIP.get(stage) if why not in ("intensify", "heavy_soon") else None
     if tip:
         lines.append(tip)
-    if why == "intensify":
+    if why in ("intensify", "heavy_soon"):
         lines.append("⚡ ייתכנו הצפות מקומיות. כדאי להישאר בפנים עד שיחלש.")
     lines += ["", _footer(radar_time)]
     return "\n".join(lines)

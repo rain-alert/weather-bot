@@ -188,8 +188,9 @@ def run(dry_run=False, png=None, save_frames=None):
     elif not alerts.qualifies(res):
         hold = "low_score"
     else:
-        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"),
-                                       (res.get("diag") or {}).get("max_dbz_4km"))
+        diag = res.get("diag") or {}
+        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"), diag.get("max_dbz_4km"),
+                                       near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km")})
         if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
             go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
         if go and stage != "now" and age_min > STALE_ALERT_MIN:
