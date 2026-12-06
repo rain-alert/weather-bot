@@ -150,8 +150,14 @@ def score(rows, ons):
         if mine:
             first = min(mine, key=_t)
             rec["lead"] = round((o["t"] - _sent_t(first)).total_seconds() / 60)
-            rec["err_first"] = round((_t(first) + timedelta(minutes=_mid(first)) - o["t"]).total_seconds() / 60)
+            # 4.0: "גשם באזור" לא נותן זמן הגעה (בהודעה: "עלול להגיע בכל רגע"), אז הטעות נמדדת מההתראה
+            # הראשונה שיש בה זמן הגעה אמיתי
+            timed = [r for r in mine if not r.get("nh")]
+            if timed:
+                ft = min(timed, key=_t)
+                rec["err_first"] = round((_t(ft) + timedelta(minutes=_mid(ft)) - o["t"]).total_seconds() / 60)
             used.update(id(r) for r in mine)
+        msgs = [r for r in msgs if not r.get("nh")]
         if msgs:
             last = max(msgs, key=_t)
             if last.get("stage") in ("early", "imminent"):

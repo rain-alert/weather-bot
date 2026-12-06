@@ -128,6 +128,8 @@ jobs:
             PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/base_$3_l$lag.json
             python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/new_$3_l$lag.json
           done
+          # ניסוי: חסם זמן ההגעה לפי הקצה הקרוב של הגשם (מ-PR 28, כבוי כברירת מחדל)
+          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start $1 --end $2 --lag 8 --out compare/cap_$3_l8.json
 
       - name: Score
         continue-on-error: true
@@ -137,6 +139,14 @@ jobs:
             echo "=== $3 lag $lag"
             python scripts/compare_versions.py score compare/base_$3_l$lag.json compare/new_$3_l$lag.json --out compare/score_$3_l$lag.json
           done
+          echo "=== $3 lag 8 with edge guard"
+          python scripts/compare_versions.py score compare/base_$3_l8.json compare/new_$3_l8.json compare/cap_$3_l8.json --names 3.6 4.0 4.0cap || true
+
+      # 4.0: הקבצים גם בלוג (gzip+base64), לניתוח מחוץ ל-GitHub
+      - name: Dump results to log
+        continue-on-error: true
+        run: |
+          for f in compare/*.json; do echo "@@DUMP $f"; gzip -c "$f" | base64 -w 0; echo; echo "@@END"; done
 
       - name: Upload comparison
         if: ${{ always() && hashFiles('compare/*') != '' }}
