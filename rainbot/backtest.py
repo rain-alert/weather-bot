@@ -59,7 +59,8 @@ def run(start, end, step=10, state=None, frames=None, log=print):
                 diag = res.get("diag") or {}
                 go, why = alerts.send_decision(state, res["stage"], t, t.isoformat(timespec="seconds"),
                                                res.get("peak_dbz"), diag.get("max_dbz_4km"),
-                                               near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km")})
+                                               near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
+                                                     "p": (res.get("nowcast") or {}).get("p")})
                 sent = go
             if sent:
                 res["sent_why"] = why

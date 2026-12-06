@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims
-from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -81,14 +81,15 @@ def _recent(state, key, now, minutes):
 
 def _heavy_coming(state, stage, now, peak, house, near):
     """3.6.1: גשם חזק (40+ dBZ) בדרך, באמצע גשם רציף, כשמעל הבית עכשיו חלש יותר (פחות מ-30 dBZ).
-    near = {"d10": העוצמה הגבוהה עד 10 ק"מ, "up": המרחק לגשם הקרוב במעלה הזרם}"""
+    near = {"d10": העוצמה הגבוהה עד 10 ק"מ, "up": המרחק לגשם הקרוב במעלה הזרם, "p": הסתברות החיזוי}"""
     if house is None or house >= HEAVY_SOON_HOUSE_MAX:
         return False
     if _recent(state, "heavy_soon_t", now, HEAVY_SOON_GAP_MIN) or _recent(state, "last_alert", now, 10):
         return False
     near = near or {}
     if stage == "imminent":
-        return max(peak or 0.0, near.get("d10") or 0.0) >= HEAVY_DBZ
+        return ((peak or 0.0) >= HEAVY_DBZ and (near.get("d10") or 0.0) < HEAVY_DBZ
+                and (near.get("p") or 0.0) >= HEAVY_SOON_MIN_P)
     if stage == "now":
         up = near.get("up")
         return ((near.get("d10") or 0.0) >= HEAVY_DBZ and up is not None and up <= HEAVY_SOON_UPWIND_KM

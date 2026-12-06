@@ -332,8 +332,16 @@ class HeavyMidRainTests(unittest.TestCase):
     def test_heavy_band_imminent_mid_rain(self):
         t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
         go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 46.0, 0.0,
-                                       near={"d10": 37.9, "up": 5.8})
+                                       near={"d10": 37.9, "up": 5.8, "p": 1.0})
         self.assertEqual((go, why), (True, "heavy_soon"))
+
+    def test_heavy_band_imminent_needs_sure_nowcast_and_far_core(self):
+        # ארכיון 2-6.12: חיזוי לא בטוח, או 40+ כבר עד 10 ק"מ כשהבית יבש = תאים שעוברים ליד
+        t = datetime(2026, 12, 6, 20, 12, tzinfo=TZ)
+        for near in ({"d10": 37.9, "up": 5.8, "p": 0.28}, {"d10": 44.1, "up": 5.1, "p": 1.0}):
+            go, why = alerts.send_decision(self.st, "imminent", t, "2026-12-06T20:05:00+02:00", 46.0, 0.0,
+                                           near=near)
+            self.assertEqual((go, why), (False, "cooldown"))
 
     def test_heavy_band_close_while_dry_now_stage(self):
         t = datetime(2026, 12, 6, 20, 48, tzinfo=TZ)
