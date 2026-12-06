@@ -558,7 +558,8 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(main.forecast, "get_forecast", return_value=None),
                         mock.patch.object(main.feedback, "poll", return_value=[]),
                         mock.patch.object(main.ims, "fetch_gauge", return_value=None),
-                        mock.patch.object(main, "STALE_ALERT_MIN", 10 ** 9)]   # 3.4: הפריימים בבדיקה ישנים
+                        mock.patch.object(main, "STALE_ALERT_MIN", 10 ** 9),   # 3.4: הפריימים בבדיקה ישנים
+                        mock.patch.object(main, "AGE_AWARE_STAGE", False)]   # 4.0: נבדק בנפרד ב-test_v40
         for p in self.patches:
             p.start()
 

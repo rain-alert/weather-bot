@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "3.6.1-beta"
+VERSION = "4.0-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -39,7 +39,7 @@ IMS_RADAR_BASE = "https://ims.gov.il"
 # גבולות התמונה כפי שהאתר מציג אותה ב-Leaflet: [[lat, lon], [lat, lon]]
 IMS_RADAR_BOUNDS = ((34.5318966003582659, 37.864813247553009), (29.4468656950938161, 31.7662931774178858))
 IMS_RADAR_STEP_MIN = 10      # בוחרים פריים כל 10 דקות (4 פריימים = 30 דקות, כמו RainViewer)
-RADAR_STALE_SWITCH_MIN = 20  # 3.3: הראשי ישן מהשני ביותר מזה -> עוברים לשני (הישראלי מתפרסם באיחור של 6-17 דק')
+RADAR_STALE_SWITCH_MIN = 20  # (עד 3.6) 4.0: sources.choose  # 3.3: הראשי ישן מהשני ביותר מזה -> עוברים לשני (הישראלי מתפרסם באיחור של 6-17 דק')
 
 # רשת עבודה מקומית (ק"מ ממזרח / מצפון לגבעת שמואל)
 CELL_KM = 2.0
@@ -350,3 +350,12 @@ _UB_HEX = (
 LUT_DBZ = np.array(list(range(15, 65)) + [65, 75], dtype=np.float32)
 LUT_RGB = np.array([[int(h[i:i + 2], 16) for i in (0, 2, 4)] for h in _UB_HEX + ["ffffff", "00ff00"]],
                    dtype=np.int32)
+
+# ------------------------------------------------------------------ 4.0: מקורות, זמן אמת, ביטחון
+
+# RainViewer גיבוי בלבד: משמש רק כשמכ"ם השירות לא זמין או ישן מזה (דקות מזמן המדידה)
+IMS_BACKUP_AGE_MIN = 20.0
+SOURCE_EMA = 0.02            # ממוצע נע לסטטיסטיקת המקורות (~50 ריצות)
+# השלב (מוקדמת / מיידית) לפי הזמן שנשאר מעכשיו, לא מזמן הפריים (timing.py)
+AGE_AWARE_STAGE = os.environ.get("AGE_AWARE_STAGE", "1") != "0"
+CONF_AGE_MIN = 14.0          # פריים ישן מזה מוריד את הביטחון בזמן (confidence.py)

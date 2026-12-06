@@ -39,7 +39,7 @@ def wet_at(km, dbz=30.0):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "3.6.1-beta")
+        self.assertEqual(VERSION, "4.0-beta")
 
 
 class RainViewerAloneTests(unittest.TestCase):
@@ -56,12 +56,13 @@ class RainViewerAloneTests(unittest.TestCase):
         self.assertTrue(r.get("rv_rejected"))
 
     def test_two_rv_frames_still_count(self):
-        # 4.12 17:40: RainViewer ראה גשם מעל הבית גם בפריים 17:30, ומכ"ם השירות אישר ב-17:35
+        # 4.12 17:40: RainViewer ראה גשם מעל הבית גם בפריים 17:30, ומכ"ם השירות אישר ב-17:35.
+        # 4.0: RainViewer גיבוי בלבד. כשמכ"ם השירות עדכני "יורד גשם" מחכה לו (כאן: הפריים של 17:35)
         st = {"rv_wet": [1796508600 - 600]}
         r = res(stage=None, score=0, eta=None, eta_mid=None)
         r = alerts.apply_sources(r, None, None, self.RT, self.CMP, state=st)
-        self.assertEqual(r["stage"], "now")
-        self.assertEqual(r["boost"], "radar_rainviewer")
+        self.assertIsNone(r["stage"])
+        self.assertTrue(r.get("rv_rejected"))
 
     def test_ims_over_house_still_overrides(self):
         cmp = {"ims": {"age": 7.0, "near": 1.4, "at": True, "pk": 24.0}}

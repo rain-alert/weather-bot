@@ -83,12 +83,24 @@ jobs:
           path: backtest/*
           retention-days: 30
 
-  # 3.6: השוואה מלאה בין הגרסה שב-main לגרסה של ה-PR, על אותו ארכיון מכ"ם (29.11, 2-6.12 כולל השבת והלילה).
-  # מדדים: התחלות גשם שקיבלו התראה, זמן מראש, טעות זמן ההגעה, התראות שווא, "יורד גשם" בלי גשם, מספר הודעות,
-  # ונסיגות (התחלה שהגרסה הקודמת התריעה עליה מוקדם יותר). מידע בלבד, לא מכשיל
+  # 3.6: השוואה מלאה בין הגרסה שב-main לגרסה של ה-PR, על אותו ארכיון מכ"ם.
+  # 4.0: כל חלון בג'וב נפרד (במקביל), ושתי הגרסאות רצות באותה מסגרת בדיקה עם הדמיית איחור המכ"ם (lag 8 דק',
+  # החציון בבוט החי: הפריים מגיע 7.2 דק' אחרי זמן המדידה). חלונות 7-8.11 ו-29.11 לא שימשו לפיתוח 4.0 (בדיקת
+  # התאמת יתר). מדדים: התחלות גשם שקיבלו התראה, זמן מראש (מזמן השליחה), טעות זמן ההגעה, התראות שווא,
+  # "יורד גשם" בלי גשם, מספר הודעות, נסיגות, וטעות לפי דרגת ביטחון. מידע בלבד, לא מכשיל
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        win:
+          - "2026-11-07T06:00 2026-11-08T16:00 nov7_8"
+          - "2026-11-29T00:30 2026-11-29T18:30 nov29"
+          - "2026-12-01T18:00 2026-12-02T20:00 dec1_2"
+          - "2026-12-02T20:00 2026-12-04T14:40 dec2_4"
+          - "2026-12-04T14:40 2026-12-06T01:30 dec4_6"
+          - "2026-12-06T01:30 2026-12-06T23:50 dec6"
     steps:
       - uses: actions/checkout@v4
 
@@ -111,31 +123,49 @@ jobs:
           FRAME_CACHE: /tmp/frames
         run: |
           mkdir -p compare
-          for w in "2026-11-29T00:30 2026-11-29T18:30 nov29" "2026-12-02T20:00 2026-12-06T21:30 dec2_6"; do
-            set -- $w
-            PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --out compare/base_$3.json
-            python scripts/compare_versions.py run --start $1 --end $2 --out compare/new_$3.json
+          set -- ${{ matrix.win }}
+          for lag in 8 0; do
+            PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/base_$3_l$lag.json
+            python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/new_$3_l$lag.json
           done
-          # 3.6.1 ניסוי: תקרה לזמן ההגעה לפי הגשם הקרוב במעלה הזרם (כבוי בבוט החי)
-          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/cap_dec2_6.json
-          ETA_EDGE_GUARD=avg python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/avg_dec2_6.json
-          ETA_EDGE_GUARD=cap ETA_EDGE_GAP=25 python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/cap25_dec2_6.json
-          python scripts/compare_versions.py run --start 2026-12-02T20:00 --end 2026-12-06T21:30 --out compare/new2_dec2_6.json
 
       - name: Score
         continue-on-error: true
         run: |
-          for n in nov29 dec2_6; do
-            echo "=== $n"
-            python scripts/compare_versions.py score compare/base_$n.json compare/new_$n.json --out compare/score_$n.json
+          set -- ${{ matrix.win }}
+          for lag in 8 0; do
+            echo "=== $3 lag $lag"
+            python scripts/compare_versions.py score compare/base_$3_l$lag.json compare/new_$3_l$lag.json --out compare/score_$3_l$lag.json
           done
-          echo "=== edge guard experiment (3.6 off / cap15 / avg / cap25)"
-          python scripts/compare_versions.py score compare/new2_dec2_6.json compare/cap_dec2_6.json compare/avg_dec2_6.json compare/cap25_dec2_6.json --names off cap15 avg cap25 --out compare/score_guard.json
 
       - name: Upload comparison
         if: ${{ always() && hashFiles('compare/*') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: compare-${{ github.run_id }}
+          name: compare-${{ strategy.job-index }}-${{ github.run_id }}
           path: compare/*
+          retention-days: 30
+
+  # 4.0: מחקר הרוח - האם רוח מהמודלים (Open-Meteo, 925-500 hPa) מוסיפה ערך מדיד לתנועת התאים ולזמן ההגעה
+  wind-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Wind vs radar motion
+        continue-on-error: true
+        env:
+          FRAME_CACHE: /tmp/frames
+        run: python scripts/wind_study.py --out wind/wind_study.json
+      - name: Upload
+        if: ${{ always() && hashFiles('wind/*') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wind-${{ github.run_id }}
+          path: wind/*
           retention-days: 30

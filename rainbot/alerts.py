@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from . import forecast as fcst
-from . import ims
+from . import ims, sources
 from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
@@ -276,6 +276,12 @@ def _radar_override(res, cmp, state=None):
         return None
     for name, d in cmp.items():
         if d and d.get("at") and d.get("age") is not None and d["age"] <= OTHER_RADAR_MAX_AGE_MIN:
+            if name == "rainviewer" and not sources.backup_allowed(cmp):
+                # 4.0: RainViewer גיבוי בלבד. כשמכ"ם השירות עדכני, הוא לא קובע "יורד גשם" (גם לא בשני פריימים).
+                # 6.12 20:35-20:45: שני פריימים של RainViewer "מעל הבית", במכ"ם השירות 0 dBZ עד 4 ק"מ והרצועה
+                # של 50 dBZ 5-8 ק"מ מכאן. הבוט נשאר ב"יורד גשם" ולא שלח "גשם חזק בעוד דקות" לפני 20:51
+                res["rv_rejected"] = True
+                continue
             if name == "rainviewer" and state is not None and _ims_says_dry(cmp) and not rv_confirmed(cmp, state):
                 res["rv_rejected"] = True
                 continue

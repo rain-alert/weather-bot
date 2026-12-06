@@ -30,8 +30,16 @@ USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12
 
 def run(a):
     sys.path.insert(0, os.environ.get("PYTHONPATH", "").split(":")[0] or os.getcwd())
-    backtest = importlib.import_module("rainbot.backtest")
+    importlib.import_module("rainbot")
     config = importlib.import_module("rainbot.config")
+    # 4.0: אותה מסגרת בדיקה לשתי הגרסאות (הדמיית האיחור של המכ"ם, זמן שליחה), מהעץ של הגרסה החדשה
+    import importlib.util
+    harness = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rainbot", "backtest.py")
+    spec = importlib.util.spec_from_file_location("rainbot.backtest", harness)
+    backtest = importlib.util.module_from_spec(spec)
+    backtest.__package__ = "rainbot"
+    sys.modules["rainbot.backtest"] = backtest
+    spec.loader.exec_module(backtest)
     tz = config.TZ
     cache = os.environ.get("FRAME_CACHE")
     if cache:
@@ -55,8 +63,8 @@ def run(a):
         backtest.Frames.get = get
     start = datetime.fromisoformat(a.start).replace(tzinfo=tz)
     end = datetime.fromisoformat(a.end).replace(tzinfo=tz)
-    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None)
-    out = {"version": config.VERSION, "rows": rows, "report": backtest.report(state)}
+    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None, lag=a.lag)
+    out = {"version": config.VERSION, "lag": a.lag, "rows": rows, "report": backtest.report(state)}
     with open(a.out, "w") as f:
         json.dump(out, f, ensure_ascii=False)
     print(config.VERSION, len(rows), "frames", sum(1 for r in rows if r.get("sent")), "alerts")
@@ -96,8 +104,33 @@ def truth(rows):
 
 
 def _mid(r):
+    """4.0: זמן ההגעה שמוצג (eta_mid, מזמן הפריים) כשנרשם; אחרת אמצע הטווח"""
+    if r.get("mid") is not None:
+        return float(r["mid"])
     e = r.get("eta") or [0, 0]
     return (e[0] + e[1]) / 2.0
+
+
+def _sent_t(r):
+    """4.0: זמן השליחה בפועל (הפריים + האיחור), כשנרשם"""
+    return datetime.strptime(f"2026-{r['tn']}", "%Y-%m-%d %H:%M") if r.get("tn") else _t(r)
+
+
+def conf_errors(rows, ons):
+    """4.0: טעות זמן ההגעה של כל חיזוי "בדרך" מול ההתחלה הבאה, לפי דרגת הביטחון (האם הדרגות כנות)"""
+    out = {}
+    for r in rows:
+        if r.get("stage") not in ("early", "imminent") or not r.get("eta") or not r.get("conf") or r.get("nh"):
+            continue
+        t = _t(r)
+        nxt = next((o["t"] for o in ons if o["t"] > t), None)
+        if nxt is None or nxt - t > timedelta(minutes=120):
+            continue
+        err = (t + timedelta(minutes=_mid(r)) - nxt).total_seconds() / 60
+        if abs(err) <= 60:
+            out.setdefault(r["conf"], []).append(abs(err))
+    return {k: {"n": len(v), "med_abs": round(statistics.median(v), 1),
+                "within10": round(sum(1 for x in v if x <= 10) / len(v), 2)} for k, v in out.items()}
 
 
 def score(rows, ons):
@@ -110,13 +143,13 @@ def score(rows, ons):
         lo = o["t"] - timedelta(minutes=90)
         if prev_on is not None:
             lo = max(lo, prev_on + timedelta(minutes=20))
-        mine = [r for r in alerts if lo <= _t(r) <= o["t"] - timedelta(minutes=3)]
-        msgs = [r for r in alerts + upds if lo <= _t(r) < o["t"] and r.get("eta")]
+        mine = [r for r in alerts if lo <= _sent_t(r) <= o["t"] - timedelta(minutes=3)]
+        msgs = [r for r in alerts + upds if lo <= _sent_t(r) < o["t"] and r.get("eta")]
         rec = {"onset": o["t"].strftime("%m-%d %H:%M"), "by": o["by"], "lead": None, "err_first": None,
                "err_last": None}
         if mine:
             first = min(mine, key=_t)
-            rec["lead"] = round((o["t"] - _t(first)).total_seconds() / 60)
+            rec["lead"] = round((o["t"] - _sent_t(first)).total_seconds() / 60)
             rec["err_first"] = round((_t(first) + timedelta(minutes=_mid(first)) - o["t"]).total_seconds() / 60)
             used.update(id(r) for r in mine)
         if msgs:
@@ -140,7 +173,10 @@ def score(rows, ons):
     leads = [p["lead"] for p in per if p["lead"] is not None]
     ef = [abs(p["err_first"]) for p in per if p["err_first"] is not None]
     el = [abs(p["err_last"]) for p in per if p["err_last"] is not None]
+    w10 = [p for p in per if p["err_first"] is not None]
     return {"onsets": len(per), "warned": len(leads), "missed": len(per) - len(leads),
+            "within10_first": round(sum(1 for p in w10 if abs(p["err_first"]) <= 10) / len(w10), 2) if w10 else None,
+            "conf": conf_errors(rows, ons),
             "lead_median": statistics.median(leads) if leads else None,
             "abs_err_first_median": statistics.median(ef) if ef else None,
             "abs_err_last_median": statistics.median(el) if el else None,
@@ -185,7 +221,7 @@ def compare(a):
     names = a.names or [d["version"] for d in data]
     ons = truth(data[-1]["rows"])
     res = [score(d["rows"], ons) for d in data]
-    keys = ["onsets", "warned", "missed", "lead_median", "abs_err_first_median", "abs_err_last_median",
+    keys = ["onsets", "warned", "missed", "lead_median", "abs_err_first_median", "within10_first", "abs_err_last_median",
             "false_alarms", "false_now", "alerts", "updates", "messages"]
     print("מדד".ljust(24) + "".join(n.rjust(14) for n in names))
     for k in keys:
@@ -244,8 +280,12 @@ def compare(a):
         if old["lead"] is not None and (new["lead"] is None or new["lead"] < old["lead"] - 2):
             flag = "  <-- נסיגה"
             worse.append(o["onset"])
+        elif (old["err_first"] is not None and new["err_first"] is not None
+              and abs(new["err_first"]) > abs(old["err_first"]) + 5):
+            flag = "  <-- זמן פחות מדויק"
         print(f"  {o['onset']} ({o['by']})" + "".join(cells) + flag)
     print("\nנסיגות (התחלה שקיבלה התראה מוקדם יותר בגרסה הקודמת):", worse or "אין")
+    print("\nביטחון בזמן (טעות חציונית לפי דרגה):", " | ".join(f"{n}: {r['conf']}" for n, r in zip(names, res)))
     if a.out:
         with open(a.out, "w") as f:
             json.dump({"names": names, "results": res, "regressions": worse}, f, ensure_ascii=False, default=str)
@@ -258,6 +298,7 @@ def main(argv=None):
     r.add_argument("--start", required=True)
     r.add_argument("--end", required=True)
     r.add_argument("--step", type=int, default=10)
+    r.add_argument("--lag", type=float, default=0.0, help="4.0: איחור המכ\"ם בדקות (בבוט החי 7-10)")
     r.add_argument("--out", required=True)
     s = sub.add_parser("score")
     s.add_argument("files", nargs="+")

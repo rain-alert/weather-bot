@@ -116,10 +116,16 @@ class Wave17RainViewerTests(unittest.TestCase):
         self.assertTrue(r.get("rv_rejected"))
 
     def test_two_rainviewer_frames_accepted(self):
+        # 4.0: RainViewer גיבוי בלבד - שני פריימים מתקבלים רק כשמכ"ם השירות לא עדכני
         st = {}
         alerts.remember_rv(st, {"rainviewer": {"at": True, "ft": self.FT - 600}})
         r = res(None, eta=None, mid=None)
         alerts.apply_sources(r, None, None, T, self.cmp(), st)
+        self.assertIsNone(r["stage"])
+        c = self.cmp()
+        c["ims"]["age"] = 25
+        r = res(None, eta=None, mid=None)
+        alerts.apply_sources(r, None, None, T, c, st)
         self.assertEqual(r["stage"], "now")
         self.assertEqual(r["boost"], "radar_rainviewer")
 
@@ -129,9 +135,10 @@ class Wave17RainViewerTests(unittest.TestCase):
         self.assertEqual(r["stage"], "now")
 
     def test_without_state_old_behaviour(self):
+        # 4.0: גם בלי מצב, מכ"ם שירות עדכני גובר על RainViewer
         r = res(None, eta=None, mid=None)
         alerts.apply_sources(r, None, None, T, self.cmp())
-        self.assertEqual(r["stage"], "now")
+        self.assertIsNone(r["stage"])
 
 
 class Wave17UserRainTests(unittest.TestCase):
@@ -230,7 +237,7 @@ class StaleFrameTests(unittest.TestCase):
 
     def setUp(self):
         RunTests.setUp(self)
-        self.patches.pop().stop()          # בלי ביטול בדיקת הגיל: הפריימים בבדיקה ישנים
+        self.patches.pop(-2).stop()        # בלי ביטול בדיקת הגיל: הפריימים בבדיקה ישנים (4.0: האחרון הוא AGE_AWARE)
 
     def test_old_frame_does_not_alert(self):
         fields = [blob(-37 - 30 * (3 - k) / 6, 0, 12, 35) for k in range(4)]
