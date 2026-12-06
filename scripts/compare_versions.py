@@ -220,6 +220,16 @@ def compare(a):
         for i, h in enumerate(hev):
             print(f"  {h:%m-%d %H:%M}  " + " | ".join(f"{n}: {s_[0][i][1] or 'אין'}" for n, s_ in zip(names, sc)))
         for n, s_ in zip(names, sc):
+            byt = {x["t"]: x for x in data[-1]["rows"]}
+            for t, why, hit in s_[1]:
+                x = [r for r in d["rows"] if r["t"] == t][0]
+                t0 = _t(x)
+                nxt = [r.get("hp") or 0 for r in data[-1]["rows"]
+                       if t0 <= _t(r) <= t0 + timedelta(minutes=45)]
+                cur = byt.get(t, {})
+                print(f"    {n} {t} {why} hit={hit} stage={x.get('stage')} eta={x.get('eta')} p={x.get('p')} "
+                      f"near={x.get('near')} d10={x.get('d10')} spd={x.get('spd')} hp={cur.get('hp')} "
+                      f"hp45={max(nxt) if nxt else None} nh={x.get('nh')} src={x.get('src')}")
             print(f"  {n}: גשם חזק/מתחזק שנשלחו: {s_[1]}  (פגעו: {sum(1 for x in s_[1] if x[2])}/{len(s_[1])})")
     print("'יורד גשם' בלי גשם:", " | ".join(f"{n}: {r['false_now']}" for n, r in zip(names, res)))
     print("\nלכל התחלת גשם (זמן מראש / טעות ההתראה הראשונה / טעות ההודעה האחרונה):")
