@@ -10,6 +10,8 @@ git init -q -b status
 git config user.name "rain-bot"
 git config user.email "rain-bot@users.noreply.github.com"
 git add status.json
+# 4.0: שכבות המכ"ם לאתר (radar_*.png), אם קיימות
+ls radar_*.png >/dev/null 2>&1 && git add radar_*.png
 git commit -q -m "status"
 # 2.12: ב-19:55 GitHub דחה את הדחיפה פעם אחת ("remote rejected"), והריצה כולה סומנה ככושלת (ונשלח מייל).
 # מנסים עד 3 פעמים. אם עדיין לא הצליח - רק הדשבורד לא התעדכן, ההתראות כבר נשלחו: לא מכשילים את הריצה

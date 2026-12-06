@@ -2,7 +2,7 @@
 import json
 import math
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -109,8 +109,53 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]
+    status.update(_v4_fields(res, state, radar_time, now, on))
     atomic_write(os.path.join(config.STATUS_DIR, "status.json"), json.dumps(status, ensure_ascii=False))
     return status
+
+
+def _v4_fields(res, state, radar_time, now, on):
+    """4.0: מה שהאתר צריך כדי להציג בדיוק את מה שבטלגרם - זמן ההגעה בשעון (אחרי גיל המכ"ם, אותו טווח כמו
+    בהודעה), ביטחון בזמן, גיל הנתון, תפקיד ואמינות של כל מקור, ודיוק בגלים האחרונים"""
+    from . import messages, sources
+    out = {"age_min": round((now - radar_time).total_seconds() / 60.0, 1) if radar_time else None,
+           "radar_src": (state.get("sources") or {}).get("used"), "arrival": None, "conf": None,
+           "src_stats": sources.public(state), "accuracy": None, "frames": state.get("_frames_pub")}
+    if on and res.get("stage") in ("early", "imminent") and res.get("eta") and not res.get("nearby"):
+        age = out["age_min"] or 0.0
+        conf = (res.get("conf") or {}).get("level")
+        mid, lo, hi = messages.display_eta(res["eta"], res.get("eta_mid"), age,
+                                           messages.wide_window(res) or conf == "low")
+        at = lambda m: (now + timedelta(minutes=m)).isoformat(timespec="minutes")
+        out["arrival"] = {"mid": at(mid), "lo": at(lo), "hi": at(hi), "close": bool(messages.close_rain(res))}
+        out["conf"] = conf
+    elif on and res.get("nearby"):
+        out["arrival"] = {"nearby": True}
+    ev = ((state.get("learn") or {}).get("events")) or []
+    rows = [{"onset": e.get("onset"), "lead": e.get("alert_lead"), "err": e.get("err_med"), "by": e.get("by")}
+            for e in ev[-10:] if e.get("onset")]
+    if rows:
+        leads = [r["lead"] for r in rows if r["lead"] is not None]
+        errs = [abs(r["err"]) for r in rows if r["err"] is not None]
+        out["accuracy"] = {"events": rows, "warned": len(leads), "n": len(rows),
+                           "lead_med": sorted(leads)[len(leads) // 2] if leads else None,
+                           "err_med": round(sorted(errs)[len(errs) // 2], 1) if errs else None}
+    return out
+
+
+def write_overlays(fields, times):
+    """4.0: שכבות המכ"ם לאתר (radar_0..3.png ליד status.json) - מהמכ"ם שהבוט ניתח, לא מ-RainViewer"""
+    from .render import overlay_bounds, overlay_png
+    os.makedirs(config.STATUS_DIR, exist_ok=True)
+    pub = []
+    for k, (f, t) in enumerate(zip(fields, times)):
+        name = f"radar_{k}.png"
+        tmp = os.path.join(config.STATUS_DIR, name + ".tmp")
+        with open(tmp, "wb") as fh:
+            fh.write(overlay_png(f))
+        os.replace(tmp, os.path.join(config.STATUS_DIR, name))
+        pub.append({"t": int(t), "file": name})
+    return {"bounds": overlay_bounds(), "list": pub}
 
 
 def save_snapshot(path, fields, times, meta=None):

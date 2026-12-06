@@ -319,6 +319,10 @@ def run(dry_run=False, png=None, save_frames=None):
     print(json.dumps(summary, ensure_ascii=False))
 
     if not dry_run:
+        try:      # 4.0: שכבות המכ"ם לאתר (המכ"ם שנותח, עם זמני המדידה)
+            state["_frames_pub"] = dict(storage.write_overlays(fields, times), src=RADAR_INFO.get("src"))
+        except (OSError, ValueError) as e:
+            print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
         alerts.update_state(state, res, now, radar_time, sent, delivery, virtual=(hold == "user_rain"))
         alerts.remember_rv(state, RADAR_INFO.get("cmp"))
         if storm_weather(res):

@@ -11,6 +11,7 @@
 """
 import argparse
 import importlib
+import importlib.util
 import json
 import os
 import statistics
@@ -33,7 +34,6 @@ def run(a):
     importlib.import_module("rainbot")
     config = importlib.import_module("rainbot.config")
     # 4.0: אותה מסגרת בדיקה לשתי הגרסאות (הדמיית האיחור של המכ"ם, זמן שליחה), מהעץ של הגרסה החדשה
-    import importlib.util
     harness = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rainbot", "backtest.py")
     spec = importlib.util.spec_from_file_location("rainbot.backtest", harness)
     backtest = importlib.util.module_from_spec(spec)
