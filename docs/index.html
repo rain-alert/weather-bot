@@ -58,6 +58,21 @@ body[data-s=stale] .dot{background:#94a3b8;animation:none}
 /* פריסה */
 main{max-width:1280px;margin:auto;padding:16px;display:grid;gap:16px}
 main:focus{outline:none}
+/* 4.0: דיוק בגלים האחרונים */
+.accsum{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 12px}
+.accsum div{background:var(--bg2);border-radius:12px;padding:8px 12px;min-width:120px}
+.accsum b{display:block;font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums}
+.accsum span{font-size:.8rem;color:var(--mute)}
+.tablewrap{overflow-x:auto}
+table.acc{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.92rem}
+table.acc th{font-weight:500;color:var(--mute);text-align:start;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.acc td{padding:6px 8px;border-bottom:1px solid var(--line)}
+table.acc td.good{color:#15803d;font-weight:500}table.acc td.mid{color:#a16207}table.acc td.bad{color:#b91c1c}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) table.acc td.good{color:#4ade80}:root:not([data-theme=light]) table.acc td.mid{color:#facc15}:root:not([data-theme=light]) table.acc td.bad{color:#f87171}}
+:root[data-theme=dark] table.acc td.good{color:#4ade80}:root[data-theme=dark] table.acc td.mid{color:#facc15}:root[data-theme=dark] table.acc td.bad{color:#f87171}
+.conf{display:inline-block;margin-inline-start:8px;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:500;background:var(--bg2);color:var(--ink);vertical-align:middle}
+.conf.high{background:#dcfce7;color:#14532d}.conf.medium{background:#fef9c3;color:#713f12}.conf.low{background:#fee2e2;color:#7f1d1d}
+.radarimg{image-rendering:auto}
 @media (min-width:1000px){
   main{grid-template-columns:minmax(380px,440px) 1fr;grid-template-areas:"hero map" "trend map" "srcs map" "alerts info";align-items:start}
   .hero{grid-area:hero}.mapcard{grid-area:map;position:sticky;top:78px}.trendc{grid-area:trend}.alertsc{grid-area:alerts}.info{grid-area:info}.srcs{grid-area:srcs}
@@ -214,7 +229,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     </div>
     <div class="mapfoot">
       <span class="scale" aria-hidden="true">קל <span class="bar"></span> חזק</span>
-      <span><a href="https://www.rainviewer.com" lang="en">Weather data by Rain Viewer</a> · <span lang="en">© OpenStreetMap</span></span>
+      <span id="mapSrc">מכ״ם השירות המטאורולוגי (כפי שהבוט רואה אותו) · <span lang="en">© OpenStreetMap</span></span>
     </div>
   </section>
 
@@ -228,6 +243,13 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     <ul class="slist" id="slist"></ul>
   </section>
 
+  <section class="card accc" id="accc" aria-labelledby="h-acc" hidden>
+    <h2 id="h-acc">דיוק בגלים האחרונים <span class="sub">מה הבוט אמר מול מה שקרה</span></h2>
+    <div class="accsum" id="accsum"></div>
+    <div class="tablewrap"><table class="acc" id="acct"><caption class="sr">לכל גל גשם: מתי התחיל, כמה זמן לפני נשלחה התראה, וכמה טעה זמן ההגעה</caption>
+      <thead><tr><th scope="col">התחלת הגשם</th><th scope="col">התראה מראש</th><th scope="col">טעות בזמן</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
   <section class="card alertsc" aria-labelledby="h-alerts">
     <h2 id="h-alerts">התראות אחרונות</h2>
     <div id="alerts"></div>
@@ -239,18 +261,23 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       <summary>שלבי ההתראה</summary>
       <dl>
         <div><dt><span class="badge">זיהוי מוקדם</span></dt><dd>מערכת גשם גדולה בדרך, אבל עוד רחוקה (45 עד 90 דקות).</dd></div>
-        <div><dt><span class="badge early">בדרך</span></dt><dd>גשם צפוי להגיע בעוד כ-20 עד 45 דקות.</dd></div>
+        <div><dt><span class="badge early">בדרך</span></dt><dd>גשם צפוי להגיע בעוד כ-20 עד 45 דקות (מעכשיו, אחרי שמתחשבים בגיל תמונת המכ״ם).</dd></div>
         <div><dt><span class="badge imminent">קרוב</span></dt><dd>גשם צפוי להגיע בעוד פחות מ-20 דקות.</dd></div>
         <div><dt><span class="badge now">עכשיו</span></dt><dd>יש גשם מעל הגבעה או ממש לידה.</dd></div>
       </dl>
     </details>
     <details>
       <summary>מאיפה הנתונים</summary>
-      <p>הבוט בודק את מכ״ם הגשם כל 5 דקות, מזהה גשם שמתקרב לגבעת שמואל ושולח הודעה בטלגרם. הדף הזה מתעדכן לבד כל דקה.</p>
+      <p>הבוט בודק כל 5 דקות את מכ״ם השירות המטאורולוגי (המקור הראשי), מזהה גשם שמתקרב לגבעת שמואל ושולח הודעה בטלגרם. RainViewer משמש רק כגיבוי, כשמכ״ם השירות לא זמין. התחזית של המודלים היא דעה שנייה בלבד. הדף מתעדכן לבד כל דקה.</p>
+      <p>תמונת המכ״ם מתפרסמת כ-7 דקות אחרי שנמדדה. הבוט מחשב את התנועה לפי זמן המדידה, ואת זמן ההגעה מעכשיו. לכן ליד כל זמן מופיע גם גיל התמונה.</p>
     </details>
     <details>
       <summary>מה זה ״ודאות״?</summary>
       <p>כמה הבוט בטוח שהגשם באמת מגיע: האם הוא זז בכיוון קבוע, האם הוא גדול מספיק, והאם הוא נשאר יציב בין תמונות המכ״ם.</p>
+    </details>
+    <details>
+      <summary>מה זה ״ביטחון בזמן״?</summary>
+      <p>כמה אפשר לסמוך על שעת ההגעה עצמה. הוא יורד כשתמונת המכ״ם ישנה, כשהתנועה לא עקבית, כששתי שיטות החישוב לא מסכימות, כשהגשם רחוק, או כשהחיזוי קופץ בין תמונות. בביטחון נמוך הטווח רחב יותר.</p>
     </details>
   </section>
 </main>
@@ -264,6 +291,9 @@ const GH = location.hostname.endsWith('.github.io')
   ? [location.hostname.split('.')[0], location.pathname.split('/')[1] || 'weather-bot']
   : ['shalomshaked54-web', 'weather-bot'];
 const STATUS_URL = `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/status.json`;
+const STATUS_BASE = `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/`;   // 4.0: שכבות המכ״ם radar_*.png
+const CONF = {high: 'ביטחון בזמן: גבוה', medium: 'ביטחון בזמן: בינוני', low: 'ביטחון בזמן: נמוך'};
+let lastStatus = null;
 const T = [32.078, 34.847], $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const bdi = v => `<bdi>${esc(v)}</bdi>`;
@@ -337,6 +367,7 @@ async function loadStatus() {
 }
 
 function render(s) {
+  lastStatusV4 = s;
   const age = Math.max(0, Math.round((Date.now() - Date.parse(s.updated)) / 60000));
   const stale = age > 25;
   $('etaRow').hidden = $('facts').hidden = true;
@@ -369,13 +400,29 @@ function render(s) {
   } else {
     setState(s.stage, STAGE[s.stage][0], STAGE[s.stage][1]);
     const facts = [['ודאות', conf(s.score)], ['עוצמה', s.peak_dbz ? lvl(s.peak_dbz) : '-']];
-    if (s.stage !== 'now' && Array.isArray(s.eta)) {
+    const arr = s.arrival;
+    if (s.stage !== 'now' && arr && arr.mid) {
+      // 4.0: אותו זמן ואותו טווח כמו בהודעה בטלגרם (אחרי גיל תמונת המכ״ם), בשעון
+      const left = iso => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
+      const mid = left(arr.mid), narrow = left(arr.hi) - left(arr.lo) < 5;
+      $('eta').innerHTML = mid <= 1 ? 'בכל רגע' : `${bdi('~' + mid)}<small>דק׳</small>`;
+      $('etaAt').innerHTML = (arr.close ? '<b>עלול להתחיל בכל רגע</b>גשם עד 4 ק״מ מכאן · ' : '') +
+        `זמן הגעה משוער<b>${narrow ? 'סביב ' + bdi(hm(new Date(arr.mid))) : 'בין ' + bdi(hm(new Date(arr.lo))) + ' ל-' + bdi(hm(new Date(arr.hi)))}</b>` +
+        (s.conf ? `<span class="conf ${esc(s.conf)}">${esc(CONF[s.conf] || '')}</span>` : '');
+      $('etaRow').hidden = false;
+    } else if (s.stage !== 'now' && arr && arr.nearby) {
+      $('eta').innerHTML = 'בכל רגע';
+      $('etaAt').innerHTML = `גשם באזור<b>עלול להגיע בכל רגע</b>`;
+      $('etaRow').hidden = false;
+    } else if (s.stage !== 'now' && Array.isArray(s.eta)) {
       const radarAge = s.radar ? (Date.now() - Date.parse(s.radar)) / 60000 : 0, [lo, hi] = s.eta.map(x => Math.max(0, Math.round(x - radarAge)));
       const at = m => hm(new Date(Date.now() + m * 60000));
       const narrow = hi - lo < 5;
       $('eta').innerHTML = `${bdi(narrow ? lo : lo + '–' + hi)}<small>דק׳</small>`;
       $('etaAt').innerHTML = `זמן הגעה משוער<b>${narrow ? 'סביב ' + bdi(at((lo + hi) / 2)) : 'בין ' + bdi(at(lo)) + ' ל-' + bdi(at(hi))}</b>`;
       $('etaRow').hidden = false;
+    }
+    if (s.stage !== 'now') {
       facts.push(['מגיע מכיוון', s.heading == null ? '-' : DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]],
                  ['מהירות', s.speed ? s.speed + ' קמ״ש' : '-'], ['מרחק', s.front_km == null ? '-' : Math.round(s.front_km) + ' ק״מ']);
     }
@@ -403,7 +450,9 @@ function render(s) {
   if (ev && ev.abs_err_med != null && !$('facts').hidden) {
     $('facts').innerHTML += `<div><dt>דיוק באירוע האחרון</dt><dd>${esc('±' + Math.round(ev.abs_err_med) + ' דק׳')}</dd></div>`;
   }
-  $('foot').innerHTML = `עודכן ב-${bdi(hm(new Date(s.updated)))} ${s.radar ? ` · תמונת מכ״ם מ-${bdi(hm(new Date(s.radar)))}` : ''}`;
+  const rAge = s.radar ? Math.max(0, Math.round((Date.now() - Date.parse(s.radar)) / 60000)) : null;
+  const rSrc = s.radar_src === 'rainviewer' ? ' (RainViewer, גיבוי)' : s.radar_src === 'ims' ? ' (השירות המטאורולוגי)' : '';
+  $('foot').innerHTML = `עודכן ב-${bdi(hm(new Date(s.updated)))} ${s.radar ? ` · תמונת מכ״ם${esc(rSrc)} נמדדה ב-${bdi(hm(new Date(s.radar)))} (${esc(ago(rAge))})` : ''}`;
   $('ver').innerHTML = `בוט התראות גשם · גרסה ${bdi(s.version || '-')}`;
   // 3.3: הספים שהבוט למד
   const th = s.learning && s.learning.thr && s.learning.thr.values;
@@ -415,11 +464,29 @@ function render(s) {
     $('ver').innerHTML += ` · דיווחי משפחה: ${bdi(s.family.reports)}` +
       (s.family.last ? ` (אחרון ${bdi(hm(new Date(s.family.last)))})` : '');
   }
+  renderAccuracy(s.accuracy);
+  lastStatus = s;
+  if (window.radarFromStatus) window.radarFromStatus(s);
   renderAlerts((s.alerts || []).slice().reverse().slice(0, 10));
   drawTrend(s.trend || []);
 }
 
 // מקורות נוספים (שדה אופציונלי). מוצג רק כשהבוט מפרסם אותו
+let lastStatusV4 = null;
+function renderAccuracy(a) {
+  if (!a || !Array.isArray(a.events) || !a.events.length) { $('accc').hidden = true; return; }
+  $('accsum').innerHTML = [[`${a.warned}/${a.n}`, 'גלים עם התראה מראש'], [a.lead_med != null ? a.lead_med + ' דק׳' : '-', 'זמן מראש (חציון)'],
+    [a.err_med != null ? '±' + a.err_med + ' דק׳' : '-', 'טעות בזמן ההגעה (חציון)']]
+    .map(x => `<div><b>${bdi(x[0])}</b><span>${esc(x[1])}</span></div>`).join('');
+  const cls = e => e == null ? '' : Math.abs(e) <= 7 ? 'good' : Math.abs(e) <= 15 ? 'mid' : 'bad';
+  $('acct').querySelector('tbody').innerHTML = a.events.slice().sort((x, y) => Date.parse(y.onset) - Date.parse(x.onset)).map(e => {
+    const d = new Date(e.onset);
+    const err = e.err == null ? '-' : (Math.abs(e.err) < 1 ? 'בזמן' : `${Math.round(Math.abs(e.err))} דק׳ ${e.err > 0 ? 'מאוחר מהנאמר' : 'מוקדם מהנאמר'}`);
+    return `<tr><td>${esc(dayName(d))} ${bdi(hm(d))}</td><td>${e.lead == null ? 'בלי התראה' : bdi(e.lead + ' דק׳')}</td><td class="${cls(e.err)}">${esc(err)}</td></tr>`;
+  }).join('');
+  $('accc').hidden = false;
+}
+
 function renderSources(src) {
   if (!src || typeof src !== 'object') { $('srcs').hidden = true; return; }
   const row = (name, o, val) => {
@@ -432,6 +499,13 @@ function renderSources(src) {
   if ('radar' in src) h += row('מכ״ם גשם', r, r && r.age_min != null ? `תמונה ${esc(ago(Math.round(r.age_min)))}` : 'תקין');
   if ('forecast' in src) h += row('תחזית מזג אוויר', f, f && f.prob != null ? `${esc(f.prob)}% לגשם${f.mm_3h ? ` · ${esc(f.mm_3h)} מ״מ` : ''}` : 'תקין');
   if ('ims' in src) h += row('תחנת השירות המטאורולוגי', i, i ? `${i.station ? esc(i.station) + ' · ' : ''}${esc(i.mm_10min ?? 0)} מ״מ ב-10 דק׳` : '');
+  // 4.0: תפקיד ואמינות של כל מכ״ם (זמינות, כמה זמן אחרי המדידה התמונה מגיעה, הסכמה)
+  const st = lastStatusV4 && lastStatusV4.src_stats;
+  if (st) {
+    const pct = v => v == null ? '-' : Math.round(v * 100) + '%';
+    if (st.ims) h += `<li><span class="${st.ims.ok > .9 ? 'ok' : 'bad'}" aria-hidden="true"></span><b>מכ״ם השירות המטאורולוגי</b><span class="v">ראשי · זמין ${esc(pct(st.ims.ok))} · מגיע ~${esc(Math.round(st.ims.lag || 0))} דק׳ אחרי המדידה</span></li>`;
+    if (st.rainviewer) h += `<li><span class="${st.rainviewer.ok > .9 ? 'ok' : 'bad'}" aria-hidden="true"></span><b>RainViewer</b><span class="v">גיבוי בלבד · זמין ${esc(pct(st.rainviewer.ok))}${st.rainviewer.agree != null ? ' · מסכים עם מכ״ם השירות ' + esc(pct(st.rainviewer.agree)) : ''}</span></li>`;
+  }
   $('slist').innerHTML = h; $('srcs').hidden = !h;
 }
 
@@ -494,21 +568,40 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, clas
   L.marker([T[0] + k / 111.195, T[1]], {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', html: '<span dir="rtl">' + k + ' ק״מ</span>', iconSize: [0, 0]})}).addTo(map);
 });
 L.marker(T, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
-let fr = [], ly = [], ix = 0, tm = null;
+let fr = [], ly = [], ix = 0, tm = null, frKey = null, rvMode = false;
 const show = i => {
-  ix = i; ly.forEach((l, j) => l.setOpacity(j === i ? .8 : 0)); $('sl').value = i;
+  if (!fr.length) return;
+  ix = i; ly.forEach((l, j) => l.setOpacity(j === i ? (rvMode ? .8 : .85) : 0)); $('sl').value = i;
   const d = new Date(fr[i].time * 1000), t = hm(d), m = Math.max(0, Math.round((Date.now() - d) / 60000));
   $('mt').innerHTML = bdi(t);
-  $('frameAge').textContent = i === fr.length - 1 ? `תמונה אחרונה · ${ago(m)}` : `${ago(m)}`;
+  $('frameAge').textContent = (i === fr.length - 1 ? `נמדד ${t} · ${ago(m)}` : `${ago(m)}`) + (rvMode ? ' · RainViewer (גיבוי)' : '');
   $('sl').setAttribute('aria-valuetext', `פריים ${i + 1} מתוך ${fr.length}, שעה ${t}`);
 };
-async function loadRadar() {
+const setLayers = (frames, layers) => {
+  const keep = fr.length ? ix : null;
+  ly.forEach(l => map.removeLayer(l)); fr = frames; ly = layers;
+  $('sl').max = Math.max(0, fr.length - 1); show(keep === null ? fr.length - 1 : Math.min(keep, fr.length - 1));
+};
+// 4.0: המכ״ם שהבוט עצמו ניתח (מכ״ם השירות המטאורולוגי), עם זמני המדידה. RainViewer רק כשאין שכבות מהבוט
+window.radarFromStatus = s => {
+  const f = s && s.frames;
+  if (!f || !Array.isArray(f.list) || !f.list.length || !f.bounds) { if (!fr.length) loadRainViewer(); return; }
+  const key = f.list.map(x => x.t).join(',');
+  if (key === frKey) return;
+  frKey = key; rvMode = false;
+  const bust = '?t=' + f.list[f.list.length - 1].t;
+  setLayers(f.list.map(x => ({time: x.t})),
+            f.list.map(x => L.imageOverlay(STATUS_BASE + x.file + bust, f.bounds, {opacity: 0, zIndex: 5, className: 'radarimg', interactive: false}).addTo(map)));
+  $('mapSrc').innerHTML = (f.src === 'rainviewer' ? 'RainViewer (גיבוי, מכ״ם השירות לא זמין)' : 'מכ״ם השירות המטאורולוגי, כפי שהבוט רואה אותו') + ' · <span lang="en">© OpenStreetMap</span>';
+};
+async function loadRainViewer() {
   try {
-    const d = await (await fetch('https://api.rainviewer.com/public/weather-maps.json', {cache: 'no-store'})).json(), keep = fr.length ? ix : null;
-    ly.forEach(l => map.removeLayer(l)); fr = d.radar.past;
-    ly = fr.map(f => L.tileLayer(`${d.host}${f.path}/256/{z}/{x}/{y}/2/1_0.png`, {opacity: 0, maxNativeZoom: 7, maxZoom: 11, zIndex: 5}).addTo(map));
-    $('sl').max = fr.length - 1; show(keep === null ? fr.length - 1 : Math.min(keep, fr.length - 1));
-  } catch (e) { setTimeout(loadRadar, 60000); }
+    const d = await (await fetch('https://api.rainviewer.com/public/weather-maps.json', {cache: 'no-store'})).json();
+    if (frKey) return;     // בינתיים הגיעו שכבות מהבוט
+    rvMode = true;
+    setLayers(d.radar.past, d.radar.past.map(f => L.tileLayer(`${d.host}${f.path}/256/{z}/{x}/{y}/2/1_0.png`, {opacity: 0, maxNativeZoom: 7, maxZoom: 11, zIndex: 5}).addTo(map)));
+    $('mapSrc').innerHTML = '<a href="https://www.rainviewer.com" lang="en">Weather data by Rain Viewer</a> (גיבוי) · <span lang="en">© OpenStreetMap</span>';
+  } catch (e) { setTimeout(() => { if (!frKey) loadRainViewer(); }, 60000); }
 }
 const setPlaying = on => {
   $('play').setAttribute('aria-pressed', on);
@@ -519,8 +612,7 @@ const step = () => { show((ix + 1) % fr.length); tm = setTimeout(step, ix === fr
 $('play').onclick = () => { if (!fr.length) return; if (tm) { clearTimeout(tm); tm = null; setPlaying(false); } else { setPlaying(true); tm = setTimeout(step, 300); } };
 $('sl').oninput = e => { if (tm) $('play').click(); show(+e.target.value); };
 
-loadRadar();
-setInterval(loadRadar, 300000);
+if (lastStatus) window.radarFromStatus(lastStatus);
 }
 </script>
 </body>
