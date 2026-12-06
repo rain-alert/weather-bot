@@ -127,7 +127,7 @@ def score(rows, ons):
         prev_on = o["t"]
     false = []
     for r in alerts:
-        if id(r) in used:
+        if id(r) in used or r.get("sent") == "heavy_soon":   # נבדק בנפרד מול גשם חזק (heavy_score)
             continue
         hi = (r.get("eta") or [0, 60])[1]
         t = _t(r)
@@ -147,6 +147,37 @@ def score(rows, ons):
             "false_alarms": len(false), "false_list": false, "false_now": false_now,
             "alerts": len(alerts) + len(nows), "updates": len(upds), "messages": len(alerts) + len(nows) + len(upds),
             "per": per}
+
+
+def heavy_events(rows):
+    """3.6.1: גשם חזק מעל הבית (40+ dBZ עד 2.5 ק"מ) אחרי 30+ דקות בלי גשם חזק - גם באמצע גשם רציף"""
+    ev, last_hv = [], None
+    for r in rows:
+        if r.get("hp") is None:
+            continue
+        t = _t(r)
+        if r["hp"] >= 40:
+            if last_hv is None or t - last_hv >= timedelta(minutes=30):
+                ev.append(t)
+            last_hv = t
+    return ev
+
+
+def heavy_score(rows, hev):
+    """לכל גשם חזק: האם הייתה הודעה כלשהי 5-40 דק' לפני. לכל 'גשם חזק מתקרב'/'מתחזק': האם הגיע 40+ עד 45 דק'"""
+    msgs = [r for r in rows if r.get("sent") or r.get("upd")]
+    warned = []
+    for h in hev:
+        m = [r for r in msgs if h - timedelta(minutes=40) <= _t(r) <= h - timedelta(minutes=5)]
+        warned.append((h.strftime("%m-%d %H:%M"), [f"{x['t'][6:]} {x.get('sent') or 'upd'}" for x in m]))
+    hs = []
+    for r in rows:
+        if r.get("sent") in ("heavy_soon", "intensify"):
+            t = _t(r)
+            hit = any(timedelta(0) <= h - t <= timedelta(minutes=45) or abs((h - t).total_seconds()) <= 600
+                      for h in hev)
+            hs.append((r["t"], r["sent"], hit))
+    return warned, hs
 
 
 def compare(a):
@@ -182,6 +213,14 @@ def compare(a):
                  if (x.get("sent") or x.get("upd")) and ht - timedelta(minutes=30) <= _t(x) <= ht]
             cells.append(f"{n}: {m or 'אין'}")
         print(f"  {h[5:]}  " + " | ".join(cells))
+    hev = heavy_events(data[-1]["rows"])
+    if hev:
+        print("\nגשם חזק מעל הבית (40+ dBZ עד 2.5 ק\"מ) - הודעות ב-5-40 הדקות שלפני:")
+        sc = [heavy_score(d["rows"], hev) for d in data]
+        for i, h in enumerate(hev):
+            print(f"  {h:%m-%d %H:%M}  " + " | ".join(f"{n}: {s_[0][i][1] or 'אין'}" for n, s_ in zip(names, sc)))
+        for n, s_ in zip(names, sc):
+            print(f"  {n}: גשם חזק/מתחזק שנשלחו: {s_[1]}  (פגעו: {sum(1 for x in s_[1] if x[2])}/{len(s_[1])})")
     print("'יורד גשם' בלי גשם:", " | ".join(f"{n}: {r['false_now']}" for n, r in zip(names, res)))
     print("\nלכל התחלת גשם (זמן מראש / טעות ההתראה הראשונה / טעות ההודעה האחרונה):")
     worse = []

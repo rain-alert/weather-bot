@@ -83,7 +83,8 @@ def run(start, end, step=10, state=None, frames=None, log=print):
                    "near": (res.get("diag") or {}).get("nearest_km"), "d10": (res.get("diag") or {}).get("max_dbz_10km"),
                    "score": res.get("score"), "spd": round((res.get("motion") or {}).get("speed") or 0, 1),
                    "nh": bool(res.get("nearby")), "bn": bool(res.get("by_nowcast")), "boost": res.get("boost"),
-                   "upd": upd if upd not in ("pending", "wait") else None}
+                   "upd": upd if upd not in ("pending", "wait") else None,
+                   "hp": round(float(fields[-1][learn.POINT].max()), 1)}
             rows.append(row)
             if thr_ch:
                 row["thr"] = thr_ch
