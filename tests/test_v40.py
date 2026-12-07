@@ -39,7 +39,7 @@ def diag(age, at, ft=1796600000, err=None):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.0-beta")
+        self.assertEqual(VERSION, "4.0.1-beta")
 
 
 class SourceRoleTests(unittest.TestCase):
@@ -218,3 +218,23 @@ class HeavySoonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameFrameAgeTests(unittest.TestCase):
+    """4.0.1: 7.12 06:07 מוקדמת, 06:10 מיידית על אותו פריים (06:00) רק בגלל הגיל - לא שולחים פעמיים"""
+
+    def test_no_escalation_on_same_frame(self):
+        now = datetime(2026, 12, 7, 6, 10, tzinfo=TZ)
+        st = {"last_alert": (now - timedelta(minutes=3)).isoformat(), "last_stage": "early",
+              "last_alert_radar": "2026-12-07T06:00:00+02:00", "last_rain_seen": (now - timedelta(minutes=3)).isoformat()}
+        ok, why = alerts.send_decision(st, "imminent", now, radar_iso="2026-12-07T06:00:00+02:00")
+        self.assertFalse(ok)
+        self.assertEqual(why, "same_frame")
+
+    def test_escalation_on_next_frame(self):
+        now = datetime(2026, 12, 7, 6, 13, tzinfo=TZ)
+        st = {"last_alert": (now - timedelta(minutes=6)).isoformat(), "last_stage": "early",
+              "last_alert_radar": "2026-12-07T06:00:00+02:00", "last_rain_seen": (now - timedelta(minutes=1)).isoformat()}
+        ok, why = alerts.send_decision(st, "imminent", now, radar_iso="2026-12-07T06:05:00+02:00")
+        self.assertTrue(ok)
+        self.assertEqual(why, "escalation")

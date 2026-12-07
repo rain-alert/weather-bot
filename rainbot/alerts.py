@@ -32,6 +32,10 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None, near
     rank, last_rank = STAGE_RANK[stage], STAGE_RANK.get(last_stage, 0)
     if radar_iso and state.get("last_alert_radar") == radar_iso and rank <= last_rank:
         return False, "same_frame"                    # ריצה כפולה על אותו פריים
+    if radar_iso and state.get("last_alert_radar") == radar_iso and stage != "now":
+        # 4.0.1: בלי מידע חדש אין החמרה. ב-7.12 06:07 נשלחה "מוקדמת" (בעוד ~21) וב-06:10 "מיידית" (בעוד ~17)
+        # על אותו פריים של 06:00, רק כי הפריים התיישן. הפריים הבא יחליט
+        return False, "same_frame"
     seen = parse_ts(state.get("last_rain_seen"))
     if seen is None or now - seen > timedelta(minutes=EPISODE_GAP_MIN):
         return True, "new_episode"
