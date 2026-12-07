@@ -286,3 +286,33 @@ class OldFrameTests(unittest.TestCase):
         st = {"last_radar": "2026-12-07T14:10:00+02:00", "last_radar_src": "rainviewer"}
         self.assertFalse(main.older_frame(st, datetime(2026, 12, 7, 14, 5, tzinfo=TZ), "ims"))
         self.assertFalse(main.older_frame({}, datetime(2026, 12, 7, 14, 5, tzinfo=TZ), "ims"))
+
+
+class ToldTests(unittest.TestCase):
+    """4.1.1: האתר מציג בדיוק את מה שנאמר בטלגרם (7.12 14:27: '~9 דק', בין 14:31 ל-14:41')"""
+
+    def test_said_matches_message_and_survives_flicker(self):
+        from rainbot import live
+        now = datetime(2026, 12, 7, 14, 27, 11, tzinfo=TZ)
+        res = {"stage": "imminent", "eta": (13, 20), "eta_mid": 16, "src": "cell", "conf": {"level": "high", "why": []}, "score": 3, "peak_dbz": 24.0,
+               "diag": {}, "nowcast": None}
+        st = {"live": {"t": now.isoformat(), "stage": "imminent", "mkind": "approach", "cancelled": False,
+                       "arr": (now + timedelta(minutes=9)).isoformat(), "until": (now + timedelta(minutes=30)).isoformat()}}
+        live._remember_said(st["live"], res, now, "2026-12-07T14:20:00+02:00")
+        msg = messages.build_message(res, datetime(2026, 12, 7, 14, 20, tzinfo=TZ), now)
+        said = st["live"]["said"]
+        self.assertIn(f"בין {said['lo'][11:16]} ל-{said['hi'][11:16]}", msg)
+        t = live.told(st, now + timedelta(minutes=6))
+        self.assertEqual(t["lo"], said["lo"])
+        self.assertFalse(t["cancelled"])
+        self.assertIn("live", st)
+
+    def test_cancelled_is_reported(self):
+        from rainbot import live
+        now = datetime(2026, 12, 7, 13, 37, tzinfo=TZ)
+        st = {"live": {"t": (now - timedelta(minutes=42)).isoformat(), "stage": "early", "mkind": "approach",
+                       "cancelled": True, "cancelled_at": now.isoformat(), "arr": (now - timedelta(minutes=7)).isoformat(),
+                       "until": (now + timedelta(minutes=20)).isoformat()}}
+        t = live.told(st, now)
+        self.assertTrue(t["cancelled"])
+        self.assertEqual(t["cancelled_at"], now.isoformat())

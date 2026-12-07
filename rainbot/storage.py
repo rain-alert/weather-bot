@@ -150,6 +150,11 @@ def _v4_fields(res, state, radar_time, now, on):
         out["conf"] = conf
     elif on and res.get("nearby"):
         out["arrival"] = {"nearby": True}
+    try:     # 4.1.1: מה שנאמר בטלגרם בהתראה האחרונה (האתר מציג את זה, לא את הפריים הנוכחי)
+        from . import live as _live
+        out["told"] = _live.told(state, now)
+    except (ImportError, KeyError, TypeError, ValueError):
+        out["told"] = None
     ev = ((state.get("learn") or {}).get("events")) or []
     rows = [{"onset": e.get("onset"), "lead": e.get("alert_lead"), "err": e.get("err_med"), "by": e.get("by")}
             for e in ev[-10:] if e.get("onset")]
