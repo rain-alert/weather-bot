@@ -34,12 +34,38 @@ def remember(state, res, now, radar_iso, sent):
                          "miss": 0, "cancelled": False, "mkind": msg_kind(res), "src": res.get("src") or "system",
                          "n_upd": 0, "unclear": bool(res.get("unclear")), "close": bool(messages.close_rain(res))}
         arr = _arrival(res, now, radar_iso)
+        _remember_said(state["live"], res, now, radar_iso)
         if arr:
             # 2.12: עוקבים רק עד סוף הטווח שהוצג (ועוד קצת). 3.5: כל עדכון מאריך עד סוף הטווח החדש
             _set_arr(state["live"], arr, now)
         learn.wave_note(state, "alert", now, arr[0] if arr else None)
     else:
         state.pop("live", None)       # "כעת" או בלי מזהה: אין מה לעדכן
+
+
+def _remember_said(live, res, now, radar_iso):
+    """4.1.1: בדיוק מה שנאמר בהודעה (אותו חישוב כמו messages.build_message), כדי שהאתר יציג את אותו הדבר"""
+    rt = parse_ts(radar_iso)
+    if not res.get("eta") or rt is None or res.get("nearby"):
+        live["said"] = None
+        return
+    age = max(0.0, (now - rt).total_seconds() / 60.0)
+    conf = (res.get("conf") or {}).get("level")
+    mid, lo, hi = messages.display_eta(res["eta"], res.get("eta_mid"), age, messages.wide_window(res) or conf == "low")
+    at = lambda m: (now + timedelta(minutes=m)).isoformat(timespec="minutes")
+    live["said"] = {"mid": at(mid), "lo": at(lo), "hi": at(hi), "conf": conf}
+
+
+def told(state, now):
+    """4.1.1: ההתראה האחרונה כפי שנאמרה בטלגרם (כולל עדכונים וביטול), לאתר. לא משנה את state"""
+    lv = active(dict(state), now, approaching=True)
+    if not lv:
+        return None
+    said = lv.get("said") or {}
+    return {"t": lv.get("t"), "stage": lv.get("stage"), "kind": lv.get("mkind"), "cancelled": bool(lv.get("cancelled")),
+            "cancelled_at": lv.get("cancelled_at") if lv.get("cancelled") else None, "upd": lv.get("last_upd"),
+            "mid": lv.get("arr"), "lo": said.get("lo"), "hi": said.get("hi"), "conf": said.get("conf"),
+            "close": bool(lv.get("close"))}
 
 
 def _set_arr(live, arr, now):
@@ -138,6 +164,8 @@ def _sent(state, live, why, now, arr=None):
     live.pop("pend", None)
     if arr:
         _set_arr(live, arr, now)
+        live["said"] = {"mid": arr[0].isoformat(timespec="minutes"), "lo": None, "hi": None,
+                        "conf": (live.get("said") or {}).get("conf")}     # 4.1.1: בעדכון נאמר זמן אחד
     learn.wave_note(state, why, now, arr[0] if arr else None)
     return why
 

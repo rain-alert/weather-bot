@@ -122,6 +122,15 @@ async function loadStatus() {
 
 const facts = list => list.map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join('');
 
+// 4.1.1: ההתראה האחרונה כפי שנאמרה בטלגרם (status.told): בתוקף, לא בוטלה, על גשם בדרך
+const toldActive = s => !!(s && s.told && !s.told.cancelled && s.told.kind && s.told.stage !== 'now');
+function toldEta(t) {
+  if (t.kind === 'nearby') return {nearby: true};
+  if (!t.mid) return null;
+  const mid = Date.parse(t.mid);
+  return {mid, lo: t.lo ? Date.parse(t.lo) : mid, hi: t.hi ? Date.parse(t.hi) : mid, close: t.close, conf: t.conf};
+}
+
 // 4.1: זמן ההגעה כספירה לאחור חיה (מתעדכנת כל 15 שניות, בלי לחכות לבוט), לפי ההתראה האחרונה שנשלחה
 let ETA = null;
 function drawEta() {
@@ -142,7 +151,8 @@ function drawEta() {
   // מתי נשלחה ההתראה בטלגרם, כדי שיהיה ברור שזו אותה התראה שקיבלת לטלפון
   const al = ((S && S.alerts) || []).filter(a => a.stage !== 'now' && Date.now() - Date.parse(a.t) < 3 * 3600e3);
   const last = al[al.length - 1];
-  $('sentLine').textContent = last ? `התראה נשלחה לטלגרם ב-${hm(new Date(last.t))} · הספירה מתעדכנת לבד` : '';
+  const upd = S && S.told && S.told.upd && !S.told.cancelled ? ` · עודכן ב-${hm(new Date(S.told.upd))}` : '';
+  $('sentLine').textContent = last ? `התראה נשלחה לטלגרם ב-${hm(new Date(last.t))}${upd} · הספירה מתעדכנת לבד` : '';
   $('sentLine').hidden = !last;
 }
 setInterval(drawEta, 15000);
@@ -160,10 +170,16 @@ function renderNow(s) {
   } else if (!s.stage && s.radar_down_since) {
     setState('stale', 'המכ״ם לא זמין', `אין תמונת מכ״ם מאז ${hm(new Date(s.radar_down_since))}, ולכן כרגע אי אפשר לזהות גשם מתקרב. הבוט ימשיך לבד כשהמכ״ם יחזור.`);
     if (fc && fc.ok && fc.prob != null) { $('facts').innerHTML = facts([['סיכוי לגשם לפי תחזית, 3 שעות', fc.prob + '%']]); $('facts').hidden = false; }
+  } else if (!s.stage && toldActive(s)) {
+    // 4.1.1: בפריים הזה אין זיהוי, אבל ההתראה שנשלחה בטלגרם עדיין בתוקף (לא בוטלה): מציגים אותה, כמו בטלפון
+    const t = s.told;
+    setState(t.stage || 'early', STAGE[t.stage || 'early'][0], 'לפי ההתראה האחרונה בטלגרם. בפריים האחרון הגשם לא זוהה, הבוט ממשיך לעקוב.');
+    ETA = toldEta(t);
   } else if (!s.stage) {
     const ended = s.rain_ended_at && Date.now() - Date.parse(s.rain_ended_at) < 3 * 3600e3 ? ` הגשם הפסיק ב-${hm(new Date(s.rain_ended_at))}.` : '';
+    const cx = s.told && s.told.cancelled && s.told.cancelled_at ? ` ההתראה מ-${hm(new Date(s.told.t))} בוטלה ב-${hm(new Date(s.told.cancelled_at))}.` : '';
     setState('quiet', 'שקט', (s.nearest15_km == null ? 'אין גשם בטווח הסריקה.'
-      : `אין התראה. הגשם הקרוב ביותר במרחק ${Math.round(s.nearest15_km)} ק״מ.`) + ended);
+      : `אין התראה. הגשם הקרוב ביותר במרחק ${Math.round(s.nearest15_km)} ק״מ.`) + ended + cx);
     let f = [];
     if (fc && fc.ok && fc.prob != null) {
       f.push(['סיכוי לגשם, 3 שעות', fc.prob + '%']);
@@ -181,7 +197,10 @@ function renderNow(s) {
     setState(s.stage, STAGE[s.stage][0], STAGE[s.stage][1]);
     const f = [['ודאות', conf(s.score)], ['עוצמה', s.peak_dbz ? lvl(s.peak_dbz) : '-']];
     const arr = s.arrival;
-    if (s.stage !== 'now' && arr && arr.mid) {
+    if (s.stage !== 'now' && toldActive(s) && toldEta(s.told)) {
+      // 4.1.1: אותו זמן בדיוק כמו בהודעה/בעדכון האחרון בטלגרם (גם כשהפריים הנוכחי אומר משהו קצת אחר)
+      ETA = toldEta(s.told);
+    } else if (s.stage !== 'now' && arr && arr.mid) {
       // 4.0: אותו זמן ואותו טווח כמו בהודעה בטלגרם (אחרי גיל תמונת המכ״ם). 4.1: ספירה לאחור חיה
       ETA = {mid: Date.parse(arr.mid), lo: Date.parse(arr.lo), hi: Date.parse(arr.hi), close: arr.close, conf: s.conf};
     } else if (s.stage !== 'now' && arr && arr.nearby) {
