@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "4.0.1-beta"
+VERSION = "4.0.2-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -359,3 +359,6 @@ SOURCE_EMA = 0.02            # ממוצע נע לסטטיסטיקת המקורו
 # השלב (מוקדמת / מיידית) לפי הזמן שנשאר מעכשיו, לא מזמן הפריים (timing.py)
 AGE_AWARE_STAGE = os.environ.get("AGE_AWARE_STAGE", "1") != "0"
 CONF_AGE_MIN = 14.0          # פריים ישן מזה מוריד את הביטחון בזמן (confidence.py)
+
+# 4.0.2: לא מבטלים התראה לפני הזמן שנאמר כשיש עדיין גשם עד 30 ק"מ (זיגזג 7.12: 10:27 -> ביטול 10:48 -> שוב 11:07)
+EARLY_CANCEL_NEAR_KM = 30.0

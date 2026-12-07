@@ -17,6 +17,11 @@ def qualifies(res):
     return res["stage"] is not None and res["score"] >= res["min_score"]
 
 
+def age_only_repeat(res, state, radar_iso):
+    """4.0.2: השלב עלה רק בגלל גיל הפריים, והפריים הזה כבר נבדק בריצה קודמת (7.12 11:12 מוקדמת, 11:15 מיידית)"""
+    return bool(res.get("stage_frame")) and state.get("last_radar") == radar_iso
+
+
 def send_decision(state, stage, now, radar_iso=None, peak=None, house=None, near=None):
     """האם לשלוח התראה בשלב stage. מחזיר (שולחים?, סיבה). הסיבה נרשמת בלוג:
     first / new_episode / escalation / new_wave / intensify / cooldown_over  -> שולחים
