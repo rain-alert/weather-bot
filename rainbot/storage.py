@@ -26,7 +26,19 @@ def load_state():
         return {}
 
 
+TG_KEEP = 300   # 4.1: כמה הודעות טלגרם נשמרות לאתר (מראה + היסטוריה)
+
+
+def merge_tg_log(state):
+    """4.1: מעביר את ההודעות שנשלחו בריצה הזו (telegram.LOG) למצב השמור"""
+    from . import telegram
+    new = telegram.drain()
+    if new:
+        state["tg_log"] = (state.get("tg_log", []) + new)[-TG_KEEP:]
+
+
 def save_state(state):
+    merge_tg_log(state)
     atomic_write(config.STATE_FILE, json.dumps(state, ensure_ascii=False))
 
 
@@ -110,7 +122,14 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]
     status.update(_v4_fields(res, state, radar_time, now, on))
+    # 4.1: מראה של הטלגרם לאתר. status.json מחזיק רק את האחרונות, messages.json את כל ההיסטוריה
+    merge_tg_log(state)
+    log = state.get("tg_log", [])
+    status["messages"] = log[-5:]
+    status["messages_n"] = len(log)
     atomic_write(os.path.join(config.STATUS_DIR, "status.json"), json.dumps(status, ensure_ascii=False))
+    atomic_write(os.path.join(config.STATUS_DIR, "messages.json"),
+                 json.dumps({"updated": status["updated"], "messages": log}, ensure_ascii=False))
     return status
 
 

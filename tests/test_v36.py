@@ -39,7 +39,7 @@ def wet_at(km, dbz=30.0):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.0.2-beta")
+        self.assertEqual(VERSION, "4.1-beta")
 
 
 class RainViewerAloneTests(unittest.TestCase):

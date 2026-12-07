@@ -3,6 +3,7 @@
 import html
 import re
 import time
+from datetime import datetime
 
 import requests
 
@@ -12,6 +13,27 @@ MAX_RETRY_AFTER_S = 15
 
 # 3.2: ההודעה האחרונה שנשלחה בהצלחה {"id", "kind": "photo" / "text"}, כדי לעדכן אותה אחר כך (הודעה חיה)
 LAST = {}
+
+# 4.1: ההודעות שנשלחו בפועל לצ'אט (ok / maybe), כדי שהאתר יציג בדיוק את מה שכתוב בטלגרם.
+# storage.merge_tg_log מעביר אותן ל-state["tg_log"] ול-messages.json. לא משפיע על השליחה עצמה
+LOG = []
+LOG_MAX = 300
+
+
+def log_sent(text, kind="alert", photo=False):
+    """kind: alert (הודעה רגילה), update (עדכון בתשובה להתראה), reply (תשובה לדיווח שלך)"""
+    try:
+        LOG.append({"t": datetime.now(config.TZ).isoformat(timespec="seconds"), "kind": kind,
+                    "text": str(text or ""), **({"photo": True} if photo else {})})
+        del LOG[:-LOG_MAX]
+    except Exception:   # noqa: BLE001 - רישום לאתר לעולם לא מפיל התראה
+        pass
+
+
+def drain():
+    out = list(LOG)
+    LOG.clear()
+    return out
 
 
 def _remember(method, res):
@@ -80,6 +102,8 @@ def send_telegram(message, reply_to=None):
         payload = {"chat_id": config.TELEGRAM_CHAT_ID, "text": plain_text(message),
                    "disable_web_page_preview": True, **_reply(reply_to)}
         r = _post_telegram("sendMessage", "שליחה לטלגרם (טקסט)", json=payload, timeout=(5, 20))
+    if r in ("ok", "maybe"):
+        log_sent(message, "update" if reply_to else "alert")
     return "fail" if r == "bad_html" else r
 
 
@@ -101,6 +125,8 @@ def send_telegram_photo(png_bytes, caption=""):
         data.update(caption=caption, parse_mode="HTML")
     r = _post_telegram("sendPhoto", "שליחת תמונה לטלגרם", data=data,
                        files={"photo": ("radar.png", png_bytes, "image/png")}, timeout=20)
+    if r in ("ok", "maybe"):
+        log_sent(caption, "alert", photo=True)
     return "fail" if r == "bad_html" else r
 
 
