@@ -50,9 +50,8 @@ const PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><
 const TABS = [
   ['now', 'עכשיו', '<path d="M12 3C8.5 8.5 6 11.8 6 15a6 6 0 0 0 12 0c0-3.2-2.5-6.5-6-12z"/>'],
   ['forecast', 'תחזית', '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
-  ['telegram', 'טלגרם', '<path d="M21 4 3 11l6 2 2 6 3-4 5 4z"/><path d="m9 13 8-6"/>'],
   ['history', 'היסטוריה', '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 8v4l3 2"/>'],
-  ['stats', 'דיוק', '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>']
+  ['stats', 'אישי', '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>']
 ];
 document.querySelectorAll('[data-nav]').forEach(n => {
   n.innerHTML = TABS.map(([k, label, ic]) => `<a href="#${k}" data-tab="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg><span>${label}</span></a>`).join('');
@@ -67,7 +66,7 @@ function route() {
   });
   if (TAB === 'now' && window.radarResize) window.radarResize();
   if (TAB === 'forecast') Forecast.show();
-  if (TAB === 'telegram' || TAB === 'history') loadMessages();
+  if (TAB === 'history') loadMessages();
   if (TAB === 'stats') Stats.show();
 }
 addEventListener('hashchange', () => { route(); scrollTo({top: 0}); });
@@ -102,7 +101,9 @@ function setState(st, title, sub) {
   announce(st + '|' + title, `${title}. ${sub}`);
 }
 
+let lastLoad = 0;
 async function loadStatus() {
+  lastLoad = Date.now();
   try {
     const r = await fetch(STATUS_URL + '?t=' + Date.now(), {cache: 'no-store'});
     if (!r.ok) throw 0;
@@ -115,17 +116,42 @@ async function loadStatus() {
     setState('stale', 'אין נתוני בוט', 'הבוט עוד לא פרסם מצב. בדוק שהריצה האחרונה ב-GitHub Actions הצליחה.');
     return;
   }
-  renderLastMsg();
-  if (TAB === 'telegram' || TAB === 'history') loadMessages();
+  if (TAB === 'history') loadMessages();
   if (TAB === 'stats') Stats.show();
 }
 
 const facts = list => list.map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join('');
 
+// 4.1: זמן ההגעה כספירה לאחור חיה (מתעדכנת כל 15 שניות, בלי לחכות לבוט), לפי ההתראה האחרונה שנשלחה
+let ETA = null;
+function drawEta() {
+  if (!ETA) { $('etaRow').hidden = $('sentLine').hidden = true; return; }
+  if (ETA.nearby) {
+    $('eta').innerHTML = 'בכל רגע';
+    $('etaAt').innerHTML = 'גשם באזור<b>עלול להגיע בכל רגע</b>';
+  } else {
+    const left = t => Math.max(0, Math.round((t - Date.now()) / 60000));
+    const mid = left(ETA.mid), narrow = left(ETA.hi) - left(ETA.lo) < 5;
+    $('eta').innerHTML = mid <= 1 ? '<span class="lbl">הגשם מגיע</span>בכל רגע'
+      : `<span class="lbl">הגשם מגיע בעוד</span>${bdi('~' + mid)}<small>דק׳</small>`;
+    $('etaAt').innerHTML = (ETA.close ? '<b>עלול להתחיל בכל רגע</b>גשם עד 4 ק״מ מכאן · ' : '') +
+      `זמן הגעה משוער<b>${narrow ? 'סביב ' + bdi(hm(new Date(ETA.mid))) : 'בין ' + bdi(hm(new Date(ETA.lo))) + ' ל-' + bdi(hm(new Date(ETA.hi)))}</b>` +
+      (ETA.conf ? `<span class="conf">${esc(CONF[ETA.conf] || '')}</span>` : '');
+  }
+  $('etaRow').hidden = false;
+  // מתי נשלחה ההתראה בטלגרם, כדי שיהיה ברור שזו אותה התראה שקיבלת לטלפון
+  const al = ((S && S.alerts) || []).filter(a => a.stage !== 'now' && Date.now() - Date.parse(a.t) < 3 * 3600e3);
+  const last = al[al.length - 1];
+  $('sentLine').textContent = last ? `התראה נשלחה לטלגרם ב-${hm(new Date(last.t))} · הספירה מתעדכנת לבד` : '';
+  $('sentLine').hidden = !last;
+}
+setInterval(drawEta, 15000);
+
 function renderNow(s) {
+  ETA = null;
   const age = Math.max(0, Math.round((Date.now() - Date.parse(s.updated)) / 60000));
   const stale = age > 25;
-  $('etaRow').hidden = $('facts').hidden = true;
+  $('facts').hidden = true;
   $('liveTxt').textContent = stale ? `לא מעודכן · ${ago(age)}` : `עודכן ${ago(age)}`;
   $('srcLine').textContent = stale ? 'לא מעודכן' : (s.src === 'cell' ? 'תא גשם מקומי' : s.src === 'system' ? 'מערכת גשם מהים' : 'הבוט פעיל');
   const fc = s.sources && s.sources.forecast;
@@ -156,24 +182,13 @@ function renderNow(s) {
     const f = [['ודאות', conf(s.score)], ['עוצמה', s.peak_dbz ? lvl(s.peak_dbz) : '-']];
     const arr = s.arrival;
     if (s.stage !== 'now' && arr && arr.mid) {
-      // 4.0: אותו זמן ואותו טווח כמו בהודעה בטלגרם (אחרי גיל תמונת המכ״ם), בשעון
-      const left = iso => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
-      const mid = left(arr.mid), narrow = left(arr.hi) - left(arr.lo) < 5;
-      $('eta').innerHTML = mid <= 1 ? 'בכל רגע' : `${bdi('~' + mid)}<small>דק׳</small>`;
-      $('etaAt').innerHTML = (arr.close ? '<b>עלול להתחיל בכל רגע</b>גשם עד 4 ק״מ מכאן · ' : '') +
-        `זמן הגעה משוער<b>${narrow ? 'סביב ' + bdi(hm(new Date(arr.mid))) : 'בין ' + bdi(hm(new Date(arr.lo))) + ' ל-' + bdi(hm(new Date(arr.hi)))}</b>` +
-        (s.conf ? `<span class="conf">${esc(CONF[s.conf] || '')}</span>` : '');
-      $('etaRow').hidden = false;
+      // 4.0: אותו זמן ואותו טווח כמו בהודעה בטלגרם (אחרי גיל תמונת המכ״ם). 4.1: ספירה לאחור חיה
+      ETA = {mid: Date.parse(arr.mid), lo: Date.parse(arr.lo), hi: Date.parse(arr.hi), close: arr.close, conf: s.conf};
     } else if (s.stage !== 'now' && arr && arr.nearby) {
-      $('eta').innerHTML = 'בכל רגע';
-      $('etaAt').innerHTML = 'גשם באזור<b>עלול להגיע בכל רגע</b>';
-      $('etaRow').hidden = false;
+      ETA = {nearby: true};
     } else if (s.stage !== 'now' && Array.isArray(s.eta)) {
-      const radarAge = s.radar ? (Date.now() - Date.parse(s.radar)) / 60000 : 0, [lo, hi] = s.eta.map(x => Math.max(0, Math.round(x - radarAge)));
-      const at = m => hm(new Date(Date.now() + m * 60000)), narrow = hi - lo < 5;
-      $('eta').innerHTML = `${bdi(narrow ? lo : lo + '–' + hi)}<small>דק׳</small>`;
-      $('etaAt').innerHTML = `זמן הגעה משוער<b>${narrow ? 'סביב ' + bdi(at((lo + hi) / 2)) : 'בין ' + bdi(at(lo)) + ' ל-' + bdi(at(hi))}</b>`;
-      $('etaRow').hidden = false;
+      const base = s.radar ? Date.parse(s.radar) : Date.now();
+      ETA = {lo: base + s.eta[0] * 60000, hi: base + s.eta[1] * 60000, mid: base + (s.eta[0] + s.eta[1]) * 30000};
     }
     if (s.stage !== 'now') {
       f.push(['מגיע מכיוון', s.heading == null ? '-' : DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]],
@@ -201,6 +216,7 @@ function renderNow(s) {
   $('foot').innerHTML = `עודכן ב-${bdi(hm(new Date(s.updated)))}${s.radar ? ` · תמונת מכ״ם${esc(rSrc)} נמדדה ב-${bdi(hm(new Date(s.radar)))} (${esc(ago(rAge))})` : ''}`;
   $('ver').innerHTML = `בוט התראות גשם · גרסה ${bdi(s.version || '-')}` +
     (s.family && s.family.reports ? ` · דיווחי משפחה: ${bdi(s.family.reports)}` : '');
+  drawEta();
   if (window.radarFromStatus) window.radarFromStatus(s);
   drawTrend(s.trend || []);
 }
@@ -284,7 +300,7 @@ async function loadMessages() {
       if (r.ok) { MSGS = (await r.json()).messages || []; msgsAt = Date.now(); }
     } catch (e) {}
   }
-  if (TAB === 'telegram') renderChat();
+  if (TAB === 'stats' && Stats.ok) renderChat();
   if (TAB === 'history') renderHistory();
 }
 const botMsgs = () => MSGS || (S && S.messages) || [];
@@ -330,13 +346,6 @@ function renderChat() {
   $('tgSub').textContent = last ? `הודעה אחרונה ${ago(Math.round((Date.now() - Date.parse(last.t)) / 60000))}` : 'עוד אין הודעות שמורות';
 }
 
-function renderLastMsg() {
-  const bm = (S && S.messages) || [];
-  const last = bm[bm.length - 1];
-  if (!last) { $('lastMsg').innerHTML = '<p class="none">ההודעה האחרונה של הבוט תופיע כאן החל מההתראה הבאה.</p>'; return; }
-  $('lastMsg').innerHTML = `<div class="chat-body" style="min-height:0;max-height:none;padding:10px;border-radius:16px;background-color:var(--chatbg)">${bubble({...last, type: 'bot'})}</div>
-    <p class="none" style="font-size:.8rem">${esc(dayName(new Date(last.t)))} · ${esc(ago(Math.round((Date.now() - Date.parse(last.t)) / 60000)))}</p>`;
-}
 
 // ------------------------------------------------------------------ היסטוריית התראות (בלי נתוני איחור)
 let HF = store.get('histFilter', 'all');
@@ -606,7 +615,12 @@ function sha256js(bytes) {
 const Stats = {
   ok: (() => { try { return sessionStorage.getItem('statsOk') === '1'; } catch (e) { return false; } })(),
   show() {
-    $('lock').hidden = this.ok; $('stats').hidden = !this.ok;
+    $('lock').hidden = this.ok; $('privArea').hidden = !this.ok;
+    const pane = store.get('privPane', 'stats');
+    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg';
+    $('privSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === pane));
+    $('privSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('privPane', b.dataset.p); this.show(); };
+    if (this.ok && pane === 'tg') loadMessages();
     if (!this.ok) {
       $('lockForm').onsubmit = async e => {
         e.preventDefault();
@@ -758,7 +772,8 @@ function initMap() {
 // ------------------------------------------------------------------ התחלה
 route();
 loadStatus();
-setInterval(loadStatus, 60000);
+// כל דקה, וכל 30 שניות כשיש התראה פעילה
+setInterval(() => { if (!(S && S.stage) || Date.now() - lastLoad > 55000) loadStatus(); }, 30000);
 loadNextHours();
 setInterval(loadNextHours, 15 * 60000);
 try { initMap(); } catch (e) { console.error(e); }

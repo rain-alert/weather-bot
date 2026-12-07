@@ -108,6 +108,8 @@ main{max-width:1180px;margin:auto;padding:18px}
 .facts div{background:rgba(255,255,255,.12);border-radius:13px;padding:8px 11px}
 .facts dt{font-size:.74rem;color:rgba(255,255,255,.88)}
 .facts dd{margin:0;font-weight:700}
+.sent{margin:8px 2px 0;font-size:.85rem;color:rgba(255,255,255,.92)}
+.eta .big .lbl{display:block;font-size:.85rem;font-weight:500;letter-spacing:0;margin-bottom:4px}
 .warn{margin:12px 0 0;padding:9px 12px;border-radius:12px;background:rgba(0,0,0,.25)}
 .meta{margin:14px 0 0;font-size:.78rem;color:rgba(255,255,255,.85)}
 
