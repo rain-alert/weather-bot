@@ -202,6 +202,16 @@ class LiveTests(unittest.TestCase):
         self.assertIn("הגשם בדרך אלינו, צפוי בעוד ~8 דק'", self.sent[-1])
         self.assertEqual(self.st["live"]["mkind"], "approach")
 
+    def test_nearby_boosted_timed_frame_is_not_kind_changed(self):
+        # 4.1.2: 7.12 17:34 "גשם באזור", 18:04 "צפוי בעוד ~44 דק'" ממערכת שעברה את הסף רק בזכות "גשם באזור"
+        live.remember(self.st, nearby(), T, iso(T), True)
+        t1 = T + timedelta(minutes=5)
+        r = res("early", mid=44, eta=(20, 81))
+        r["boost"] = "nearby"
+        self.assertIsNone(live.update(self.st, r, t1, t1, iso(t1), send=self.send))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.st["live"]["mkind"], "nearby")
+
     def test_shift_later_needs_a_second_frame(self):
         # 3.5: 14:08 -> 14:50 בפריים אחד לא שולח. רק כשגם הפריים הבא מאשר שזה מתעכב
         live.remember(self.st, res("imminent", mid=8, eta=(4, 12)), T, iso(T), True)

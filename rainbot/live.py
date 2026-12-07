@@ -185,6 +185,10 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
     live["radar"] = radar_iso
     approach = qualifies(res) and res["stage"] in APPROACH
     kind = msg_kind(res)
+    if live.get("mkind") == "nearby" and res.get("boost") == "nearby":
+        # 4.1.2: הפריים עובר את הסף רק בזכות "גשם באזור" - זה עדיין "גשם באזור", לא זמן הגעה. ב-7.12 18:04
+        # "גשם באזור" (17:34) הפך ל"צפוי בעוד ~44 דק' (18:47)" ממערכת בציון 2 עם ביטחון בינוני, והגשם לא הגיע
+        kind = "nearby"
     if approach and kind != live.get("mkind") and live.get("mkind") == "nearby":
         # 3.4: "גשם באזור" הפך לגשם בדרך עם זמן הגעה. 3.5: עדכון בתשובה, לא התראה חדשה
         arr = _arrival(res, now, radar_iso)
