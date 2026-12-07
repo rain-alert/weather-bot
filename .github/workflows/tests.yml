@@ -172,6 +172,11 @@ jobs:
         env:
           FRAME_CACHE: /tmp/frames
         run: python scripts/wind_study.py --out wind/wind_study.json
+      - name: Wind sources 2 (Bet Dagan sonde, LLBG METAR, more models) + strong-wind effect
+        continue-on-error: true
+        env:
+          FRAME_CACHE: /tmp/frames
+        run: python scripts/wind_study2.py --out wind/wind_study2.json
       - name: Upload
         if: ${{ always() && hashFiles('wind/*') != '' }}
         uses: actions/upload-artifact@v4
