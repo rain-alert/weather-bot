@@ -166,6 +166,15 @@ def run(dry_run=False, png=None, save_frames=None):
     radar_time = datetime.fromtimestamp(times[-1], TZ)
     radar_iso = radar_time.isoformat(timespec="seconds")
     age_min = (now - radar_time).total_seconds() / 60.0
+    if older_frame(state, radar_time, RADAR_INFO.get("src")):
+        # 4.1.1: המכ"ם החזיר פריים ישן מזה שכבר נותח (7.12 13:32: 13:15 אחרי 13:20). לא מנתחים אחורה בזמן
+        summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar": radar_iso, "hold": "old_frame",
+                   "last": state.get("last_radar")}
+        print(json.dumps(summary, ensure_ascii=False))
+        if not dry_run:
+            storage.save_state(state)
+            storage.append_history(summary)
+        return 0
     lp = learn.params(state)["system"]
     res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
@@ -332,6 +341,7 @@ def run(dry_run=False, png=None, save_frames=None):
         if storm_weather(res):
             state["storm_seen"] = now.isoformat(timespec="seconds")
         state["last_radar"] = radar_iso
+        state["last_radar_src"] = RADAR_INFO.get("src")
         state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
                               "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
         storage.save_state(state)
@@ -339,6 +349,12 @@ def run(dry_run=False, png=None, save_frames=None):
         storage.write_status(res, summary, state, radar_time, now,
                              sources_status(True, age_min, fsum, gauge), alerts.qualifies(res))
     return 0
+
+
+def older_frame(state, radar_time, src):
+    """4.1.1: אותו מקור מכ"ם החזיר פריים ישן מהאחרון שנותח. מעבר בין מקורות (גיבוי -> ראשי) מותר"""
+    last = storage.parse_ts(state.get("last_radar"))
+    return bool(last and radar_time < last and src and state.get("last_radar_src") == src)
 
 
 # ------------------------------------------------------------------ מצב סערה (3.2)
