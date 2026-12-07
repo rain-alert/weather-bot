@@ -39,7 +39,7 @@ def diag(age, at, ft=1796600000, err=None):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.0.1-beta")
+        self.assertEqual(VERSION, "4.0.2-beta")
 
 
 class SourceRoleTests(unittest.TestCase):
@@ -238,3 +238,34 @@ class SameFrameAgeTests(unittest.TestCase):
         ok, why = alerts.send_decision(st, "imminent", now, radar_iso="2026-12-07T06:05:00+02:00")
         self.assertTrue(ok)
         self.assertEqual(why, "escalation")
+
+
+class ZigzagTests(unittest.TestCase):
+    """4.0.2: 7.12 10:27 התראה (~11:07), 10:48 ביטול, 11:07 שוב בדרך, 11:15 מיידית על פריים ישן, 11:21 ביטול"""
+
+    def _live(self, arr):
+        return {"mkind": "approach", "arr": arr.isoformat(timespec="seconds")}
+
+    def test_no_cancel_before_said_time_with_rain_near(self):
+        from rainbot import live
+        now = datetime(2026, 12, 7, 10, 48, tzinfo=TZ)
+        res = {"stage": None, "diag": {"nearest_km": 15.8}}
+        self.assertTrue(live._early_cancel_hold(self._live(now + timedelta(minutes=19)), res, now))
+
+    def test_cancel_allowed_after_said_time(self):
+        from rainbot import live
+        now = datetime(2026, 12, 7, 9, 27, tzinfo=TZ)
+        res = {"stage": None, "diag": {"nearest_km": 18.6}}
+        self.assertFalse(live._early_cancel_hold(self._live(now - timedelta(minutes=10)), res, now))
+
+    def test_cancel_allowed_when_rain_far(self):
+        from rainbot import live
+        now = datetime(2026, 12, 7, 0, 0, tzinfo=TZ)
+        res = {"stage": None, "diag": {"nearest_km": 34.4}}
+        self.assertFalse(live._early_cancel_hold(self._live(now + timedelta(minutes=36)), res, now))
+
+    def test_age_only_escalation_on_seen_frame(self):
+        st = {"last_radar": "2026-12-07T11:05:00+02:00"}
+        self.assertTrue(alerts.age_only_repeat({"stage_frame": "early"}, st, "2026-12-07T11:05:00+02:00"))
+        self.assertFalse(alerts.age_only_repeat({"stage_frame": "early"}, st, "2026-12-07T11:10:00+02:00"))
+        self.assertFalse(alerts.age_only_repeat({}, st, "2026-12-07T11:05:00+02:00"))
