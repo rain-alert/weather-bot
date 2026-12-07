@@ -39,7 +39,7 @@ def diag(age, at, ft=1796600000, err=None):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.1-beta")
+        self.assertEqual(VERSION, "4.1.1-beta")
 
 
 class SourceRoleTests(unittest.TestCase):
@@ -269,3 +269,20 @@ class ZigzagTests(unittest.TestCase):
         self.assertTrue(alerts.age_only_repeat({"stage_frame": "early"}, st, "2026-12-07T11:05:00+02:00"))
         self.assertFalse(alerts.age_only_repeat({"stage_frame": "early"}, st, "2026-12-07T11:10:00+02:00"))
         self.assertFalse(alerts.age_only_repeat({}, st, "2026-12-07T11:05:00+02:00"))
+
+
+class OldFrameTests(unittest.TestCase):
+    """4.1.1: 7.12 13:32 המכ"ם החזיר 13:15 אחרי 13:20"""
+
+    def test_same_source_older_frame_skipped(self):
+        from rainbot import main
+        st = {"last_radar": "2026-12-07T13:20:00+02:00", "last_radar_src": "ims"}
+        self.assertTrue(main.older_frame(st, datetime(2026, 12, 7, 13, 15, tzinfo=TZ), "ims"))
+        self.assertFalse(main.older_frame(st, datetime(2026, 12, 7, 13, 25, tzinfo=TZ), "ims"))
+        self.assertFalse(main.older_frame(st, datetime(2026, 12, 7, 13, 20, tzinfo=TZ), "ims"))
+
+    def test_source_switch_back_allowed(self):
+        from rainbot import main
+        st = {"last_radar": "2026-12-07T14:10:00+02:00", "last_radar_src": "rainviewer"}
+        self.assertFalse(main.older_frame(st, datetime(2026, 12, 7, 14, 5, tzinfo=TZ), "ims"))
+        self.assertFalse(main.older_frame({}, datetime(2026, 12, 7, 14, 5, tzinfo=TZ), "ims"))
