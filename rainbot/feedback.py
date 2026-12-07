@@ -59,6 +59,14 @@ def _api(method, **payload):
         return None
 
 
+def _send_reply(text):
+    res = _api("sendMessage", chat_id=config.TELEGRAM_CHAT_ID, text=text, disable_notification=True)
+    if res is not None:
+        from . import telegram       # 4.1: גם התשובות לדיווחים מופיעות באתר
+        telegram.log_sent(text, "reply")
+    return res
+
+
 def parse_updates(updates, chat_id, now):
     """רשימת עדכונים -> (דיווחים [(kind, datetime)], offset הבא)"""
     reports, offset = [], None
@@ -80,8 +88,7 @@ def poll(state, now, alert_times=(), fetch=None, reply=None):
     """קורא דיווחים חדשים ומעביר ללמידה. מחזיר רשימת [(kind, תוצאה)]"""
     fetch = fetch or (lambda off: _api("getUpdates", offset=off, timeout=0,
                                        allowed_updates=["message", "channel_post"]))
-    reply = reply or (lambda text: _api("sendMessage", chat_id=config.TELEGRAM_CHAT_ID, text=text,
-                                        disable_notification=True))
+    reply = reply or _send_reply
     updates = fetch(state.get("tg_offset"))
     if not isinstance(updates, list):
         return []
