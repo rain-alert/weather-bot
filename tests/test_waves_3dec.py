@@ -212,6 +212,25 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.st["live"]["mkind"], "nearby")
 
+    def test_close_rain_keeps_nearby_no_far_eta(self):
+        # 4.1.3: 8.12 01:40 "צפוי בעוד ~50 דק'" כשהגשם היה 5.8 ק"מ, ירד אחרי 8 דק'
+        live.remember(self.st, nearby(), T, iso(T), True)
+        t1 = T + timedelta(minutes=5)
+        r = res("early", mid=50, eta=(26, 82))
+        r["diag"] = {"nearest15_km": 5.8, "nearest_km": 10.3, "max_dbz_4km": 7.0}
+        self.assertIsNone(live.update(self.st, r, t1, t1, iso(t1), send=self.send))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.st["live"]["mkind"], "nearby")
+        self.assertEqual(self.st["live"].get("miss", 0), 0)
+
+    def test_far_rain_still_kind_changed(self):
+        # 7.12 04:07: גשם 15.8 ק"מ, נאמר ~24 דק', ירד 04:27 - העדכון נשאר
+        live.remember(self.st, nearby(), T, iso(T), True)
+        t1 = T + timedelta(minutes=5)
+        r = res("early", mid=31, eta=(25, 38))
+        r["diag"] = {"nearest15_km": 15.8, "nearest_km": 15.8, "max_dbz_4km": 0.0}
+        self.assertEqual(live.update(self.st, r, t1, t1, iso(t1), send=self.send), "kind_changed")
+
     def test_shift_later_needs_a_second_frame(self):
         # 3.5: 14:08 -> 14:50 בפריים אחד לא שולח. רק כשגם הפריים הבא מאשר שזה מתעכב
         live.remember(self.st, res("imminent", mid=8, eta=(4, 12)), T, iso(T), True)
