@@ -17,7 +17,7 @@ from datetime import timedelta
 
 from . import learn, messages, telegram
 from .alerts import qualifies
-from .config import (EARLY_CANCEL_NEAR_KM, LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
+from .config import (EARLY_CANCEL_NEAR_KM, KIND_CHANGE_NEAR_KM, LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
                      DRIZZLE_DBZ, LIVE_OVERDUE_CANCEL_MIN, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
 from .storage import parse_ts
 
@@ -74,6 +74,12 @@ def _set_arr(live, arr, now):
     live["arr"] = mid.isoformat(timespec="seconds")
     live["until"] = min(hi + timedelta(minutes=LIVE_AFTER_WINDOW_MIN),
                         t0 + timedelta(minutes=LIVE_TRACK_MAX_MIN)).isoformat(timespec="seconds")
+
+
+def _rain_close(res):
+    """4.1.3: יש גשם עד KIND_CHANGE_NEAR_KM מהבית (המרחק הלא-מסונן, כמו ב"גשם באזור")"""
+    d = (res.get("diag") or {}).get("nearest15_km")
+    return d is not None and d <= KIND_CHANGE_NEAR_KM
 
 
 def msg_kind(res):
@@ -189,6 +195,12 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         # 4.1.2: הפריים עובר את הסף רק בזכות "גשם באזור" - זה עדיין "גשם באזור", לא זמן הגעה. ב-7.12 18:04
         # "גשם באזור" (17:34) הפך ל"צפוי בעוד ~44 דק' (18:47)" ממערכת בציון 2 עם ביטחון בינוני, והגשם לא הגיע
         kind = "nearby"
+    if approach and kind != live.get("mkind") and live.get("mkind") == "nearby" and _rain_close(res):
+        # 4.1.3: הגשם כבר עד KIND_CHANGE_NEAR_KM מהבית - "גשם באזור" (יכול להתחיל בכל רגע) נשאר, בלי זמן הגעה רחוק.
+        # ב-8.12 01:40 ו-02:42 העדכון אמר ~50 ו-~47 דק' כשהגשם היה 5.8 ק"מ, והגיע אחרי 8-10 דק'.
+        # ב-7.12 04:07 (גשם 15.8 ק"מ, נאמר ~24 דק', ירד 04:27) העדכון היה נכון ונשאר
+        live.pop("pend", None)
+        return None
     if approach and kind != live.get("mkind") and live.get("mkind") == "nearby":
         # 3.4: "גשם באזור" הפך לגשם בדרך עם זמן הגעה. 3.5: עדכון בתשובה, לא התראה חדשה
         arr = _arrival(res, now, radar_iso)

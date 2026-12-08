@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "4.1.2-beta"
+VERSION = "4.1.3-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -362,3 +362,5 @@ CONF_AGE_MIN = 14.0          # פריים ישן מזה מוריד את הביט
 
 # 4.0.2: לא מבטלים התראה לפני הזמן שנאמר כשיש עדיין גשם עד 30 ק"מ (זיגזג 7.12: 10:27 -> ביטול 10:48 -> שוב 11:07)
 EARLY_CANCEL_NEAR_KM = 30.0
+# 4.1.3: "גשם באזור" לא הופך לזמן הגעה (kind_changed) כשהגשם כבר עד המרחק הזה מהבית
+KIND_CHANGE_NEAR_KM = 10.0
