@@ -3,6 +3,10 @@ name: Tests
 # בדיקות לכל PR. לא שולח לטלגרם ולא נוגע במצב של הבוט החי
 on:
   pull_request:
+    # שינוי שנוגע רק לאתר (docs) או לתיעוד לא מריץ את בדיקות הבוט
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -157,7 +161,9 @@ jobs:
           retention-days: 30
 
   # 4.0: מחקר הרוח - האם רוח מהמודלים (Open-Meteo, 925-500 hPa) מוסיפה ערך מדיד לתנועת התאים ולזמן ההגעה
+  # 9.12: המחקר הסתיים (רוח לא שיפרה את זמן ההגעה, לא נוספה). רץ רק בהפעלה ידנית
   wind-study:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

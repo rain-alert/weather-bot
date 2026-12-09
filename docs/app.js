@@ -771,7 +771,9 @@ function initMap() {
     const st = await (await fetch('https://tiles.openfreemap.org/styles/' + BM.vector)).json();
     const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
     // בלי מגיני כבישים ובלי קווי גבול (גם הקו הירוק)
-    st.layers = st.layers.filter(l => !/shield/.test(l.id) && l['source-layer'] !== 'boundary');
+    // שמות של מקומות: רק ערים, עיירות ויישובים. בלי שמות של מדינות, אזורים או שטחים (9.12)
+    const okPlace = l => l['source-layer'] !== 'place' || (/(city|town|village)/.test(l.id) && !/(country|state|other|continent)/.test(l.id));
+    st.layers = st.layers.filter(l => !/shield/.test(l.id) && l['source-layer'] !== 'boundary' && okPlace(l));
     st.layers.forEach(l => { if (l.layout && l.layout['text-field']) l.layout['text-field'] = he; });
     const sym = l => l.type === 'symbol';
     // שכבה אחת לרקע (מתחת לגשם) ושכבה שנייה רק לשמות (מעל הגשם)
