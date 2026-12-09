@@ -125,8 +125,6 @@ main{max-width:1180px;margin:auto;padding:18px}
 .player button svg{width:18px;height:18px}
 .player input{flex:1;accent-color:var(--accent)}
 .player output{font-weight:700;font-size:.9rem;min-width:46px;text-align:center}
-.w2d{display:flex;justify-content:center;border-radius:16px;overflow:hidden;background:var(--bg2)}
-.w2d iframe{display:block;max-width:100%}
 .mapfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.75rem;color:var(--mute);margin-top:8px}
 .scale{display:inline-flex;align-items:center;gap:6px}
 .scale .bar{width:90px;height:8px;border-radius:5px;background:linear-gradient(90deg,#9be7ff,#2f8cff,#22c55e,#facc15,#f97316,#dc2626,#a21caf)}

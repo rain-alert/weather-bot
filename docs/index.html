@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="app.css?v=4.1.4">
+<link rel="stylesheet" href="app.css?v=4.1">
 <script>
 // ערכת הנושא נקבעת לפני הציור, בלי הבהוב
 try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -65,14 +65,22 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       </div>
 
       <div class="grid">
-        <section class="card" aria-labelledby="h-w2d">
-          <h2 id="h-w2d">מכ״ם גשם</h2>
-          <div class="w2d">
-            <!-- weather2day.co.il embed code -->
-            <iframe src="https://www.weather2day.co.il/radar-map-embed" title="מכ״ם גשם משולב של Weather2day" width="436" height="400" style="border:0;max-width:100%;" loading="lazy"></iframe>
-            <!-- weather2day.co.il embed code -->
+        <section class="card" aria-labelledby="h-map">
+          <div class="maphead"><h2 id="h-map">מכ״ם גשם חי</h2><span class="chip" id="frameAge"></span></div>
+          <p id="mapDesc" class="sr">מפת מכ״ם של אזור גבעת שמואל, עם טבעות של 10, 20 ו-30 ק״מ סביב הגבעה. אפשר להזיז את המפה בחיצים ולהתקרב או להתרחק במקשי פלוס ומינוס. מצב ההתראה עצמו מופיע בטקסט בכרטיס המצב.</p>
+          <div class="mapwrap">
+            <div id="map" role="region" aria-label="מפת מכ״ם" aria-describedby="mapDesc"></div>
+            <div class="player">
+              <button id="play" type="button" aria-pressed="false" aria-label="הפעל הנפשה של פריימי המכ״ם"></button>
+              <label for="sl" class="sr">בחירת פריים מכ״ם</label>
+              <input id="sl" type="range" min="0" max="0" value="0">
+              <output id="mt" for="sl"><bdi>--:--</bdi></output>
+            </div>
           </div>
-          <div class="mapfoot"><span>מכ״ם משולב של <a href="https://www.weather2day.co.il" target="_blank" rel="noopener">Weather2day</a>. לתצוגה בלבד: הבוט מתריע לפי מכ״ם השירות המטאורולוגי.</span></div>
+          <div class="mapfoot">
+            <span class="scale" aria-hidden="true">קל <span class="bar"></span> חזק</span>
+            <span id="mapSrc">מכ״ם השירות המטאורולוגי (כפי שהבוט רואה אותו) · <span lang="en">© OpenStreetMap</span></span>
+          </div>
         </section>
 
         <section class="card" aria-labelledby="h-trend">
@@ -163,7 +171,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     <div class="card lock" id="lock">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       <h2 id="t-stats" style="justify-content:center">אזור אישי</h2>
-      <p class="none">דיוק, איחורים, הודעות הטלגרם ומכ״ם הבוט. הקלד את הקוד.</p>
+      <p class="none">דיוק, איחורים והודעות הטלגרם. הקלד את הקוד.</p>
       <form id="lockForm">
         <label for="pin" class="sr">קוד</label>
         <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
@@ -175,25 +183,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       <div class="filters"><div class="seg" id="privSeg" role="group" aria-label="בחירת תצוגה">
         <button type="button" data-p="stats" aria-pressed="true">דיוק ואיחורים</button>
         <button type="button" data-p="tg" aria-pressed="false">הודעות הטלגרם</button>
-        <button type="button" data-p="radar" aria-pressed="false">מכ״ם הבוט</button>
       </div></div>
-      <section class="card" id="radarPanel" aria-labelledby="h-map" hidden>
-        <div class="maphead"><h2 id="h-map">מכ״ם הבוט</h2><span class="chip" id="frameAge"></span></div>
-        <p id="mapDesc" class="sr">מפת מכ״ם של אזור גבעת שמואל, עם טבעות של 10, 20 ו-30 ק״מ סביב הגבעה. אפשר להזיז את המפה בחיצים ולהתקרב או להתרחק במקשי פלוס ומינוס. מצב ההתראה עצמו מופיע בטקסט בכרטיס המצב.</p>
-        <div class="mapwrap">
-          <div id="map" role="region" aria-label="מפת מכ״ם" aria-describedby="mapDesc"></div>
-          <div class="player">
-            <button id="play" type="button" aria-pressed="false" aria-label="הפעל הנפשה של פריימי המכ״ם"></button>
-            <label for="sl" class="sr">בחירת פריים מכ״ם</label>
-            <input id="sl" type="range" min="0" max="0" value="0">
-            <output id="mt" for="sl"><bdi>--:--</bdi></output>
-          </div>
-        </div>
-        <div class="mapfoot">
-          <span class="scale" aria-hidden="true">קל <span class="bar"></span> חזק</span>
-          <span id="mapSrc">מכ״ם השירות המטאורולוגי (כפי שהבוט רואה אותו) · <span lang="en">© OpenStreetMap</span></span>
-        </div>
-      </section>
       <div class="grid" id="stats"></div>
       <div id="tgPanel" hidden>
         <h2 class="sr">מה הבוט כתב בטלגרם</h2>
@@ -217,6 +207,6 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
 <footer id="ver"></footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript כדי להציג את מצב הבוט, המכ״ם והתחזית.</p></noscript>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="app.js?v=4.1.4"></script>
+<script src="app.js?v=4.1.1"></script>
 </body>
 </html>

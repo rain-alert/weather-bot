@@ -64,6 +64,7 @@ function route() {
   document.querySelectorAll('[data-tab]').forEach(a => {
     if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  if (TAB === 'now' && window.radarResize) window.radarResize();
   if (TAB === 'forecast') Forecast.show();
   if (TAB === 'history') loadMessages();
   if (TAB === 'stats') Stats.show();
@@ -635,12 +636,10 @@ const Stats = {
   show() {
     $('lock').hidden = this.ok; $('privArea').hidden = !this.ok;
     const pane = store.get('privPane', 'stats');
-    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg'; $('radarPanel').hidden = pane !== 'radar';
+    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg';
     $('privSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === pane));
     $('privSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('privPane', b.dataset.p); this.show(); };
     if (this.ok && pane === 'tg') loadMessages();
-    // 4.1.4: המפה המקורית של הבוט נטענת רק כשפותחים אותה באזור האישי
-    if (this.ok && pane === 'radar') { if (!window.radarResize) { try { initMap(); } catch (e) { console.error(e); } } window.radarResize && window.radarResize(); }
     if (!this.ok) {
       $('lockForm').onsubmit = async e => {
         e.preventDefault();
@@ -796,3 +795,4 @@ loadStatus();
 setInterval(() => { if (!(S && S.stage) || Date.now() - lastLoad > 55000) loadStatus(); }, 30000);
 loadNextHours();
 setInterval(loadNextHours, 15 * 60000);
+try { initMap(); } catch (e) { console.error(e); }
