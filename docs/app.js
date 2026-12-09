@@ -8,7 +8,7 @@ const GH = location.hostname.endsWith('.github.io')
   : ['rain-alert', 'weather-bot'];
 const STATUS_BASE = window.STATUS_BASE_OVERRIDE || `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/`;
 const STATUS_URL = STATUS_BASE + 'status.json';
-const BASEMAP_DEFAULT = 'gray';  // gray | hot | street | osm
+const BASEMAP_DEFAULT = 'heclean';  // heclean | hecolor | sat | gray | hot | street | osm
 const MSG_URL = STATUS_BASE + 'messages.json';
 const HOME = {name: 'גבעת שמואל', lat: 32.078, lon: 34.847};
 const T = [HOME.lat, HOME.lon];
@@ -737,24 +737,52 @@ function initMap() {
   }
   const map = L.map('map', {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, keyboard: true}).setView(T, 9);
   L.control.zoom({position: 'topleft', zoomInTitle: 'התקרב', zoomOutTitle: 'התרחק', zoomInText: '+', zoomOutText: '−'}).addTo(map);
-  // 4.1.5: מפת רקע. אפשר לנסות אחרת עם ?bm=gray|hot|street|osm בכתובת (CARTO ו-Stadia דורשות מפתח, לכן לא)
+  // 4.1.5: מפת רקע. אפשר לנסות אחרת עם ?bm=heclean|hecolor|sat|gray|hot|street|osm בכתובת
+  // heclean/hecolor: מפות וקטוריות של OpenFreeMap עם שמות בעברית (MapLibre), השמות מצוירים מעל הגשם
   const E = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   const BASEMAPS = {
+    heclean: {vector: 'positron', attr: 'OpenFreeMap'},
+    hecolor: {vector: 'liberty', attr: 'OpenFreeMap'},
+    sat: {base: [E + 'World_Imagery/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 19, nofilter: true},
     gray: {base: [E + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 16},
     hot: {base: ['https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'], attr: 'Humanitarian OSM', max: 19},
     street: {base: [E + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 19},
     osm: {base: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attr: '', max: 19}
   };
   const bmKey = (new URLSearchParams(location.search).get('bm') || '').toLowerCase();
-  const BM = BASEMAPS[bmKey] || BASEMAPS[BASEMAP_DEFAULT];
-  window.BASEMAP_ATTR = ['<span lang="en">© OpenStreetMap</span>', BM.attr && `<span lang="en">${BM.attr}</span>`].filter(Boolean).join(' ');
+  let BM = BASEMAPS[bmKey] || BASEMAPS[BASEMAP_DEFAULT];
+  const setAttr = () => { window.BASEMAP_ATTR = ['<span lang="en">© OpenStreetMap</span>', BM.attr && `<span lang="en">${BM.attr}</span>`].filter(Boolean).join(' '); };
+  setAttr();
   map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
   const isDark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  const native = BM.base.length > 1, pick = a => a[native && isDark() ? 1 : 0];
-  const baseL = L.tileLayer(pick(BM.base), {maxZoom: 19, maxNativeZoom: BM.max, className: native ? 'basemap-native' : 'basemap'}).addTo(map);
-  const labL = BM.labels ? L.tileLayer(pick(BM.labels), {maxZoom: 19, maxNativeZoom: BM.max, pane: 'labels', className: 'basemap-native'}).addTo(map) : null;
-  window.basemapTheme = () => { if (!native) return; baseL.setUrl(pick(BM.base)); if (labL) labL.setUrl(pick(BM.labels)); };
-  matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', window.basemapTheme);
+  let baseL = null, labL = null;
+  const rasterBase = () => {
+    const native = BM.base.length > 1, pick = a => a[native && isDark() ? 1 : 0], cls = native || BM.nofilter ? 'basemap-native' : 'basemap';
+    baseL = L.tileLayer(pick(BM.base), {maxZoom: 19, maxNativeZoom: BM.max, className: cls}).addTo(map);
+    labL = BM.labels ? L.tileLayer(pick(BM.labels), {maxZoom: 19, maxNativeZoom: BM.max, pane: 'labels', className: cls}).addTo(map) : null;
+    window.basemapTheme = () => { if (!native) return; baseL.setUrl(pick(BM.base)); if (labL) labL.setUrl(pick(BM.labels)); };
+  };
+  const loadJs = u => new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = u; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); });
+  async function vectorBase() {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'; document.head.appendChild(css);
+    await loadJs('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');
+    await loadJs('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js');
+    try { await maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', false); } catch (e) {}
+    const st = await (await fetch('https://tiles.openfreemap.org/styles/' + BM.vector)).json();
+    const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
+    st.layers = st.layers.filter(l => !/shield/.test(l.id));
+    st.layers.forEach(l => { if (l.layout && l.layout['text-field']) l.layout['text-field'] = he; });
+    const sym = l => l.type === 'symbol';
+    // שכבה אחת לרקע (מתחת לגשם) ושכבה שנייה רק לשמות (מעל הגשם)
+    const ground = {...st, layers: st.layers.filter(l => !sym(l))}, names = {...st, layers: st.layers.filter(sym)};
+    const g = L.maplibreGL({style: ground, interactive: false}).addTo(map);
+    const n = L.maplibreGL({style: names, interactive: false, pane: 'labels'}).addTo(map);
+    [g, n].forEach(x => x.getContainer().classList.add('basemap'));
+    window.basemapTheme = () => {};
+  }
+  if (BM.vector) vectorBase().catch(e => { console.error(e); BM = BASEMAPS.gray; setAttr(); rasterBase(); if (S && window.radarFromStatus) { frKeyReset(); window.radarFromStatus(S); } });
+  else rasterBase();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.basemapTheme && window.basemapTheme());
   [10, 20, 30].forEach(k => {
     L.circle(T, {radius: k * 1000, color: getComputedStyle(document.documentElement).getPropertyValue('--ringc').trim() || '#516a80', weight: 1.2, dashArray: '4 6', fill: false, interactive: false}).addTo(map);
     L.marker([T[0] + k / 111.195, T[1]], {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', html: '<span dir="rtl">' + k + ' ק״מ</span>', iconSize: [0, 0]})}).addTo(map);
@@ -762,6 +790,7 @@ function initMap() {
   L.marker(T, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
   window.radarResize = () => setTimeout(() => map.invalidateSize(), 50);
   let fr = [], ly = [], ix = 0, tm = null, frKey = null, rvMode = false;
+  const frKeyReset = () => { frKey = null; };
   const show = i => {
     if (!fr.length) return;
     ix = i; ly.forEach((l, j) => l.setOpacity(j === i ? (rvMode ? .8 : .85) : 0)); $('sl').value = i;
