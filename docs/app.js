@@ -774,11 +774,14 @@ function initMap() {
     // גבולות: רק גבולות בינלאומיים (boundary_2), בלי גבולות פנימיים ובלי קווים שנויים במחלוקת
     // שמות של מקומות: רק ערים, עיירות ויישובים. בלי שמות של מדינות, אזורים או שטחים (9.12)
     const okPlace = l => l['source-layer'] !== 'place' || (/(city|town|village)/.test(l.id) && !/(country|state|other|continent)/.test(l.id));
-    st.layers = st.layers.filter(l => !/shield/.test(l.id) && (l['source-layer'] !== 'boundary' || l.id === 'boundary_2') && okPlace(l));
+    st.layers = st.layers.filter(l => !/shield/.test(l.id) && (l['source-layer'] !== 'boundary' || l.id === 'boundary_2' || l.id === 'boundary_disputed') && okPlace(l));
     st.layers.forEach(l => { if (l.layout && l.layout['text-field']) l.layout['text-field'] = he; });
     // בלי הקו הירוק וקו עזה: אלה קטעי גבול שבצד אחד שלהם ישראל ובצד השני אין מדינה (adm0). גבולות עם מדינות שכנות נשארים
     const onlyIsr = (x, y) => ['all', ['==', ['get', x], 'ISR'], ['!', ['has', y]]];
     st.layers.forEach(l => { if (l.id === 'boundary_2') l.filter = ['all', l.filter, ['!', onlyIsr('adm0_l', 'adm0_r')], ['!', onlyIsr('adm0_r', 'adm0_l')]]; });
+    // הגבול ברמת הגולן: הקו שישראל מגדירה כגבול עם סוריה (claimed_by IL), בקו רציף כמו שאר הגבולות. קווים שמדינות אחרות טוענות להם לא מוצגים
+    const b2 = st.layers.find(l => l.id === 'boundary_2');
+    st.layers.forEach(l => { if (l.id === 'boundary_disputed') { l.filter = ['all', ['!=', ['get', 'maritime'], 1], ['==', ['get', 'claimed_by'], 'IL']]; if (b2) l.paint = JSON.parse(JSON.stringify(b2.paint)); } });
     const sym = l => l.type === 'symbol';
     // שכבה אחת לרקע (מתחת לגשם) ושכבה שנייה רק לשמות (מעל הגשם)
     const ground = {...st, layers: st.layers.filter(l => !sym(l))}, names = {...st, layers: st.layers.filter(sym)};
