@@ -8,7 +8,7 @@ const GH = location.hostname.endsWith('.github.io')
   : ['rain-alert', 'weather-bot'];
 const STATUS_BASE = window.STATUS_BASE_OVERRIDE || `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/`;
 const STATUS_URL = STATUS_BASE + 'status.json';
-const BASEMAP_DEFAULT = 'light';  // light | voyager | gray | osm
+const BASEMAP_DEFAULT = 'gray';  // gray | hot | street | osm
 const MSG_URL = STATUS_BASE + 'messages.json';
 const HOME = {name: 'גבעת שמואל', lat: 32.078, lon: 34.847};
 const T = [HOME.lat, HOME.lon];
@@ -737,13 +737,13 @@ function initMap() {
   }
   const map = L.map('map', {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, keyboard: true}).setView(T, 9);
   L.control.zoom({position: 'topleft', zoomInTitle: 'התקרב', zoomOutTitle: 'התרחק', zoomInText: '+', zoomOutText: '−'}).addTo(map);
-  // 4.1.5: מפת רקע. אפשר לנסות אחרת עם ?bm=light|voyager|gray|osm בכתובת
-  const C = 'https://{s}.basemaps.cartocdn.com/', E = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+  // 4.1.5: מפת רקע. אפשר לנסות אחרת עם ?bm=gray|hot|street|osm בכתובת (CARTO ו-Stadia דורשות מפתח, לכן לא)
+  const E = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   const BASEMAPS = {
-    light: {base: [C + 'light_nolabels/{z}/{x}/{y}{r}.png', C + 'dark_nolabels/{z}/{x}/{y}{r}.png'], labels: [C + 'light_only_labels/{z}/{x}/{y}{r}.png', C + 'dark_only_labels/{z}/{x}/{y}{r}.png'], attr: '© CARTO'},
-    voyager: {base: [C + 'rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png', C + 'dark_nolabels/{z}/{x}/{y}{r}.png'], labels: [C + 'rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', C + 'dark_only_labels/{z}/{x}/{y}{r}.png'], attr: '© CARTO'},
-    gray: {base: [E + 'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', E + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', E + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri'},
-    osm: {base: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attr: ''}
+    gray: {base: [E + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 16},
+    hot: {base: ['https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'], attr: 'Humanitarian OSM', max: 19},
+    street: {base: [E + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 19},
+    osm: {base: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attr: '', max: 19}
   };
   const bmKey = (new URLSearchParams(location.search).get('bm') || '').toLowerCase();
   const BM = BASEMAPS[bmKey] || BASEMAPS[BASEMAP_DEFAULT];
@@ -751,8 +751,8 @@ function initMap() {
   map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
   const isDark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   const native = BM.base.length > 1, pick = a => a[native && isDark() ? 1 : 0];
-  const baseL = L.tileLayer(pick(BM.base), {maxZoom: 19, className: native ? 'basemap-native' : 'basemap'}).addTo(map);
-  const labL = BM.labels ? L.tileLayer(pick(BM.labels), {maxZoom: 19, pane: 'labels', className: 'basemap-native'}).addTo(map) : null;
+  const baseL = L.tileLayer(pick(BM.base), {maxZoom: 19, maxNativeZoom: BM.max, className: native ? 'basemap-native' : 'basemap'}).addTo(map);
+  const labL = BM.labels ? L.tileLayer(pick(BM.labels), {maxZoom: 19, maxNativeZoom: BM.max, pane: 'labels', className: 'basemap-native'}).addTo(map) : null;
   window.basemapTheme = () => { if (!native) return; baseL.setUrl(pick(BM.base)); if (labL) labL.setUrl(pick(BM.labels)); };
   matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', window.basemapTheme);
   [10, 20, 30].forEach(k => {
