@@ -8,6 +8,7 @@ const GH = location.hostname.endsWith('.github.io')
   : ['rain-alert', 'weather-bot'];
 const STATUS_BASE = window.STATUS_BASE_OVERRIDE || `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/`;
 const STATUS_URL = STATUS_BASE + 'status.json';
+const BASEMAP_DEFAULT = 'hecolor';  // heclean | hecolor | sat | gray | hot | street | osm
 const MSG_URL = STATUS_BASE + 'messages.json';
 const HOME = {name: 'גבעת שמואל', lat: 32.078, lon: 34.847};
 const T = [HOME.lat, HOME.lon];
@@ -64,6 +65,7 @@ function route() {
   document.querySelectorAll('[data-tab]').forEach(a => {
     if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  if (TAB === 'now' && window.radarResize) window.radarResize();
   if (TAB === 'forecast') Forecast.show();
   if (TAB === 'history') loadMessages();
   if (TAB === 'stats') Stats.show();
@@ -76,6 +78,7 @@ $('theme').onclick = () => {
   const next = dark ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('theme', next); } catch (e) {}
+  if (window.basemapTheme) window.basemapTheme();
 };
 
 // ------------------------------------------------------------------ מצב הבוט (status.json)
@@ -635,12 +638,10 @@ const Stats = {
   show() {
     $('lock').hidden = this.ok; $('privArea').hidden = !this.ok;
     const pane = store.get('privPane', 'stats');
-    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg'; $('radarPanel').hidden = pane !== 'radar';
+    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg';
     $('privSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === pane));
     $('privSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('privPane', b.dataset.p); this.show(); };
     if (this.ok && pane === 'tg') loadMessages();
-    // 4.1.4: המפה המקורית של הבוט נטענת רק כשפותחים אותה באזור האישי
-    if (this.ok && pane === 'radar') { if (!window.radarResize) { try { initMap(); } catch (e) { console.error(e); } } window.radarResize && window.radarResize(); }
     if (!this.ok) {
       $('lockForm').onsubmit = async e => {
         e.preventDefault();
@@ -736,7 +737,53 @@ function initMap() {
   }
   const map = L.map('map', {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, keyboard: true}).setView(T, 9);
   L.control.zoom({position: 'topleft', zoomInTitle: 'התקרב', zoomOutTitle: 'התרחק', zoomInText: '+', zoomOutText: '−'}).addTo(map);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'basemap'}).addTo(map);
+  // 4.1.5: מפת רקע. אפשר לנסות אחרת עם ?bm=heclean|hecolor|sat|gray|hot|street|osm בכתובת
+  // heclean/hecolor: מפות וקטוריות של OpenFreeMap עם שמות בעברית (MapLibre), השמות מצוירים מעל הגשם
+  const E = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const BASEMAPS = {
+    heclean: {vector: 'positron', attr: 'OpenFreeMap'},
+    hecolor: {vector: 'liberty', attr: 'OpenFreeMap'},
+    sat: {base: [E + 'World_Imagery/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 19, nofilter: true},
+    gray: {base: [E + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], labels: [E + 'Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', E + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 16},
+    hot: {base: ['https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'], attr: 'Humanitarian OSM', max: 19},
+    street: {base: [E + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}'], attr: '© Esri', max: 19},
+    osm: {base: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attr: '', max: 19}
+  };
+  const bmKey = (new URLSearchParams(location.search).get('bm') || '').toLowerCase();
+  let BM = BASEMAPS[bmKey] || BASEMAPS[BASEMAP_DEFAULT];
+  const setAttr = () => { window.BASEMAP_ATTR = ['<span lang="en">© OpenStreetMap</span>', BM.attr && `<span lang="en">${BM.attr}</span>`].filter(Boolean).join(' '); };
+  setAttr();
+  map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
+  const isDark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  let baseL = null, labL = null;
+  const rasterBase = () => {
+    const native = BM.base.length > 1, pick = a => a[native && isDark() ? 1 : 0], cls = native || BM.nofilter ? 'basemap-native' : 'basemap';
+    baseL = L.tileLayer(pick(BM.base), {maxZoom: 19, maxNativeZoom: BM.max, className: cls}).addTo(map);
+    labL = BM.labels ? L.tileLayer(pick(BM.labels), {maxZoom: 19, maxNativeZoom: BM.max, pane: 'labels', className: cls}).addTo(map) : null;
+    window.basemapTheme = () => { if (!native) return; baseL.setUrl(pick(BM.base)); if (labL) labL.setUrl(pick(BM.labels)); };
+  };
+  const loadJs = u => new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = u; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); });
+  async function vectorBase() {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'; document.head.appendChild(css);
+    await loadJs('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');
+    await loadJs('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js');
+    try { await maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', false); } catch (e) {}
+    const st = await (await fetch('https://tiles.openfreemap.org/styles/' + BM.vector)).json();
+    const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
+    // בלי מגיני כבישים ובלי קווי גבול (גם הקו הירוק)
+    st.layers = st.layers.filter(l => !/shield/.test(l.id) && l['source-layer'] !== 'boundary');
+    st.layers.forEach(l => { if (l.layout && l.layout['text-field']) l.layout['text-field'] = he; });
+    const sym = l => l.type === 'symbol';
+    // שכבה אחת לרקע (מתחת לגשם) ושכבה שנייה רק לשמות (מעל הגשם)
+    const ground = {...st, layers: st.layers.filter(l => !sym(l))}, names = {...st, layers: st.layers.filter(sym)};
+    const g = L.maplibreGL({style: ground, interactive: false}).addTo(map);
+    const n = L.maplibreGL({style: names, interactive: false, pane: 'labels'}).addTo(map);
+    [g, n].forEach(x => x.getContainer().classList.add('basemap'));
+    window.basemapTheme = () => {};
+  }
+  if (BM.vector) vectorBase().catch(e => { console.error(e); BM = BASEMAPS.gray; setAttr(); rasterBase(); if (S && window.radarFromStatus) { frKeyReset(); window.radarFromStatus(S); } });
+  else rasterBase();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.basemapTheme && window.basemapTheme());
   [10, 20, 30].forEach(k => {
     L.circle(T, {radius: k * 1000, color: getComputedStyle(document.documentElement).getPropertyValue('--ringc').trim() || '#516a80', weight: 1.2, dashArray: '4 6', fill: false, interactive: false}).addTo(map);
     L.marker([T[0] + k / 111.195, T[1]], {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', html: '<span dir="rtl">' + k + ' ק״מ</span>', iconSize: [0, 0]})}).addTo(map);
@@ -744,6 +791,7 @@ function initMap() {
   L.marker(T, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
   window.radarResize = () => setTimeout(() => map.invalidateSize(), 50);
   let fr = [], ly = [], ix = 0, tm = null, frKey = null, rvMode = false;
+  const frKeyReset = () => { frKey = null; };
   const show = i => {
     if (!fr.length) return;
     ix = i; ly.forEach((l, j) => l.setOpacity(j === i ? (rvMode ? .8 : .85) : 0)); $('sl').value = i;
@@ -767,7 +815,7 @@ function initMap() {
     const bust = '?t=' + f.list[f.list.length - 1].t;
     setLayers(f.list.map(x => ({time: x.t})),
               f.list.map(x => L.imageOverlay(STATUS_BASE + x.file + bust, f.bounds, {opacity: 0, zIndex: 5, className: 'radarimg', interactive: false}).addTo(map)));
-    $('mapSrc').innerHTML = (f.src === 'rainviewer' ? 'RainViewer (גיבוי, מכ״ם השירות לא זמין)' : 'מכ״ם השירות המטאורולוגי, כפי שהבוט רואה אותו') + ' · <span lang="en">© OpenStreetMap</span>';
+    $('mapSrc').innerHTML = (f.src === 'rainviewer' ? 'RainViewer (גיבוי, מכ״ם השירות לא זמין)' : 'מכ״ם השירות המטאורולוגי, כפי שהבוט רואה אותו') + ' · ' + window.BASEMAP_ATTR;
   };
   async function loadRainViewer() {
     try {
@@ -775,7 +823,7 @@ function initMap() {
       if (frKey) return;
       rvMode = true;
       setLayers(d.radar.past, d.radar.past.map(f => L.tileLayer(`${d.host}${f.path}/256/{z}/{x}/{y}/2/1_0.png`, {opacity: 0, maxNativeZoom: 7, maxZoom: 11, zIndex: 5}).addTo(map)));
-      $('mapSrc').innerHTML = '<a href="https://www.rainviewer.com" lang="en">Weather data by Rain Viewer</a> (גיבוי) · <span lang="en">© OpenStreetMap</span>';
+      $('mapSrc').innerHTML = '<a href="https://www.rainviewer.com" lang="en">Weather data by Rain Viewer</a> (גיבוי) · ' + window.BASEMAP_ATTR;
     } catch (e) { setTimeout(() => { if (!frKey) loadRainViewer(); }, 60000); }
   }
   const setPlaying = on => {
@@ -796,3 +844,4 @@ loadStatus();
 setInterval(() => { if (!(S && S.stage) || Date.now() - lastLoad > 55000) loadStatus(); }, 30000);
 loadNextHours();
 setInterval(loadNextHours, 15 * 60000);
+try { initMap(); } catch (e) { console.error(e); }
