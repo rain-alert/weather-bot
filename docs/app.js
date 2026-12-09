@@ -8,7 +8,7 @@ const GH = location.hostname.endsWith('.github.io')
   : ['rain-alert', 'weather-bot'];
 const STATUS_BASE = window.STATUS_BASE_OVERRIDE || `https://raw.githubusercontent.com/${GH[0]}/${GH[1]}/status/`;
 const STATUS_URL = STATUS_BASE + 'status.json';
-const BASEMAP_DEFAULT = 'heclean';  // heclean | hecolor | sat | gray | hot | street | osm
+const BASEMAP_DEFAULT = 'hecolor';  // heclean | hecolor | sat | gray | hot | street | osm
 const MSG_URL = STATUS_BASE + 'messages.json';
 const HOME = {name: 'גבעת שמואל', lat: 32.078, lon: 34.847};
 const T = [HOME.lat, HOME.lon];
@@ -770,7 +770,8 @@ function initMap() {
     try { await maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', false); } catch (e) {}
     const st = await (await fetch('https://tiles.openfreemap.org/styles/' + BM.vector)).json();
     const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
-    st.layers = st.layers.filter(l => !/shield/.test(l.id));
+    // בלי מגיני כבישים ובלי קווי גבול (גם הקו הירוק)
+    st.layers = st.layers.filter(l => !/shield/.test(l.id) && l['source-layer'] !== 'boundary');
     st.layers.forEach(l => { if (l.layout && l.layout['text-field']) l.layout['text-field'] = he; });
     const sym = l => l.type === 'symbol';
     // שכבה אחת לרקע (מתחת לגשם) ושכבה שנייה רק לשמות (מעל הגשם)
