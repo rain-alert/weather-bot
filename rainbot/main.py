@@ -14,7 +14,7 @@ import requests
 from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, sources, stability,
                storage, telegram, thresholds, timing)
 from .analysis import analyze
-from .config import (AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
+from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
@@ -212,6 +212,8 @@ def run(dry_run=False, png=None, save_frames=None):
             go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
         if go and stage != "now" and age_min > STALE_ALERT_MIN:
             go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
+        if go and backup_unconfirmed(res, RADAR_INFO.get("src"), state, radar_iso):
+            go, why = False, "backup_unconfirmed"
         msg = messages.build_message(res, radar_time, now, gauge, why)
         if dry_run:
             print(msg)
@@ -349,6 +351,21 @@ def run(dry_run=False, png=None, save_frames=None):
         storage.write_status(res, summary, state, radar_time, now,
                              sources_status(True, age_min, fsum, gauge), alerts.qualifies(res))
     return 0
+
+
+def backup_unconfirmed(res, src, state, radar_iso):
+    """4.1.4: התראה על גשם מתקרב לפי מכ"ם הגיבוי (RainViewer), כשהחיזוי לנקודה כמעט 0: רק אם גם הפריים
+    הקודם של הגיבוי הראה את השלב הזה. ב-8.12 22:35 נשלח "תא גשם מגיע ממש עכשיו" לפי RainViewer (p=0.0, מכ"ם
+    השירות בן 20 דק'), ומכ"ם השירות לא ראה גשם עד 4 ק"מ. מחזיר True = לא לשלוח עכשיו"""
+    if src != "rainviewer" or res.get("stage") not in ("early", "imminent"):
+        state.pop("backup_seen", None)
+        return False
+    p = (res.get("nowcast") or {}).get("p") or 0.0
+    if p >= BACKUP_MIN_NC_P:
+        return False
+    prev = state.get("backup_seen")
+    state["backup_seen"] = radar_iso
+    return prev is None or prev == radar_iso
 
 
 def older_frame(state, radar_time, src):

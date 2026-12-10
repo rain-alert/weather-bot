@@ -17,7 +17,8 @@ from datetime import timedelta
 
 from . import learn, messages, telegram
 from .alerts import qualifies
-from .config import (EARLY_CANCEL_NEAR_KM, KIND_CHANGE_NEAR_KM, LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
+from .config import (CANCEL_REPEAT_MAX, CANCEL_REPEAT_WINDOW_MIN, EARLY_CANCEL_NEAR_KM, EARLY_CANCEL_WEAK_KM,
+                     KIND_CHANGE_NEAR_KM, LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
                      DRIZZLE_DBZ, LIVE_OVERDUE_CANCEL_MIN, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
 from .storage import parse_ts
 
@@ -28,6 +29,8 @@ def remember(state, res, now, radar_iso, sent):
     """אחרי התראה שנשלחה: עוקבים אחריה אם היא על גשם שמתקרב"""
     if not sent:
         return
+    if res["stage"] == "now" or res.get("sent_why") in ("first", "new_episode"):
+        state.pop("cancels", None)     # 4.1.4: גשם מעל הבית או אירוע חדש: סופרים ביטולים מחדש
     if res["stage"] in APPROACH and telegram.LAST.get("id"):
         state["live"] = {"id": telegram.LAST["id"], "kind": telegram.LAST.get("kind", "photo"),
                          "t": now.isoformat(timespec="seconds"), "radar": radar_iso, "stage": res["stage"],
@@ -38,7 +41,10 @@ def remember(state, res, now, radar_iso, sent):
         if arr:
             # 2.12: עוקבים רק עד סוף הטווח שהוצג (ועוד קצת). 3.5: כל עדכון מאריך עד סוף הטווח החדש
             _set_arr(state["live"], arr, now)
-        learn.wave_note(state, "alert", now, arr[0] if arr else None)
+        if res.get("sent_why") not in ("heavier_soon", "heavy_soon"):
+            # 4.1.4: "גשם חזק יותר בדרך" נשלח באמצע גשם, ולא פותח גל חדש בסיכום. ב-8.12 ההודעה של 20:33
+            # נספרה כ"התראה 84 דק' לפני" הגשם של 21:57
+            learn.wave_note(state, "alert", now, arr[0] if arr else None)
     else:
         state.pop("live", None)       # "כעת" או בלי מזהה: אין מה לעדכן
 
@@ -131,7 +137,16 @@ def resume(state, now, why):
     live = active(state, now, approaching=True)
     if live and live.get("cancelled") and now - ca <= timedelta(minutes=UPD_RESUME_MIN):
         return False
+    if repeated_cancels(state, now):
+        return False      # 4.1.4: כבר בוטל פעמיים: לא חוזרים שוב (גשם קרוב או "יורד" עוברים בדרך הרגילה)
     return True
+
+
+def repeated_cancels(state, now):
+    """4.1.4: כמה "כבר לא צפוי" נשלחו בשעתיים האחרונות (מאז גשם מעל הבית / אירוע חדש) >= CANCEL_REPEAT_MAX"""
+    lim = now - timedelta(minutes=CANCEL_REPEAT_WINDOW_MIN)
+    n = sum(1 for t in state.get("cancels") or [] if (parse_ts(t) or lim) > lim)
+    return n >= CANCEL_REPEAT_MAX
 
 
 def _user_rain_since(state, t):
@@ -214,6 +229,9 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         if live.get("cancelled"):
             ca = parse_ts(live.get("cancelled_at"))
             if ca is not None and now - ca <= timedelta(minutes=UPD_RESUME_MIN) and kind == "approach" and arr:
+                if repeated_cancels(state, now) and not messages.close_rain(res):
+                    # 4.1.4: אחרי שני ביטולים לא שולחים "שוב בדרך" (9.12: 05:52 ו-06:18 על פס שנתקע ולא הגיע)
+                    return None
                 if _send(live, messages.update_message("back", now, radar_time, arr[0]), send):
                     live["cancelled"] = False
                     state.pop("cancelled_alert", None)   # 3.6: אחרי "שוב בדרך" לא שולחים גם התראה חדשה (resume)
@@ -272,7 +290,9 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         if not urgent and not rate_ok:
             return "wait"
         why = "urgent" if urgent else "update"
-        if _send(live, messages.update_message(why, now, radar_time, arr[0], old), send):
+        # 4.1.4: "דחוף" כי הזמן שנאמר עבר והגשם מתעכב: הכותרת אומרת "מתעכב" (9.12 23:18 נכתב "מקדים" ו"מאוחר ב-29")
+        head = "urgent_late" if urgent and d > 0 else why
+        if _send(live, messages.update_message(head, now, radar_time, arr[0], old), send):
             return _sent(state, live, why, now, arr)
         return None
     if (live.get("mkind") == "approach" and not live.get("cancelled") and not live.get("close")
@@ -301,6 +321,7 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
                 live["cancelled"] = True
                 live["cancelled_at"] = now.isoformat(timespec="seconds")
                 state["cancelled_alert"] = live["cancelled_at"]
+                state["cancels"] = (state.get("cancels") or [])[-5:] + [live["cancelled_at"]]
                 live["unclear"] = False
                 live["close"] = False
                 return _sent(state, live, "cancel", now)
@@ -312,8 +333,10 @@ def _early_cancel_hold(live, res, now):
     arr = parse_ts(live.get("arr"))
     if arr is None or live.get("mkind") != "approach" or now >= arr:
         return False
-    near = (res.get("diag") or {}).get("nearest_km")
-    return near is not None and near <= EARLY_CANCEL_NEAR_KM
+    diag = res.get("diag") or {}
+    near, weak = diag.get("nearest_km"), diag.get("nearest15_km")
+    # 4.1.4: גם הד חלש (15+ dBZ) קרוב מחזיק את ההתראה עד הזמן שנאמר
+    return (near is not None and near <= EARLY_CANCEL_NEAR_KM) or (weak is not None and weak <= EARLY_CANCEL_WEAK_KM)
 
 
 def _overdue_weak(live, res, now):

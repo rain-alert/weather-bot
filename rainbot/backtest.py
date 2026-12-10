@@ -71,7 +71,8 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
             learn.apply(res, state)
             if timing and age_aware:
                 timing.apply_age(res, lag)
-            alerts.apply_sources(res, None, None, t)
+            # 4.2: המצב עובר כשהגרסה תומכת ב"חיזוי לנקודה עקבי" (בגרסה הקודמת: כמו קודם)
+            alerts.apply_sources(res, None, None, t, **({"state": state} if hasattr(cfg, "NC_STEADY_P") else {}))
             stability.track(state, res, t)
             if confidence:
                 res["conf"] = confidence.assess(res, lag, "ims")

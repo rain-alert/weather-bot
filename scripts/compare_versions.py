@@ -23,10 +23,18 @@ USER_RAIN = ["2026-12-02T20:15", "2026-12-02T21:59", "2026-12-02T23:34", "2026-1
              "2026-12-03T10:10", "2026-12-03T12:29", "2026-12-03T14:27", "2026-12-03T15:57", "2026-12-03T19:31",
              "2026-12-03T20:57", "2026-12-03T22:25", "2026-12-04T01:28", "2026-12-04T10:47", "2026-12-04T14:01",
              "2026-12-04T15:49", "2026-12-05T09:15", "2026-12-05T19:28", "2026-12-06T13:09", "2026-12-06T15:29",
-             "2026-12-06T16:44", "2026-12-06T17:32", "2026-12-06T18:53"]
+             "2026-12-06T16:44", "2026-12-06T17:32", "2026-12-06T18:53",
+             # 4.1.4: הדיווחים שלך 6-9.12
+             "2026-12-06T20:22", "2026-12-07T01:38", "2026-12-07T15:48", "2026-12-07T22:53", "2026-12-07T23:18",
+             "2026-12-08T00:43", "2026-12-08T20:19", "2026-12-08T22:09", "2026-12-09T13:04", "2026-12-09T13:59",
+             "2026-12-09T16:33", "2026-12-09T18:45", "2026-12-09T20:23", "2026-12-09T22:24", "2026-12-09T23:34"]
+# 4.1.4: ההצלחות שאסור לקלקל (9.12): ההודעות לפניהן צריכות להישאר זהות בגרסה החדשה
+PROTECT = ["2026-12-09T08:45", "2026-12-09T13:04", "2026-12-09T13:59", "2026-12-09T16:33", "2026-12-09T23:34",
+           "2026-12-08T08:45", "2026-12-07T01:38"]
 # 3.6.1: גשם זלעפות באמצע גשם רציף, בלי שום הודעה ב-3.6 (6.12)
 HEAVY = ["2026-12-06T20:20", "2026-12-06T20:51"]
-USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12", "2026-12-06T18:36"]
+USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12", "2026-12-06T18:36",
+            "2026-12-07T22:20", "2026-12-08T00:19"]
 
 
 def run(a):
@@ -222,6 +230,32 @@ def heavy_score(rows, hev):
     return warned, hs
 
 
+def protect_report(names, data):
+    """4.1.4: לכל הצלחה מוגנת: כל ההודעות (התראות ועדכונים) ב-90 הדקות שלפניה, בכל גרסה, והאם הן זהות"""
+    t0, t1 = _t(data[-1]["rows"][0]), _t(data[-1]["rows"][-1])
+    changed = []
+    hdr = False
+    for s_ in PROTECT:
+        p = datetime.fromisoformat(s_)
+        if not (t0 <= p <= t1):
+            continue
+        if not hdr:
+            print("\nהצלחות מוגנות - ההודעות ב-90 הדקות שלפני:")
+            hdr = True
+        seqs = []
+        for d in data:
+            seqs.append([f"{x['t'][6:]} {x.get('sent') or 'upd:' + str(x.get('upd'))}/{x.get('stage')} eta={x.get('eta')}"
+                         for x in d["rows"] if (x.get("sent") or x.get("upd"))
+                         and p - timedelta(minutes=90) <= _t(x) <= p])
+        same = all(sq == seqs[0] for sq in seqs)
+        if not same:
+            changed.append(s_[5:16])
+        print(f"  {s_[5:16]} {'זהה' if same else 'שונה!'}")
+        for n, sq in zip(names, seqs):
+            print(f"    {n}: {sq or 'אין'}")
+    return changed
+
+
 def compare(a):
     data = [json.load(open(p)) for p in a.files]
     names = a.names or [d["version"] for d in data]
@@ -291,10 +325,12 @@ def compare(a):
             flag = "  <-- זמן פחות מדויק"
         print(f"  {o['onset']} ({o['by']})" + "".join(cells) + flag)
     print("\nנסיגות (התחלה שקיבלה התראה מוקדם יותר בגרסה הקודמת):", worse or "אין")
+    changed = protect_report(names, data)
+    print("\nהצלחות מוגנות שההודעות לפניהן השתנו:", changed or "אין")
     print("\nביטחון בזמן (טעות חציונית לפי דרגה):", " | ".join(f"{n}: {r['conf']}" for n, r in zip(names, res)))
     if a.out:
         with open(a.out, "w") as f:
-            json.dump({"names": names, "results": res, "regressions": worse}, f, ensure_ascii=False, default=str)
+            json.dump({"names": names, "results": res, "regressions": worse, "protected_changed": changed}, f, ensure_ascii=False, default=str)
 
 
 def main(argv=None):

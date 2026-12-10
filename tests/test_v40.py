@@ -39,7 +39,7 @@ def diag(age, at, ft=1796600000, err=None):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.1.3-beta")
+        self.assertEqual(VERSION, "4.2-beta")
 
 
 class SourceRoleTests(unittest.TestCase):

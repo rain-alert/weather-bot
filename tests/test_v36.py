@@ -39,7 +39,7 @@ def wet_at(km, dbz=30.0):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.1.3-beta")
+        self.assertEqual(VERSION, "4.2-beta")
 
 
 class RainViewerAloneTests(unittest.TestCase):
@@ -386,6 +386,6 @@ class HeavyMidRainTests(unittest.TestCase):
         r = res("now", house=0.0, peak_dbz=20.0)
         r["diag"]["max_dbz_10km"] = 50.7
         msg = messages.build_message(r, t, t, None, "heavy_soon")
-        self.assertIn("גשם חזק מתקרב", msg)
+        self.assertIn("ייתכן גשם חזק יותר", msg)
         self.assertIn("51 dBZ", msg)
         self.assertNotIn("יורד גשם", msg)
