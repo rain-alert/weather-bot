@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims, sources
-from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -307,6 +307,7 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
     res["boost"] = None
     res["forecast_agree"] = None
     res["gauge_wet"] = ims.is_wet(gauge)
+    steady = nc_steady(state, res, radar_time)
     hit = _radar_override(res, cmp, state)
     if hit and res["stage"] != "now":
         name, d = hit
@@ -345,6 +346,10 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
           and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):
         # 29.11: החיזוי לנקודה בטוח (80%+ מהתרחישים פוגעים בבית) - לא מחכים לציון 3
         res.update(min_score=res["score"], boost="nowcast")
+    elif (stage != "now" and res["src"] == "system" and res["score"] >= 1 and steady and res.get("eta")
+          and (res.get("eta_mid") if res.get("eta_mid") is not None else sum(res["eta"]) / 2.0) <= NC_STEADY_MAX_ETA):
+        # 4.2 (B): החיזוי לנקודה בטוח בשני פריימים רצופים - מספיק גם ציון 1 (8.12 20:05: פספוס בלי התראה)
+        res.update(min_score=res["score"], boost="nowcast", nc_steady=True)
     elif (stage != "now" and res["src"] == "system" and res["score"] == 2
           and res.get("checks", {}).get("motion") and res.get("eta")):
         lo, hi = res["eta"]
@@ -352,6 +357,22 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
         if fcst.rain_between(fc, t0, t1, mm=FORECAST_BOOST_MM, prob=FORECAST_BOOST_PROB):
             res.update(min_score=res["score"], boost="forecast")
     return res
+
+
+def nc_steady(state, res, radar_time):
+    """4.2 (B): החיזוי לנקודה 0.8+ גם בפריים הזה וגם בפריים הקודם (עד NC_STEADY_GAP_MIN דק' לפניו).
+    נרשם בכל פריים (גם בלי שלב), כדי שהפריים הבא יוכל לבדוק. ריצה נוספת על אותו פריים לא משנה את הרישום"""
+    if state is None or radar_time is None:
+        return False
+    p = (res.get("nowcast") or {}).get("p") or 0.0
+    iso = radar_time.isoformat(timespec="seconds")
+    rec = state.get("nc_track") or {}
+    if rec.get("t") != iso:
+        pt = parse_ts(rec.get("t"))
+        gap = (radar_time - pt).total_seconds() / 60.0 if pt is not None else None
+        prev_ok = bool(gap is not None and 0 < gap <= NC_STEADY_GAP_MIN and (rec.get("p") or 0.0) >= NC_STEADY_P)
+        rec = state["nc_track"] = {"t": iso, "p": p, "prev_ok": prev_ok}
+    return bool(rec.get("prev_ok")) and p >= NC_STEADY_P
 
 
 def _nearby_fc_veto(res, fc, radar_time):

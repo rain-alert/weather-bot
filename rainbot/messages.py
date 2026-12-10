@@ -170,7 +170,8 @@ def build_message(res, radar_time, now, gauge=None, why=None):
 
     if why == "heavy_soon":
         # 3.6.1: גשם חזק בדרך באמצע גשם רציף (6.12 20:20, 20:51)
-        head = f"⛈️ <b>גשם חזק מתקרב לגבעת שמואל ({max(dbz, (res.get('diag') or {}).get('max_dbz_10km') or 0):.0f} dBZ)</b>"
+        # 4.2 (C): ניסוח זהיר. מאז 7.11 רק 2 מתוך 21 הודעות כאלה הגיעו ל-40+ dBZ מעל הבית (בחיים 0 מתוך 4)
+        head = "⛈️ <b>ייתכן גשם חזק יותר בקרוב בגבעת שמואל</b>"
     elif why == "intensify":
         head = "⛈️ <b>הגשם מתחזק: גשם חזק עכשיו בגבעת שמואל</b>"
     elif why == "heavier_soon" and stage != "now":
@@ -243,7 +244,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     tip = TIP.get(stage) if why not in ("intensify", "heavy_soon") else None
     if tip:
         lines.append(tip)
-    if why in ("intensify", "heavy_soon"):
+    if why == "heavy_soon":
+        core = max(dbz, (res.get('diag') or {}).get('max_dbz_10km') or 0)
+        lines.append(f"🔎 ליבה של {core:.0f} dBZ עד 10 ק\"מ מכאן. לרוב היא נחלשת עד שמגיעה, אז זו אפשרות ולא ודאות.")
+    if why == "intensify":
         lines.append("⚡ ייתכנו הצפות מקומיות. כדאי להישאר בפנים עד שיחלש.")
     lines += ["", _footer(radar_time, age_min)]
     return "\n".join(lines)

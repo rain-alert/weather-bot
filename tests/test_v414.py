@@ -43,7 +43,7 @@ def live_state(t, arr, stage="imminent", **kw):
 
 class VersionTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.1.4-beta")
+        self.assertEqual(VERSION, "4.2-beta")
 
 
 class HeaderTests(unittest.TestCase):

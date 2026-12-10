@@ -38,7 +38,7 @@ def samples(braw, obs, n, t0, rep=True, meth="blend"):
 
 class BlendTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.1.4-beta")
+        self.assertEqual(VERSION, "4.2-beta")
 
     def test_system_uses_blend_unscaled(self):
         r = res(mid=50, blend=36.0)
