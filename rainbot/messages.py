@@ -260,6 +260,7 @@ def live_cancel_message(radar_time, now):
 
 
 UPDATE_HEAD = {"update": "עדכון: הגשם צפוי", "urgent": "עדכון: הגשם מקדים, צפוי",
+               "urgent_late": "עדכון: הגשם מתעכב, צפוי",
                "back": "עדכון: הגשם שוב בדרך, צפוי", "settled": "עדכון: זמן ההגעה התבהר, הגשם צפוי",
                "kind_changed": "עדכון: הגשם בדרך אלינו, צפוי"}
 
@@ -274,7 +275,7 @@ def update_message(why, now, radar_time, arr, old_arr=None):
         lines = ["🔄 <b>עדכון: הגשם מגיע ממש עכשיו</b>"]
     else:
         lines = [f"🔄 <b>{head} בעוד ~{mins} דק'</b> (שעת הגעה משוערת: {arr.strftime('%H:%M')})"]
-    if old_arr is not None and why in ("update", "urgent", "settled"):
+    if old_arr is not None and why in ("update", "urgent", "urgent_late", "settled"):
         d = int(round((arr - old_arr).total_seconds() / 60.0))
         if d < 0:
             lines.append(f"⏪ מוקדם ב-{-d} דק' ממה שנאמר קודם ({old_arr.strftime('%H:%M')})")
