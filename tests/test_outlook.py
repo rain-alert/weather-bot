@@ -135,8 +135,9 @@ class BuildTest(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d)
         self.now = utc(2026, 12, 26, 21, 30)
-        self.keep, ims_city.fetch = ims_city.fetch, lambda log=print: None
-        self.addCleanup(setattr, ims_city, "fetch", self.keep)
+        for name in ("fetch", "fetch_warnings"):
+            self.addCleanup(setattr, ims_city, name, getattr(ims_city, name))
+            setattr(ims_city, name, lambda log=print: None)
 
     def out(self, name="out"):
         return os.path.join(self.d, name)
@@ -144,7 +145,7 @@ class BuildTest(unittest.TestCase):
     def test_files(self):
         s = FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: .5 if m.startswith("ec") else 0, lambda m, r: 100 if m == "cma_grapes_global" else 400)
         ix = B.build(self.out(), now=self.now, source=s, log=quiet)
-        self.assertEqual(len(ix["places"]), 175)
+        self.assertEqual(len(ix["places"]), len(load("grid.json")["places"]))
         self.assertEqual(ix["days"][0], ["2026-12-26", 0, 24])
         self.assertEqual(len(ix["days"]), 8)
         with open(os.path.join(self.out(), "p", "58.json"), encoding="utf-8") as f:
@@ -158,13 +159,43 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("ims", p)
         self.assertEqual(len(ix["places"][0][4]), 8)
         self.assertTrue(all(len(x) == 4 for x in ix["places"][0][4]))
+        self.assertEqual((ix["places"][0][5], ix["places"][0][6]), ([None] * 8, 118))     # ירושלים: אין תחזית רשמית, אזור האזהרות שלה
+
+    def test_extra_point_takes_the_official_forecast_of_its_neighbour(self):
+        extra = load("extra.json")[0]
+        ims_city.fetch = lambda log=print: {"places": {str(extra[4]): {"d": [["2026-12-27", 9, 18, 1560, 3]], "h0": 1}}, "text": {}}
+        ix = B.build(self.out(), now=self.now, source=FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: 0), log=quiet)
+        with open(os.path.join(self.out(), "p", f"{extra[0]}.json"), encoding="utf-8") as f:
+            p = json.load(f)
+        self.assertEqual(p["ims"]["of"], next(x[1] for x in load("grid.json")["places"] if x[0] == extra[4]))
+        place = next(x for x in ix["places"] if x[0] == extra[0])
+        self.assertEqual(place[5][:3], [None, [9, 18, 1560], None])
+
+    def test_warnings_are_published_without_a_new_forecast(self):
+        s = FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: 0)
+        ims_city.fetch = lambda log=print: {"places": {}, "text": {}}
+        w = {"level": 2, "from": 1, "to": 2, "text": "אזהרה כתומה", "regions": [106]}
+        read = lambda d: B.read_json(os.path.join(self.out(d), "warn.json"))  # noqa: E731
+        ims_city.fetch_warnings = lambda log=print: []
+        B.build(self.out(), now=self.now, source=s, log=quiet)
+        self.assertEqual(read("out")["list"], [])
+        ims_city.fetch_warnings = lambda log=print: [w]
+        self.assertTrue(B.build(self.out("b"), last=self.out(), now=self.now + dt.timedelta(minutes=10), source=s, log=quiet) is None)
+        self.assertEqual(read("b")["list"], [w])
+        self.assertTrue(os.path.exists(os.path.join(self.out("b"), "p", "58.json")))      # כל שאר הקבצים מתפרסמים שוב כמו שהיו
+        self.assertTrue(B.build(self.out("c"), last=self.out("b"), now=self.now + dt.timedelta(minutes=20), source=s, log=quiet) is None)
+        self.assertFalse(os.path.exists(self.out("c")))
+        ims_city.fetch_warnings = lambda log=print: None                                    # השירות לא עונה: נשארת השעה הישנה
+        s.newest = utc(2026, 12, 26, 18)
+        B.build(self.out("d"), last=self.out("b"), now=self.now + dt.timedelta(minutes=25), source=s, log=quiet)
+        self.assertEqual(read("d"), read("b"))
 
     def test_nothing_new_writes_nothing(self):
         s = FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: 0)
         ims_city.fetch = lambda log=print: {"places": {}, "text": {}}
         B.build(self.out(), now=self.now, source=s, log=quiet)
         later = self.now + dt.timedelta(minutes=20)
-        self.assertIsNone(B.build(self.out("b"), last=self.out(), now=later, source=s, log=quiet))
+        self.assertTrue(B.build(self.out("b"), last=self.out(), now=later, source=s, log=quiet) is None)
         self.assertFalse(os.path.exists(self.out("b")))
         s.newest = utc(2026, 12, 26, 18)
         self.assertIsNotNone(B.build(self.out("c"), last=self.out(), now=later, source=s, log=quiet))
@@ -215,6 +246,16 @@ class ImsTest(unittest.TestCase):
         self.assertEqual(d["text"], {"2026-12-27": ["גשם", "2026-12-26 17:25:04"]})
         with self.assertRaises(ValueError):
             ims_city.parse({"data": {"info": {"1": {"2026-12-27": day}}}})
+
+
+    def test_warnings(self):
+        w = {"wid": "1", "severity_id": "4", "warning_type_id": "7", "valid_from": "2026-12-28 06:00:00", "valid_to": "2026-12-28 18:00:00",
+             "full_he": " עדכון: אזהרה כתומה על הצפות  במישור החוף ", "groups": ["18"], "regions": ["106", "101"]}
+        other = [dict(w, wid="2", warning_type_id="42"), dict(w, wid="3", groups=["17"]), dict(w, wid="4", severity_id="0")]
+        d = {"data": {"full_warnings_data": {"2026-12-28": {"r-106": {x["wid"]: x for x in [w, *other]}, "r-101": {"1": w}}}}}
+        self.assertEqual(ims_city.parse_warnings(d), [{"level": 2, "from": int(utc(2026, 12, 28, 4).timestamp()), "to": int(utc(2026, 12, 28, 16).timestamp()),
+                                                      "text": "אזהרה כתומה על הצפות במישור החוף", "regions": [101, 106]}])
+        self.assertEqual(ims_city.parse_warnings({"data": {"full_warnings_data": []}}), [])
 
 
 class VerifyTest(unittest.TestCase):

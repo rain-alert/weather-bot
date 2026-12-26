@@ -87,7 +87,13 @@ const Rain = (() => {
   }
 
   // --- איך כותבים מספרים: בלי דיוק שאין ---
-  const pct = p => p < .05 ? 'פחות מ-5%' : p >= .95 ? 'מעל 95%' : `${Math.round(p * 20) * 5}%`;
+  // העיגול לא חוצה את הסף: 68% הוא עוד אי-ודאות, ולכן נכתב 65% ולא 70%
+  const pct = p => {
+    if (p < .05) return 'פחות מ-5%';
+    if (p >= .95) return 'מעל 95%';
+    const r = Math.round(p * 20) * 5;
+    return `${answer(p) === 'maybe' ? Math.min(C.yes * 100 - 5, Math.max(C.no * 100 + 5, r)) : r}%`;
+  };
   const mmRound = x => x < 1 ? 0 : x < 20 ? Math.round(x) : Math.round(x / 5) * 5;
   function range(q) {
     const lo = mmRound(q['0.1']), hi = mmRound(q['0.9']);

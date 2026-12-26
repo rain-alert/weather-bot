@@ -1,5 +1,8 @@
-"""נקודת הרשת הקרובה בכל מודל, לכל אחד מ-175 המקומות ולכל תחנת מדידה. מריצים רק כשהרשימה או רשת של מודל משתנות.
-python scripts/outlook_grid.py <locations_info.json> <stations.json> [תיקיית מטמון]  ->  outlook/grid.json"""
+"""נקודת הרשת הקרובה בכל מודל, לכל מקום ולכל תחנת מדידה. מריצים רק כשהרשימה או רשת של מודל משתנות.
+
+    python scripts/outlook_grid.py [תיקיית מטמון]  ->  outlook/grid.json
+
+המקומות: 175 היישובים של השירות המטאורולוגי (ims.gov.il/he/locations_info) שכבר נמצאים ב-grid.json, והנקודות הנוספות מ-extra.json"""
 import json
 import os
 import sys
@@ -9,7 +12,7 @@ import numpy as np
 import omfiles
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from outlook.config import HERE, MODELS  # noqa: E402
+from outlook.config import HERE, MODELS, load  # noqa: E402
 
 # רשתות רגילות: דרום, מערב, צפון, מזרח
 BOX = {
@@ -51,13 +54,9 @@ def native(m, cache):
 
 
 def main():
-    places = json.load(open(sys.argv[1], encoding='utf-8'))
-    places = places.get('data', places) if isinstance(places, dict) else places
-    places = list(places.values()) if isinstance(places, dict) else places
-    stations = json.load(open(sys.argv[2], encoding='utf-8'))
-    cache = sys.argv[3] if len(sys.argv) > 3 else 'om_static'
-    P = [[int(p['lid']), p['name'].strip(), round(float(p['lat']), 4), round(float(p['lon']), 4)] for p in places]
-    S = [[int(s[0]), s[1].strip(), round(s[2], 4), round(s[3], 4)] for s in stations]
+    old = load('grid.json')
+    P, S = [p for p in old['places'] if len(p) == 4] + load('extra.json'), old['stations']
+    cache = sys.argv[1] if len(sys.argv) > 1 else 'om_static'
     pts = [('p%d' % p[0], p[2], p[3]) for p in P] + [('s%d' % s[0], s[2], s[3]) for s in S]
     idx, far = {}, {}
     for m in MODELS:
@@ -85,7 +84,8 @@ def main():
                 idx[m][k] = [0, int(near[i]), round(float(d[i]), 1)]
         far[m] = max(v[2] for v in idx[m].values())
     print('המרחק הגדול ביותר לנקודת הרשת (ק"מ):', far)
-    out = dict(places=P, stations=S, idx={m: {k: v[:2] for k, v in d.items()} for m, d in idx.items()})
+    region = {str(p[0]): old['region'][str(p[4] if len(p) > 4 else p[0])] for p in P}
+    out = dict(places=P, stations=S, region=region, idx={m: {k: v[:2] for k, v in d.items()} for m, d in idx.items()})
     with open(os.path.join(HERE, 'grid.json'), 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
     print(len(P), 'מקומות,', len(S), 'תחנות')

@@ -87,11 +87,12 @@ class RainJsTest(unittest.TestCase):
                 self.assertTrue(g["change"]["big"])
 
     def test_words(self):
-        js = """const R = require(process.argv[1]); console.log(JSON.stringify([
-          [0, .049, .05, .12, .5, .93, .95, 1].map(R.pct),
+        js = """const R = require(process.argv[1]), CAL = {yes: .7, no: .1}; console.log(JSON.stringify([
+          [0, .049, .05, .1, .11, .5, .69, .7, .93, .95, 1].map(R.use(CAL).pct),
           [[.1, .3, .6], [.2, 2, 6.4], [3.2, 9, 17.6], [8, 24, 52], [4.4, 4.4, 4.4]].map(([a, b, c]) => { const q = {'0.1': a, '0.5': b, '0.9': c}; return [R.range(q), R.middle(q)]; })]))"""
         a, b = json.loads(subprocess.run(["node", "-e", js, os.path.join(ROOT, "docs", "rain.js")], capture_output=True, text=True, timeout=30).stdout)
-        self.assertEqual(a, ["פחות מ-5%", "פחות מ-5%", "5%", "10%", "50%", "95%", "מעל 95%", "מעל 95%"])
+        # 11% ו-69% הם עוד אי-ודאות, ולכן לא מתעגלים ל-10% (לא צפוי) ול-70% (צפוי)
+        self.assertEqual(a, ["פחות מ-5%", "פחות מ-5%", "5%", "10%", "15%", "50%", "65%", "70%", "95%", "מעל 95%", "מעל 95%"])
         self.assertEqual(b, [["פחות ממ״מ אחד", "פחות ממ״מ"], ["עד 6 מ״מ", "2 מ״מ"], ["3 עד 18 מ״מ", "9 מ״מ"], ["8 עד 50 מ״מ", "25 מ״מ"], ["בערך 4 מ״מ", "4 מ״מ"]])
 
 
