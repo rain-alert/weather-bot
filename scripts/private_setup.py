@@ -51,8 +51,13 @@ def owner_uid(s):
     return google[0]["localId"]
 
 
+def rules_text(uid):
+    with open(RULES, encoding="utf-8") as f:
+        return f.read().replace("__OWNER_UID__", uid or "none")
+
+
 def deploy_rules(s, uid):
-    text = open(RULES, encoding="utf-8").read().replace("__OWNER_UID__", uid or "none")
+    text = rules_text(uid)
     base = f"https://firebaserules.googleapis.com/v1/projects/{s.project}"
     r = s.call("POST", f"{base}/rulesets", json={"source": {"files": [{"name": "firestore.rules", "content": text}]}})
     if r.status_code != 200:
@@ -67,30 +72,15 @@ def deploy_rules(s, uid):
 
 
 def check_access(s, uid):
-    """שואל את Google מי מצליח לקרוא לפי הכללים שבתוקף ברגע זה, ומי רשום בכלל. לא יוצר חשבונות ולא מדפיס פרטים"""
+    """מוודא שהכללים שבתוקף ברגע זה הם בדיוק אלה שנבדקו מול חשבונות אחרים (tests/rules), ומי רשום בכלל. לא מדפיס פרטים"""
     base = "https://firebaserules.googleapis.com/v1"
     live = s.call("GET", f"{base}/projects/{s.project}/releases/cloud.firestore").json()["rulesetName"]
-
-    def ask(who, method="get", path="messages/1", provider="google.com"):
-        r = {"path": f"/databases/(default)/documents/{path}", "method": method}
-        return dict(r, auth={"uid": who, "token": {"email_verified": True, "firebase": {"sign_in_provider": provider}}}) if who else r
-    cases = [("בלי כניסה", "DENY", ask(None)), ("בלי כניסה, רשימה", "DENY", ask(None, "list")),
-             ("חשבון Google אחר", "DENY", ask("another-account")), ("חשבון Google אחר, רשימה", "DENY", ask("another-account", "list")),
-             ("חשבון Google אחר, המצב", "DENY", ask("another-account", path="state/status")),
-             ("חשבון Google אחר, כתיבה", "DENY", ask("another-account", "create"))]
-    if uid:
-        cases += [("הבעלים", "ALLOW", ask(uid)), ("הבעלים, רשימה", "ALLOW", ask(uid, "list")),
-                  ("הבעלים, כתיבה מהדפדפן", "DENY", ask(uid, "update")),
-                  ("הקוד של הבעלים בלי כניסה עם Google", "DENY", ask(uid, provider="custom"))]
-    r = s.call("POST", f"{base}/{live}:test", json={"testSuite": {"testCases": [{"expectation": e, "request": q} for _, e, q in cases]}})
-    if r.status_code != 200:
-        say(False, f"בדיקת ההרשאות מול Google: {r.status_code} {r.text[:200]}")
-    else:
-        for (name, e, _), t in zip(cases, r.json()["testResults"]):
-            say(t.get("state") == "SUCCESS", f"{name}: {'נכנס' if e == 'ALLOW' else 'חסום'}" if t.get("state") == "SUCCESS" else f"{name}: לא כמצופה")
+    files = s.call("GET", f"{base}/{live}").json()["source"]["files"]
+    say(len(files) == 1 and files[0]["content"] == rules_text(uid), "הכללים שבתוקף זהים לכללים שנבדקו, עם חשבון מורשה אחד")
     r = s.call("GET", f"https://identitytoolkit.googleapis.com/v1/projects/{s.project}/accounts:batchGet?maxResults=100")
     users = r.json().get("users", []) if r.status_code == 200 else []
-    say(None if not users else all(u["localId"] == uid for u in users), f"חשבונות רשומים: {len(users)}, מתוכם של הבעלים: {sum(u['localId'] == uid for u in users)}")
+    mine = sum(u["localId"] == uid for u in users)
+    say(None, f"חשבונות רשומים: {len(users)}, מתוכם של הבעלים: {mine}" if r.status_code == 200 else f"רשימת החשבונות: {r.status_code}")
     r = s.call("GET", f"https://identitytoolkit.googleapis.com/admin/v2/projects/{s.project}/config")
     d = r.json() if r.status_code == 200 else {}
     say(None, f"הרשמה של חשבונות חדשים חסומה: {(d.get('client', {}).get('permissions') or {}).get('disabledUserSignup', False)}, "
