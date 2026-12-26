@@ -164,11 +164,75 @@ function bars(vals, labels, {signed = false, title}) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" style="direction:ltr">${g}</svg>`;
 }
 
-// ------------------------------------------------------------------ תחזית מול מציאות (מתמלא ממנוע התחזית)
+// ------------------------------------------------------------------ תחזית מול מציאות (outlook/verify.py)
+let LEAD = store.get('verLead', '1'), SPAN = store.get('verSpan', 'all');
+const LEADS = {1: 'הערב שלפני', 2: 'יומיים לפני', 3: '3 ימים', 4: '4 ימים', 5: '5 ימים', 6: '6 ימים'};
+const mm = v => v == null ? '-' : v < 1 ? (v < .1 ? '0' : 'פחות מ-1') : String(Math.round(v));
+const mmRange = (lo, hi) => hi < 1 ? 'פחות מ-1' : lo < 1 ? `עד ${mm(hi)}` : `${mm(lo)}–${mm(hi)}`;
+const add = (a, b) => b ? a.map((x, i) => x + b[i]) : a;
+const share = (a, n) => n ? pct(a / n) : '-';
 export function forecast(D) {
   const v = D.verify;
-  if (!v) return wait('הבדיקה של התחזיות מול תחנות המדידה תופיע כאן אחרי הריצה הראשונה של מנוע התחזית.');
-  return `<div class="card"><p class="none">עודכן ${esc(v.made || '')}</p></div>`;
+  if (!v || !v.rows || !v.rows.length) return wait('הבדיקה של התחזיות מול תחנות המדידה תופיע כאן אחרי הריצה הראשונה של מנוע התחזית.');
+  const all = v.rows, real = all.filter(r => r.d > v.learned), rows = SPAN === 'real' ? real : SPAN === '30' ? all.slice(-30) : all;
+  const day = k => short(new Date(k + 'T12:00:00Z')), one = rows.filter(r => r.site[LEAD]);
+  let h = `<div class="filters"><div class="seg" id="verSpan">${[['all', 'כל העונה'], ['30', '30 ימים'], ['real', 'מאז שעלה']].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="${SPAN === k}">${l}</button>`).join('')}</div>` +
+    `<div class="chips" id="verLead" role="group" aria-label="כמה זמן מראש">${Object.entries(LEADS).map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="${LEAD === k}">${l}</button>`).join('')}</div></div>`;
+  if (!one.length) return h + wait(SPAN === 'real' ? 'עוד לא עבר יום מלא מאז שהכלי עלה. מחר בבוקר יופיע כאן היום הראשון.' : 'אין נתונים לתקופה הזו.');
+
+  // מה האתר אמר: ספירה של חלונות של 6 שעות ב-35 תחנות
+  const A = one.reduce((t, r) => add(t, r.site[LEAD].ans), [0, 0, 0, 0, 0, 0]), amt = one.reduce((t, r) => add(t, r.site[LEAD].amt), [0, 0]);
+  const n = A.reduce((x, y) => x + y, 0), wet = A[0] + A[2] + A[4];
+  h += `<div class="grid"><section class="card"><h2>כמה התשובות של האתר נכונות <span class="sub">${day(one[0].d)} עד ${day(one[one.length - 1].d)}, 35 תחנות מדידה</span></h2><div class="kpis five">` +
+    kpi(share(A[0], A[0] + A[1]), `כשנאמר ״צפוי גשם״ באמת ירד (${A[0]} מתוך ${A[0] + A[1]})`, 'good') + kpi(share(A[5], A[4] + A[5]), `כשנאמר ״לא צפוי״ נשאר יבש (${A[5]} מתוך ${A[4] + A[5]})`, 'good') +
+    kpi(share(A[4], wet), `מהגשם ירד אחרי שנאמר ״לא צפוי״ (${A[4]} מתוך ${wet})`) + kpi(share(A[2] + A[3], n), `נאמר ״אי-ודאות״, ובהם ירד ב-${share(A[2], A[2] + A[3])}`) + (amt[0] ? kpi(share(amt[1], amt[0]), 'מהפעמים שירד, הכמות הייתה בטווח שנאמר') : '') + '</div>' +
+    `<p class="fc-note">כל תחנה נבדקת 4 פעמים ביממה, בחלונות של 6 שעות. ${SPAN === 'real' ? 'הימים האלה לא השתתפו בלמידה של הנוסחה.' : `עד ${day(v.learned)} הנוסחה למדה מהימים האלה, ולכן המבחן האמיתי הוא ״מאז שעלה״.`}</p></section>`;
+
+  // האם 70% באמת אומר 70%
+  const rel = one.reduce((t, r) => t.map((x, i) => add(x, r.site[LEAD].rel[i])), v.bins.concat(1).map(() => [0, 0, 0]));
+  h += `<section class="card"><h2>האם האחוזים אמיתיים</h2>${reliability(rel)}</section>`;
+
+  // אצלך בבית
+  const home = one.filter(r => r.home[LEAD] && r.mm), show = home.filter(r => r.mm[0] >= .2 || r.home[LEAD][0] > 10).reverse();
+  const verdict = (p, o) => p >= 70 ? (o ? ['צדק', 'good'] : ['אמר צפוי, ולא ירד', 'bad']) : p <= 10 ? (o ? ['אמר לא צפוי, וירד', 'bad'] : ['צדק', 'good']) : ['אי-ודאות', 'mid'];
+  const gauge = x => x >= .2 ? mm(x) : x > .04 ? 'טיפות' : '0', line = r => {
+    const [p, lo, , hi] = r.home[LEAD], rain = r.mm[0] >= .2, w = verdict(p, rain);
+    const off = !rain || p <= 10 || (r.mm[0] >= lo - .05 && r.mm[0] <= hi + .05) ? '' : r.mm[0] > hi ? ', יותר מהטווח' : ', פחות מהטווח';
+    return `<tr><td>${bdi(day(r.d))}</td><td>${bdi(p < 5 ? 'פחות מ-5%' : p > 95 ? 'מעל 95%' : p + '%')}</td><td>${p <= 10 ? '-' : bdi(mmRange(lo, hi))}</td><td>${bdi(gauge(r.mm[0]))}</td><td class="${w[1]}">${w[0]}${off}</td></tr>`;
+  };
+  const days = rs => table('כל יום: הסיכוי והכמות שנאמרו, והכמות שנמדדה', ['יום', 'סיכוי', 'נאמר (מ״מ)', 'נמדד (מ״מ)', 'תוצאה'], rs.map(line));
+  h += `<section class="card tight"><h2>אצלך בבית <span class="sub">מה נאמר ${LEADS[LEAD]}, ומה ירד</span></h2>` + (show.length ? days(show.slice(0, 14)) + (show.length > 14 ? `<details class="older"><summary>עוד ${show.length - 14} ימים</summary>${days(show.slice(14))}</details>` : '') : '<p class="none">לא ירד גשם ולא נחזה גשם בתקופה הזו.</p>') +
+    `<p class="fc-note">נמדד: הממוצע של 3 התחנות הקרובות לבית (הכפר הירוק, בית דגן וחוף תל אביב). גשם נספר מ-0.2 מ״מ. ${home.length - show.length ? `עוד ${home.length - show.length} ימים היו יבשים וגם נחזו יבשים.` : ''}</p></section>`;
+
+  // המודלים
+  const M = v.order.map((id, i) => ({name: v.names[i], about: v.about[i], t: one.reduce((t, r) => add(t, (r.models[LEAD] || [])[i]), [0, 0, 0, 0, 0, 0, 0])})).filter(x => x.t[0] + x.t[1] + x.t[2] + x.t[3]);
+  // הטעות: כמה רחוק היה מה שנאמר ממה שקרה, בריבוע (ציון Brier). מודל אומר רק כן או לא, ולכן כל טעות שלו נספרת במלואה
+  const half = rel.slice(v.bins.indexOf(.5) + 1), hit = half.reduce((x, r) => x + r[1], 0), said = half.reduce((x, r) => x + r[0], 0);
+  const csi = t => t[0] / Math.max(1, t[0] + t[1] + t[2]), size4 = t => t[0] + t[1] + t[2] + t[3];
+  const list = M.map(x => ({...x, e: (x.t[1] + x.t[2]) / size4(x.t)})).concat({name: 'האתר', about: 'השילוב של כולם', t: [hit, wet - hit, said - hit, 0, 0, 0], e: one.reduce((t, r) => t + r.site[LEAD].brier, 0) / n, us: 1})
+    .sort((a, b) => a.e - b.e), worst = Math.max(...list.map(x => x.e), .001);
+  h += '<section class="card tight"><h2>מי צודק יותר</h2>' + (wet < 20 ? '<p class="none">ירד מעט מדי גשם בתקופה הזו כדי להשוות.</p>' : table('כל מודל: הטעות הממוצעת, כמה מהגשם תפס, כמה מהתחזיות לגשם היו שווא, והכמות ביחס למדידה', ['מודל', 'טעות ממוצעת', 'תפס מהגשם', 'שווא', 'כמות מול מדידה'],
+    list.map(x => `<tr${x.us ? ' class="us"' : ''}><td><b>${bdi(x.name)}</b> <small>${esc(x.about)}</small></td><td><span class="meter"><i style="width:${Math.round(x.e / worst * 100)}%"></i></span>${bdi((x.e * 100).toFixed(1))}</td><td>${bdi(share(x.t[0], x.t[0] + x.t[1]))}</td><td>${bdi(share(x.t[2], x.t[0] + x.t[2]))}</td><td>${x.us || x.t[5] < 20 ? '-' : bdi('×' + (x.t[4] / x.t[5]).toFixed(2))}</td></tr>`)) +
+    '<p class="fc-note">טעות ממוצעת: 0 = תמיד צדק, 100 = תמיד טעה. נמוך עדיף. באתר, ״תפס״ ו״שווא״ נספרים מסיכוי של 50%. כמות ×1.20 אומר שהמודל נתן 20% יותר ממה שנמדד.</p>') + '</section>';
+
+  // באילו תנאים
+  const first = rows.filter(r => r.site['1']), names = [...new Set(first.flatMap(r => Object.keys(r.area)))], zero = k => v.order.map(() => Array(k).fill(0));
+  const sum = (key, x, k) => first.reduce((t, r) => (r[key][x] || zero(k)).map((y, i) => add(t[i], y)), zero(k));
+  const rank = (T, f, m) => T.map((t, i) => ({n: v.names[i], s: f(t), c: t[0] + t[1]})).filter(x => x.c >= m).sort((a, b) => b.s - a.s).slice(0, 3).map(x => `${bdi(x.n)} ${bdi(Math.round(x.s * 100))}`).join(' · ');
+  const area = names.map(a => [a, rank(sum('area', a, 4), csi, 10)]), size = [['0', 'גשם חלש (עד 2 מ״מ ב-6 שעות)'], ['1', 'בינוני (2 עד 10)'], ['2', 'חזק (מעל 10)']].map(([k, l]) => [l, rank(sum('size', k, 2), t => t[0] / Math.max(1, t[0] + t[1]), 10)]);
+  h += '<section class="card tight"><h2>באילו תנאים כל מודל טוב <span class="sub">לפי התחזית של הערב שלפני</span></h2>' + table('שלושת המודלים הטובים בכל אזור ובכל עוצמה', ['איפה וכמה', 'שלושת הטובים'],
+    area.map(([a, t]) => `<tr><td>${esc(a)}</td><td>${t || 'מעט מדי גשם'}</td></tr>`).concat(size.map(([a, t]) => `<tr><td>${esc(a)}</td><td>${t || 'מעט מדי גשם'}</td></tr>`))) + '<p class="fc-note">באזורים המספר הוא ציון: מכל המקרים שבהם ירד גשם או שנחזה גשם, בכמה אחוזים המודל צדק. בעוצמות הוא כמה אחוזים מהגשם הזה המודל תפס.</p></section></div>';
+  return h;
+}
+function reliability(rel) {
+  const P = rel.map(([n, w, p]) => n ? {n, x: p / n, y: w / n} : null).filter(p => p && p.n >= 15);
+  if (P.length < 2) return '<p class="none">עוד אין מספיק מקרים.</p>';
+  const W = 420, H = 260, L = 40, B = 34, R = 20, x = v => L + v * (W - L - R), y = v => 10 + (1 - v) * (H - B - 10), big = Math.max(...P.map(p => p.n));
+  const ticks = [0, .25, .5, .75, 1], c = v => v < .01 ? 'פחות מ-1%' : pct(v);
+  const g = ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text class="ax" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t * 100}%</text><text class="ax" x="${x(t)}" y="${H - 16}" text-anchor="middle">${t * 100}%</text>`).join('');
+  return `<div class="chart mid-size"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="הסיכוי שנאמר מול מה שקרה: ${esc(P.map(p => `נאמר ${pct(p.x)}, ירד ${pct(p.y)}`).join('; '))}" style="direction:ltr">${g}<line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="var(--mute)" stroke-dasharray="4 5"/>` +
+    `<path d="M${P.map(p => `${x(p.x).toFixed(1)} ${y(p.y).toFixed(1)}`).join('L')}" fill="none" stroke="var(--accent)" stroke-width="2"/>${P.map(p => `<circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${(3 + 6 * Math.sqrt(p.n / big)).toFixed(1)}" fill="var(--accent)" stroke="var(--card)" stroke-width="1.5"><title>נאמר ${c(p.x)}, ירד ב-${c(p.y)} מתוך ${p.n} מקרים</title></circle>`).join('')}` +
+    `<text class="ax" x="${(W + L) / 2}" y="${H - 1}" text-anchor="middle">הסיכוי שנאמר</text></svg></div><p class="fc-note">בציר לגובה: בכמה מהמקרים באמת ירד. ככל שהנקודות קרובות לקו המקווקו, האחוזים אמינים יותר. עיגול גדול = יותר מקרים.</p>`;
 }
 
 // ------------------------------------------------------------------ פעילות, זמנים ותקלות
@@ -209,5 +273,6 @@ function strip(day, gaps, from) {
 const seg = (id, set) => { const el = document.getElementById(id); if (el) el.onclick = e => { const b = e.target.closest('button'); if (b) set(b); }; };
 export const after = {
   history: (D, redraw) => seg('histSeg', b => { HF = b.dataset.f; store.set('histFilter', HF); redraw(); }),
-  stats: (D, redraw) => seg('statsSeg', b => { PANE = b.dataset.p; store.set('statsPane', PANE); redraw(); })
+  stats: (D, redraw) => seg('statsSeg', b => { PANE = b.dataset.p; store.set('statsPane', PANE); redraw(); }),
+  forecast: (D, redraw) => { seg('verSpan', b => { SPAN = b.dataset.k; store.set('verSpan', SPAN); redraw(); }); seg('verLead', b => { LEAD = b.dataset.k; store.set('verLead', LEAD); redraw(); }); }
 };

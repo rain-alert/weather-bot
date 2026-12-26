@@ -71,3 +71,18 @@ dialog form{text-align:center}
 .kpi b.good{color:var(--good)}.kpi b.mid{color:var(--mid)}.kpi b.bad{color:var(--bad)}
 .priv .kpis{grid-template-columns:repeat(2,1fr)}
 @media (min-width:860px){.priv .kpis{grid-template-columns:repeat(4,1fr)}}
+
+/* תחזית מול מציאות */
+.mid-size{max-width:560px;margin-inline:auto}
+@media (min-width:860px){.priv .kpis.five{grid-template-columns:repeat(5,1fr)}}
+@media (max-width:859px){.kpis.five>:last-child:nth-child(odd){grid-column:1/-1}}
+.priv .filters .chips{margin-top:8px}
+.meter{display:inline-block;width:64px;height:8px;border-radius:4px;background:var(--card2);margin-inline-end:8px;overflow:hidden;vertical-align:middle}
+.meter i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+tr.us td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.acc td small{color:var(--mute)}
+.older{margin-top:4px}.older summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:.9rem;padding:8px}
+@media (max-width:560px){
+  .tight table.acc{font-size:.84rem}.tight table.acc th,.tight table.acc td{padding:8px 5px}.tight .meter{display:none}
+  .tight td small{display:block;font-size:.76rem}.tight td:not(:last-child):not(:first-child){white-space:nowrap}
+}
