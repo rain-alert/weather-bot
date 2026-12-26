@@ -64,7 +64,7 @@ def _remember_said(live, res, now, radar_iso):
         return
     age = max(0.0, (now - rt).total_seconds() / 60.0)
     conf = (res.get("conf") or {}).get("level")
-    mid, lo, hi = messages.display_eta(res["eta"], res.get("eta_mid"), age, messages.wide_window(res) or conf == "low")
+    mid, lo, hi = messages.shown_eta(res, age)
     at = lambda m: (now + timedelta(minutes=m)).isoformat(timespec="minutes")
     live["said"] = {"mid": at(mid), "lo": at(lo), "hi": at(hi), "conf": conf}
 

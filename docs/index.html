@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="גשם בגבעה">
 <link rel="stylesheet" href="vendor/fonts/rubik.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="app.css?v=5.0">
+<link rel="stylesheet" href="app.css?v=5.1">
 <script>
 // ערכת הנושא נקבעת לפני הציור, בלי הבהוב
 try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -187,9 +187,11 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     <div id="privArea" hidden>
       <div class="filters"><div class="seg" id="privSeg" role="group" aria-label="בחירת תצוגה">
         <button type="button" data-p="stats" aria-pressed="true">דיוק ואיחורים</button>
+        <button type="button" data-p="learn" aria-pressed="false">מה למדתי</button>
         <button type="button" data-p="tg" aria-pressed="false">הודעות הטלגרם</button>
       </div></div>
       <div class="grid" id="stats"></div>
+      <div class="grid" id="learnPanel" hidden></div>
       <div id="tgPanel" hidden>
         <h2 class="sr">מה הבוט כתב בטלגרם</h2>
         <div class="chat">
@@ -212,6 +214,6 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
 <footer id="ver"></footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript כדי להציג את מצב הבוט, המכ״ם והתחזית.</p></noscript>
 <script src="vendor/leaflet.js"></script>
-<script src="app.js?v=5.0"></script>
+<script src="app.js?v=5.1"></script>
 </body>
 </html>

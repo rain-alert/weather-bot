@@ -14,6 +14,8 @@ git add status.json
 [ -f messages.json ] && git add messages.json
 # 5.0: גיבוי הלמידה המלא (status.json מחזיק רק מה שהאתר מציג)
 [ -f learning.json ] && git add learning.json
+# 5.1: זיכרון האירועים לאתר
+[ -f memory.json ] && git add memory.json
 # 4.0: שכבות המכ"ם לאתר (radar_*.png), אם קיימות
 ls radar_*.png >/dev/null 2>&1 && git add radar_*.png
 git commit -q -m "status"

@@ -455,6 +455,8 @@ def restore_from_status(state, path):
         return False
     if isinstance(pub.get("season"), dict) and pub["season"].get("messages") is not None:
         state.setdefault("season", pub["season"])
+    if isinstance(pub.get("mem"), dict):
+        state.setdefault("mem", pub["mem"])
     lr = _learn(state)
     for k in BACKUP_KEYS:
         if saved.get(k) is not None:
