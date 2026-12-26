@@ -83,8 +83,8 @@ def get_rainviewer(session, now):
         return None, None, str(e) or type(e).__name__
 
 
-def sources_status(radar_ok, age_min, fsum, gauge):
-    g = None
+def sources_status(radar_ok, age_min, fsum, gauge, gauges=None):
+    g = {"ok": True, "gauges": gauges} if gauges else None
     if gauge is not None:
         g = {"ok": bool(gauge.get("ok")), "mm_10min": gauge.get("mm"), "station": gauge.get("station"),
              "t": gauge.get("t")}
@@ -188,7 +188,11 @@ def collect(state, now, dry_run=False):
         fields, frames, err = get_radar(session, now, keep=not dry_run)
         fc = forecast.get_forecast(session, state, now)
         gauge = ims.fetch_gauge(session, now)
-    d = {"fields": fields, "frames": frames, "err": err, "fc": fc, "fsum": forecast.summary(fc, now), "gauge": gauge}
+        # 5.0: כשהאתר של השירות לא עונה למכ"ם אין טעם לחכות לו שוב
+        site = (RADAR_INFO.get("cmp") or {}).get("ims") or {"err": "off"}
+        gauges = {} if site.get("err") or site.get("stored") else ims.fetch_last_hour(session, now)
+    d = {"fields": fields, "frames": frames, "err": err, "fc": fc, "fsum": forecast.summary(fc, now), "gauge": gauge,
+         "gauges": gauges}
     if not err:
         d["times"] = [f["time"] for f in frames]
         d["time"] = datetime.fromtimestamp(d["times"][-1], TZ)
@@ -212,7 +216,7 @@ def no_radar(state, now, d, out, health, dry_run):
         storage.save_state(state)
         storage.append_history(summary)
         storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
-                             sources_status(False, None, d["fsum"], d["gauge"]))
+                             sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges")))
     return 0
 
 
@@ -355,6 +359,8 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
                          if res.get("watch") else None)}
     if RADAR_INFO.get("src") and RADAR_INFO["src"] != "rainviewer":
         summary["radar_src"] = RADAR_INFO["src"]
+    if d.get("gauges"):
+        summary["gauges"] = {k: [v["t"][11:16], v["mm"], v["mm_h"]] for k, v in d["gauges"].items()}
     if RADAR_INFO.get("cmp"):
         summary["ims_cmp"] = RADAR_INFO["cmp"]
     if live_act:
@@ -420,7 +426,7 @@ def publish(state, res, d, now, act, summary):
     season.update(state, now)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
     storage.save_state(state)
     storage.write_status(res, summary, state, radar_time, now,
-                         sources_status(True, d["age"], d["fsum"], d["gauge"]), alerts.qualifies(res))
+                         sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")), alerts.qualifies(res))
 
 
 def system_notices(state, out, now, radar_ok):

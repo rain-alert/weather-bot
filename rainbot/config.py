@@ -332,6 +332,9 @@ HEADSUP_AFTER_ALERT_H = 3     # לא אחרי התראת מכ"ם (כבר יוד�
 IMS_TOKEN = os.environ.get("IMS_TOKEN") or None
 IMS_STATION = os.environ.get("IMS_STATION", "54")    # 54 = בית דגן, כ-6 ק"מ מהגבעה
 IMS_STATION_NAMES = {"54": "בית דגן"}
+# 5.0: מדידות כל 10 דקות מכל התחנות, קובץ ציבורי בלי מפתח. רק נרשם ומוצג, לא משנה התראות (אין היסטוריה לבדוק מולה)
+IMS_LAST_HOUR = "https://ims.gov.il/sites/default/files/ims_data/xml_files/imslasthour.xml"
+GAUGE_STATIONS = {"BET DAGAN": "בית דגן", "TEL AVIV COAST": "חוף תל אביב", "HAKFAR HAYAROK": "הכפר הירוק"}
 IMS_URL = "https://api.ims.gov.il/v1/envista/stations/{station}/data/latest"
 IMS_MAX_AGE_MIN = 30
 

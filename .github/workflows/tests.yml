@@ -52,10 +52,6 @@ jobs:
       - name: Archive reachable from this runner
         run: curl -sf -o /dev/null --connect-timeout 8 --max-time 25 --retry 2 --retry-all-errors "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_202612140500_0.png"
 
-      - name: Source probe (rain gauges without a key)
-        continue-on-error: true
-        run: python scripts/source_probe.py
-
       - name: Backtest on real events (IMS archive)
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
