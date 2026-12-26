@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -q requests -r requirements-private.txt
+      - run: pip install -q -r requirements.txt -r requirements-private.txt
       - name: Check the key, publish the access rules, verify they block
         env:
           FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
