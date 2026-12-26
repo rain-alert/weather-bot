@@ -2,11 +2,14 @@
 import json
 import os
 import re
+import subprocess
 import unittest
 
 from outlook import config
+from tests.test_public import PublicFileTests, paths
 
-DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+DOCS = os.path.join(ROOT, "docs")
 CODE = ("app.js", "forecast.js", "map.js", "rain.js", "scene.js", "index.html", "site.css")
 
 
@@ -23,6 +26,18 @@ class PublicSite(unittest.TestCase):
         self.assertEqual(len(re.findall(r"getJson\('status'", code)), 1)
         for word in ("messages.json", "memory.json", "learning.json", "status.json", "firestore", "firebase", "rain-private", "season.json", "memory_seed"):
             self.assertNotIn(word, code.lower(), word)
+
+    def test_reads_what_the_bot_publishes(self):
+        """כל שדה שהאתר קורא מ-public.json באמת נמצא בו, והמצבים שהדפדפן נבדק עליהם בנויים רק מהשדות האלה"""
+        code = read("app.js") + read("map.js")
+        used = set(re.findall(r"(?<![\w.$])[sS]\.(\w+)", code)) - {"src", "onload", "onerror", "L", "layers"}
+        self.assertLessEqual(used, {p for p in PublicFileTests.ALLOWED if "." not in p})
+        js = "console.log(JSON.stringify(Object.values(require('./tests/site/fixture.cjs').states(Date.now())).map(x => x[0])))"
+        run = subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True)
+        states = json.loads(run.stdout)
+        self.assertGreater(len(states), 12)
+        for s in states:
+            self.assertLessEqual(paths(s), PublicFileTests.ALLOWED)
 
     def test_every_file_exists(self):
         """כל קובץ שהדף, העיצוב או הקוד מבקשים באמת נמצא"""

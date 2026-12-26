@@ -51,6 +51,23 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
         }
       }));
     },
+    async radar() {
+      const now = Date.now(), list = states(now).quiet[0].frames.list, p = await open('', {now, phone: false}), hm = t => new Intl.DateTimeFormat('he-IL', {timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false}).format(t * 1000);
+      const shown = () => p.$$eval('.radarimg', x => x.filter(i => +i.style.opacity > .5).map(i => i.src.split('/').pop()));
+      ok('מכ״ם: התמונה האחרונה מוצגת', (await shown()).join() === list.at(-1).file && (await text(p, '#mt')) === hm(list.at(-1).t), await shown());
+      await p.$eval('#sl', x => { x.value = 0; x.dispatchEvent(new Event('input')); });
+      ok('מכ״ם: הזזה לתמונה הראשונה', (await shown()).join() === list[0].file && (await text(p, '#mt')) === hm(list[0].t) && (await text(p, '#frameAge')).includes('לפני 68 דק׳'), await text(p, '#frameAge'));
+      const size = () => p.$eval('.radarimg', x => x.getBoundingClientRect().width), near = await size();
+      await p.click('.wide'); await p.waitForTimeout(700);
+      ok('מכ״ם: כל הארץ', await size() < near * .6 && (await text(p, '.wide')) === 'גבעת שמואל', [near, await size()]);
+      const [box, img] = await p.evaluate(() => ['#map', '.radarimg'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.bottom]; }));
+      ok('מכ״ם: אילת והגולן על המפה', img[0] < box[1] && img[1] > box[0], [box, img]);
+      await p.click('.wide'); await p.waitForTimeout(700);
+      ok('מכ״ם: חזרה לגבעת שמואל', Math.abs(await size() - near) < 1);
+      await p.click('#play'); await p.clock.runFor(3000);
+      ok('מכ״ם: התנועה רצה', (await shown()).join() !== list[0].file && await p.getAttribute('#play', 'aria-pressed') === 'true');
+      await p.end('מכ״ם');
+    },
     async ask() {
       const p = await open('#ask');
       await p.click('#askDays .pick:nth-child(2)');

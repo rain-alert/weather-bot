@@ -12,7 +12,7 @@ const fmt = o => new Intl.DateTimeFormat('he-IL', {timeZone: TZ, ...o});
 const F = {hm: fmt({hour: '2-digit', minute: '2-digit', hour12: false}), short: fmt({day: 'numeric', month: 'numeric'}), weekday: fmt({weekday: 'long'})};
 const KEY = new Intl.DateTimeFormat('en-CA', {timeZone: TZ});
 const hm = d => F.hm.format(d), dayKey = d => KEY.format(d);
-const ago = m => m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`;
+const ago = m => m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 90 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`;
 const minutesSince = t => Math.max(0, Math.round((Date.now() - t) / 60000));
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },

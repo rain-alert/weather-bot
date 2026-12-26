@@ -42,14 +42,14 @@ function forecast(now, {ageH = 0.2} = {}) {
 function states(now) {
   const iso = m => new Date(now + m * 60000).toISOString(), t = Math.floor(now / 1000) - 480, eta = (lo, mid, hi, o) => ({lo: iso(lo), mid: iso(mid), hi: iso(hi), close: false, conf: 'high', ...o});
   const trend = (a, b) => Array.from({length: 24}, (_, i) => ({t: iso(-120 + 5 * i), n15: a == null ? null : a + (b - a) * i / 23}));
-  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: {bounds: [[31.36, 33.36], [32.8, 35.17]], src: 'ims', list: [0, 1, 2, 3].map(k => ({t: t - 600 * (3 - k), file: `radar_${t - 600 * (3 - k)}.png`}))}};
+  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: {bounds: [[29.44687, 31.76629], [34.5319, 37.86481]], list: Array.from({length: 13}, (_, k) => ({t: t - 300 * (12 - k), file: `radar_${t - 300 * (12 - k)}.png`}))}};
   const wet = {home_dbz: 34, intensity_trend: 'up', chance: .84, nearest15_km: 17.3, front_km: 16.8, heading: 78, speed: 42, nowcast: {dur: 45}, trend: trend(62, 17)}, told = {told_at: iso(-12), upd: iso(-2)};
   // שם: [הקובץ, הכותרת הצפויה, מילים שחייבות להופיע, מילים שאסור]
   const all = {
     quiet: [{now: {state: 'quiet'}}, 'אין התראת גשם', ['לא רואה גשם'], ['בעוד']],
     cancelled: [{nearest15_km: 30, trend: trend(12, 30), now: {state: 'quiet', told_at: iso(-50), cancelled_at: iso(-12)}}, 'אין התראת גשם', ['30 ק״מ', 'בוטלה ב-'], ['בעוד']],
     ended: [{nearest15_km: 22, rain_ended_at: iso(-35), now: {state: 'quiet'}}, 'אין התראת גשם', ['הגשם הפסיק ב-'], []],
-    watch: [{nearest15_km: 52, watch: {eta: [60, 85], peak_dbz: 41, front_km: 51}, now: {state: 'watch'}}, 'מערכת גשם מתקרבת מרחוק', ['הגשם יגיע בין'], ['דק׳ זמן']],
+    watch: [{nearest15_km: 52, watch: {eta: [60, 85], front_km: 51}, now: {state: 'watch'}}, 'מערכת גשם מתקרבת מרחוק', ['הגשם יגיע בין'], ['דק׳ זמן']],
     early: [{...wet, now: {state: 'early', eta: eta(22, 31, 41), ...told}}, 'גשם בדרך', ['~31', 'ביטחון בזמן: גבוה', '85%', 'מערב', '42 קמ״ש'], []],
     maybe: [{...wet, chance: .45, now: {state: 'early', eta: eta(28, 40, 58, {conf: 'low'}), ...told}}, 'ייתכן גשם', ['~40', 'ביטחון בזמן: נמוך', '45%'], []],
     imminent: [{...wet, front_km: 6, now: {state: 'imminent', eta: eta(6, 11, 17), ...told}}, 'הגשם כבר קרוב', ['~11', '6 ק״מ'], []],
@@ -58,8 +58,8 @@ function states(now) {
     now: [{...wet, home_dbz: 41, now: {state: 'now', since: iso(-14), ...told}}, 'יורד גשם עכשיו', ['התחיל ב-', 'חזק'], ['בעוד', 'סיכוי']],
     stalled: [{...wet, speed: 6, now: {state: 'stalled', eta: eta(20, 45, 80, {conf: 'low'}), ...told}}, 'הגשם נתקע קרוב', ['הערכה גסה', '~45'], []],
     delayed: [{...wet, chance: null, now: {state: 'delayed', told_at: iso(-70), cancelled_at: iso(-8)}}, 'הגשם מתעכב', ['ייתכן שיחלוף ליד'], ['בעוד']],
-    blind: [{radar: iso(-50), radar_down_since: iso(-46), now: {state: 'blind'}}, 'המכ״ם לא זמין', ['אי אפשר לזהות גשם מתקרב'], ['בעוד']],
-    backup: [{...wet, radar_src: 'rainviewer', ims_down_since: iso(-30), now: {state: 'early', eta: eta(22, 31, 41), ...told}}, 'גשם בדרך', ['המכ״ם הראשי לא זמין'], []],
+    blind: [{frames: null, radar: iso(-50), radar_down_since: iso(-46), now: {state: 'blind'}}, 'המכ״ם לא זמין', ['אי אפשר לזהות גשם מתקרב'], ['בעוד']],
+    backup: [{...wet, frames: null, radar_src: 'rainviewer', ims_down_since: iso(-30), now: {state: 'early', eta: eta(22, 31, 41), ...told}}, 'גשם בדרך', ['המכ״ם הראשי לא זמין'], []],
     stale: [{updated: iso(-48), nearest15_km: 12, now: {state: 'early', eta: eta(-20, -10, 0), ...told}}, 'אין נתונים עדכניים', ['לפני 48 דק׳'], ['גשם בדרך', 'בעוד']]
   };
   return Object.fromEntries(Object.entries(all).map(([k, [x, ...rest]]) => [k, [{...base, ...x}, ...rest]]));
