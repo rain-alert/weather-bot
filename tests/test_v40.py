@@ -9,13 +9,9 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-import numpy as np
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from rainbot import alerts, config, confidence, messages, sources, storage, timing  # noqa: E402
 from rainbot.config import TZ, VERSION  # noqa: E402
-from rainbot.render import overlay_bounds, overlay_png  # noqa: E402
-from rainbot.radar import XX  # noqa: E402
 
 EAST = {"vx": 50.0, "vy": 0.0, "speed": 50.0, "consistent": True, "quality": 0.8}
 RT = datetime(2026, 12, 6, 20, 40, tzinfo=TZ)
@@ -165,17 +161,6 @@ class ConfidenceTests(unittest.TestCase):
 
 
 class SiteTests(unittest.TestCase):
-    def test_overlay_png_and_bounds(self):
-        raw = np.zeros(XX.shape, np.float32)
-        raw[10:20, 10:20] = 40
-        png = overlay_png(raw)
-        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
-        (s, w), (n, e) = overlay_bounds()
-        self.assertLess(s, 32.078)
-        self.assertGreater(n, 32.078)
-        self.assertLess(w, 34.847)
-        self.assertGreater(e, 34.847)
-
     def test_status_v4_fields(self):
         d = tempfile.mkdtemp()
         with mock.patch.object(config, "STATUS_DIR", d), mock.patch.object(storage, "read_trend", return_value=[]):
@@ -183,7 +168,7 @@ class SiteTests(unittest.TestCase):
             r["conf"] = {"level": "high", "why": []}
             st = {"sources": {"ims": {"ok": 1.0, "lag": 7.2, "role": "primary"}, "used": "ims"},
                   "learn": {"events": [{"onset": "2026-12-06T16:40+02:00", "alert_lead": 7, "err_med": -2.0}]}}
-            st["_frames_pub"] = storage.write_overlays([np.zeros(XX.shape, np.float32)] * 4, [1, 2, 3, 4])
+            st["_frames_pub"] = {"bounds": [], "src": "ims", "list": [{"t": t, "file": f"radar_{t}.png"} for t in (1, 2, 3, 4)]}
             now = RT + timedelta(minutes=8)
             out = storage.write_status(r, {}, st, RT, now, {}, True)
             self.assertEqual(out["conf"], "high")
@@ -192,7 +177,6 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(out["radar_src"], "ims")
             self.assertEqual(out["accuracy"]["events"][0]["lead"], 7)
             self.assertEqual(len(out["frames"]["list"]), 4)
-            self.assertTrue(os.path.exists(os.path.join(d, "radar_3.png")))
             json.loads(open(os.path.join(d, "status.json")).read())
 
 

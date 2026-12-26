@@ -12,7 +12,7 @@ import numpy as np
 import requests
 
 from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror,
-               season, shadow, sources, stability, storage, telegram, thresholds, timing, wave)
+               radar_pics, season, shadow, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
@@ -432,10 +432,13 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
 def publish(state, res, d, now, act, summary):
     """שומר את המצב, הלוג, ומה שהאתר מציג"""
     radar_time, radar_iso = d["time"], d["iso"]
-    try:      # 4.0: שכבות המכ"ם לאתר (המכ"ם שנותח, עם זמני המדידה)
-        state["_frames_pub"] = dict(storage.write_overlays(d["fields"], d["times"]), src=RADAR_INFO.get("src"))
+    try:      # 5.3: תמונות המכ"ם לאתר. רק של השירות המטאורולוגי, ורק כשהניתוח באמת נעשה עליהן
+        state["_frames_pub"] = None
+        radar_pics.update(ims_radar.ORIGINALS)
+        if RADAR_INFO.get("src") == "ims":
+            state["_frames_pub"] = radar_pics.publish()
     except (OSError, ValueError) as e:
-        print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
+        print(f"תמונות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
     virtual = act["hold"] if act["hold"] in ("user_rain", "same_wave") else False
     if virtual == "same_wave":
         state.pop("live", None)     # הגשם שהתרענו עליו הגיע, גם אם לא נשלחה עליו הודעה נוספת
