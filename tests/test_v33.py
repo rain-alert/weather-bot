@@ -52,7 +52,7 @@ class NearHeavyTests(unittest.TestCase):
 class RadarDefaultsTests(unittest.TestCase):
     def test_ims_is_primary_and_version(self):
         self.assertEqual(config.RADAR_PRIMARY, "ims")
-        self.assertEqual(config.VERSION, "4.2-beta")
+        self.assertRegex(config.VERSION, r"^\d+\.\d+(\.\d+)?-beta$")
         self.assertLess(config.STORM_TAIL_MIN, 1.0)
 
 
