@@ -39,7 +39,7 @@ const Maps = (() => {
   }
 
   function create(id, view, zoom, opts) {
-    const map = L.map(id, {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, keyboard: true, ...opts}).setView(view, zoom);
+    const map = L.map(id, {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, zoomSnap: .25, keyboard: true, ...opts}).setView(view, zoom);
     L.control.zoom({position: 'topleft', zoomInTitle: 'התקרבות', zoomOutTitle: 'התרחקות', zoomInText: '+', zoomOutText: '−'}).addTo(map);
     map.createPane('names'); map.getPane('names').style.zIndex = 450; map.getPane('names').style.pointerEvents = 'none';
     map.credit = vector().then(st => {
@@ -62,7 +62,17 @@ const Maps = (() => {
   $('play').innerHTML = PLAY;
   const message = text => { $('mapMsg').textContent = text || ''; $('mapMsg').hidden = !text; $('play').disabled = $('sl').disabled = !!text; };
   if (!window.L) { message('המפה לא נטענה. מצב ההתראה ממשיך להתעדכן.'); return; }
-  const at = [HOME.lat, HOME.lon], map = Maps.create('map', at, 9);
+  const at = [HOME.lat, HOME.lon], COUNTRY = [[29.45, 34.2], [33.35, 35.9]], NEAR = 9, map = Maps.create('map', at, NEAR);
+  // מעבר בין הסביבה של גבעת שמואל לכל הארץ
+  const wide = L.control({position: 'topleft'}), far = () => map.getZoom() < NEAR - 1;
+  wide.onAdd = () => {
+    const b = L.DomUtil.create('button', 'wide'), name = () => { b.textContent = far() ? 'גבעת שמואל' : 'כל הארץ'; $('map').classList.toggle('far', far()); };
+    b.type = 'button'; b.dir = 'rtl'; name(); map.on('zoomend', name);
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => far() ? map.setView(at, NEAR) : map.fitBounds(COUNTRY, {paddingTopLeft: [0, 30], paddingBottomRight: [0, 64]});
+    return b;
+  };
+  wide.addTo(map);
   [10, 20, 30].forEach(k => {
     L.circle(at, {radius: k * 1000, className: 'rg', weight: 1.2, dashArray: '4 6', fill: false, interactive: false}).addTo(map);
     L.marker([at[0] + k / 111.195, at[1]], {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', html: `<span dir="rtl">${k} ק״מ</span>`, iconSize: [0, 0]})}).addTo(map);
@@ -96,15 +106,15 @@ const Maps = (() => {
     const last = !frames.length || now === frames.length - 1, old = layers;
     shown = key; frames = f.list; message('');
     layers = frames.map(x => {
-      const l = L.imageOverlay(raw('status', x.file, Math.floor(x.t / 60) % 5e5), f.bounds, {opacity: 0, zIndex: 5, className: 'radarimg', interactive: false});
-      l.once('error', () => l.setUrl(raw('status', x.file)));
+      const l = L.imageOverlay(raw('status', x.file), f.bounds, {opacity: 0, zIndex: 5, className: 'radarimg', interactive: false});
+      l.once('error', () => l.setUrl(raw('status', x.file, Math.floor(x.t / 60) % 5e5)));
       return l.addTo(map);
     });
     $('sl').max = frames.length - 1;
     show(last ? frames.length - 1 : Math.min(now, frames.length - 1));
     old.forEach(l => map.removeLayer(l));
   };
-  const step = () => { show((now + 1) % frames.length); timer = setTimeout(step, now === frames.length - 1 ? 1800 : 650); };
+  const step = () => { show((now + 1) % frames.length); timer = setTimeout(step, now === frames.length - 1 ? 1800 : Math.min(650, 4800 / frames.length)); };
   const play = on => {
     clearTimeout(timer); timer = on && frames.length ? setTimeout(step, 300) : null;
     $('play').setAttribute('aria-pressed', !!timer);

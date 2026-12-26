@@ -184,6 +184,9 @@ body[data-s=stale] .dot{background:#b8c4d0;animation:none}
 .leaflet-bar a,.leaflet-touch .leaflet-bar a{width:40px;height:40px;line-height:38px;font-size:21px;background:var(--paper);color:var(--ink);border-color:var(--line)}
 .leaflet-bar a:hover,.leaflet-bar a:focus{background:var(--soft);color:var(--ink)}
 .leaflet-left .leaflet-control{margin:14px 0 0 14px}
+.wide{min-height:40px;padding:0 15px;border:0;border-radius:999px;background:var(--paper);color:var(--ink);box-shadow:0 6px 18px -6px rgba(4,20,44,.4);font:inherit;font-size:.92rem;font-weight:700;cursor:pointer}
+.far .ring{display:none}
+.wide:hover{background:var(--soft)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .basemap{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.5)}}
 :root[data-theme=dark] .basemap{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.5)}
 
@@ -251,6 +254,7 @@ h3{font-size:1.18rem;font-weight:700;line-height:1.35}
 /* סרט השעות: הרקע הוא צבע השמיים בכל שעה */
 .band.ribbon{padding-block:clamp(8px,1.4vw,20px) 0}
 .ribbon .bandhead{margin-bottom:22px}
+#nextHours>.none{max-width:1328px;margin-inline:auto;padding:0 var(--gut) clamp(28px,4vw,56px)}
 .hours{overflow-x:auto;scrollbar-width:none;color:#fff}
 .hours::-webkit-scrollbar{display:none}
 .hrow{display:flex;min-width:100%;width:max-content;padding-inline:max(var(--gut),calc((100vw - 1328px)/2 + var(--gut)))}
