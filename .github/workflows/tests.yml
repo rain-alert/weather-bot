@@ -87,6 +87,28 @@ jobs:
           path: backtest/*
           retention-days: 30
 
+  # 5.0: הלוגים של הבוט החי (13,000 ריצות, 29.11-26.12) דרך ההחלטות של שתי הגרסאות, והמדד הרשמי על שתיהן
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Replay live logs through both versions
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add ../base FETCH_HEAD
+          D=scripts/data
+          python scripts/replay_full.py ../base $D/live_rows.json.gz $D/live_learning.json.gz /tmp/base.json &
+          python scripts/replay_full.py . $D/live_rows.json.gz $D/live_learning.json.gz /tmp/new.json
+          wait
+          python scripts/scorecard.py $D/live_rows.json.gz $D/live_learning.json.gz --replay /tmp/base.json /tmp/new.json
+          python scripts/replay_diff.py /tmp/base.json /tmp/new.json
+
   # 3.6: השוואה מלאה בין הגרסה שב-main לגרסה של ה-PR, על אותו ארכיון מכ"ם.
   # 4.0: כל חלון בג'וב נפרד (במקביל), ושתי הגרסאות רצות באותה מסגרת בדיקה עם הדמיית איחור המכ"ם (lag 8 דק',
   # החציון בבוט החי: הפריים מגיע 7.2 דק' אחרי זמן המדידה). חלונות 7-8.11 ו-29.11 לא שימשו לפיתוח 4.0 (בדיקת
@@ -107,6 +129,10 @@ jobs:
           - "2026-12-06T01:30 2026-12-06T23:50 dec6"
           - "2026-12-07T00:00 2026-12-08T12:00 dec7_8"
           - "2026-12-08T12:00 2026-12-10T08:00 dec8_10"
+          # 5.0: לילות הסערה של 14 ו-15-17.12 (לא שימשו לכיוונון של 4.2)
+          - "2026-12-13T20:00 2026-12-14T14:00 dec14"
+          - "2026-12-15T18:00 2026-12-16T14:00 dec15_16"
+          - "2026-12-16T14:00 2026-12-17T20:00 dec16_17"
     steps:
       - uses: actions/checkout@v4
 
@@ -130,23 +156,22 @@ jobs:
         run: |
           mkdir -p compare
           set -- ${{ matrix.win }}
-          for lag in 8 0; do
-            PYTHONPATH=../base python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/base_$3_l$lag.json
-            python scripts/compare_versions.py run --start $1 --end $2 --lag $lag --out compare/new_$3_l$lag.json
-          done
-          # ניסוי: חסם זמן ההגעה לפי הקצה הקרוב של הגשם (מ-PR 28, כבוי כברירת מחדל)
-          ETA_EDGE_GUARD=cap python scripts/compare_versions.py run --start $1 --end $2 --lag 8 --out compare/cap_$3_l8.json
+          # 5.0: פעמיים - עם ערכי ההתחלה (_l8), ועם מה שהבוט החי למד (_live)
+          SEED=scripts/data/live_learning.json.gz
+          run() { python scripts/compare_versions.py run --start $1 --end $2 --lag 8 "${@:3}"; }
+          PYTHONPATH=../base run $1 $2 --out compare/base_$3_l8.json
+          run $1 $2 --out compare/new_$3_l8.json
+          PYTHONPATH=../base run $1 $2 --seed $SEED --out compare/base_$3_live.json
+          run $1 $2 --seed $SEED --out compare/new_$3_live.json
 
       - name: Score
         continue-on-error: true
         run: |
           set -- ${{ matrix.win }}
-          for lag in 8 0; do
-            echo "=== $3 lag $lag"
-            python scripts/compare_versions.py score compare/base_$3_l$lag.json compare/new_$3_l$lag.json --out compare/score_$3_l$lag.json
+          for kind in l8 live; do
+            echo "=== $3 $kind"
+            python scripts/compare_versions.py score compare/base_$3_$kind.json compare/new_$3_$kind.json --names base new --out compare/score_$3_$kind.json
           done
-          echo "=== $3 lag 8 with edge guard"
-          python scripts/compare_versions.py score compare/base_$3_l8.json compare/new_$3_l8.json compare/cap_$3_l8.json --names 3.6 4.0 4.0cap || true
 
       # 4.0: הקבצים גם בלוג (gzip+base64), לניתוח מחוץ ל-GitHub
       - name: Dump results to log

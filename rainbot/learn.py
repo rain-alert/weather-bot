@@ -883,11 +883,21 @@ def mark_reported(state):
         lr["reported"] = lr["last_event"]["onset"]
 
 
+BACKUP_KEYS = ("params", "samples", "events", "false_alarms", "misses", "verify", "user", "user_false", "cards",
+               "spread_vote", "repaired", "reported")
+
+
 def public(state):
-    """מה שנשמר ב-status.json (גיבוי + דשבורד): הפרמטרים, הסטטיסטיקה והאירועים, בלי הממתינים"""
-    lr = state.get("learn") or {}
-    return {k: lr.get(k) for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user",
-                                    "user_false", "cards", "spread_vote")} if lr else None
+    """הגיבוי של כל מה שנלמד (וגם מה שהדשבורד מציג), בלי החיזויים הממתינים. 5.0: עד 4.2 הגיבוי שפורסם היה בלי
+    cards, spread_vote ו-repaired, אז אחרי מחיקת ה-cache הם היו אובדים, ותיקוני נובמבר היו רצים שוב"""
+    lr = state.get("learn")
+    if not lr:
+        return None
+    out = {k: lr.get(k) for k in BACKUP_KEYS}
+    if lr.get("thr"):
+        from . import thresholds
+        out["thr"] = thresholds.public(state)
+    return out
 
 
 def restore_from_status(state, path):
@@ -902,10 +912,10 @@ def restore_from_status(state, path):
     if not isinstance(saved, dict) or not saved.get("params"):
         return False
     lr = _learn(state)
-    for k in ("params", "samples", "events", "false_alarms", "misses", "verify", "user", "user_false", "cards",
-              "spread_vote"):
+    for k in BACKUP_KEYS:
         if saved.get(k) is not None:
             lr[k] = saved[k]
+    lr.setdefault("repaired", 5)       # גיבוי של 4.2 ומטה: הנתונים שפורסמו כבר תוקנו
     if saved.get("thr"):
         from . import thresholds
         thresholds.restore(state, saved["thr"])

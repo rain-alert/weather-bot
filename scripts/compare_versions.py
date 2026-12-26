@@ -10,6 +10,7 @@
 ההודעה האחרונה לפני הגשם, התראות שווא, "יורד גשם" בלי גשם, ומספר ההודעות (התראות + עדכונים).
 """
 import argparse
+import gzip
 import importlib
 import importlib.util
 import json
@@ -27,10 +28,16 @@ USER_RAIN = ["2026-12-02T20:15", "2026-12-02T21:59", "2026-12-02T23:34", "2026-1
              # 4.1.4: הדיווחים שלך 6-9.12
              "2026-12-06T20:22", "2026-12-07T01:38", "2026-12-07T15:48", "2026-12-07T22:53", "2026-12-07T23:18",
              "2026-12-08T00:43", "2026-12-08T20:19", "2026-12-08T22:09", "2026-12-09T13:04", "2026-12-09T13:59",
-             "2026-12-09T16:33", "2026-12-09T18:45", "2026-12-09T20:23", "2026-12-09T22:24", "2026-12-09T23:34"]
+             "2026-12-09T16:33", "2026-12-09T18:45", "2026-12-09T20:23", "2026-12-09T22:24", "2026-12-09T23:34",
+             # 5.0: הדיווחים של 10-17.12
+             "2026-12-10T02:19", "2026-12-10T17:51", "2026-12-10T19:58", "2026-12-14T08:15", "2026-12-14T09:37",
+             "2026-12-16T21:00", "2026-12-17T01:25", "2026-12-17T12:34", "2026-12-17T16:08"]
 # 4.1.4: ההצלחות שאסור לקלקל (9.12): ההודעות לפניהן צריכות להישאר זהות בגרסה החדשה
 PROTECT = ["2026-12-09T08:45", "2026-12-09T13:04", "2026-12-09T13:59", "2026-12-09T16:33", "2026-12-09T23:34",
-           "2026-12-08T08:45", "2026-12-07T01:38"]
+           "2026-12-07T01:38",   # 5.0: "8.12 08:45" הוסר, לא ירד אז גשם (טעות רישום של 9.12 08:45)
+           # 5.0: עוד הצלחות מוכחות (הרשימה המלאה בדוח של בטא 5)
+           "2026-12-02T01:34", "2026-12-02T04:37", "2026-12-02T21:59", "2026-12-04T14:02", "2026-12-05T09:15",
+           "2026-12-05T19:28", "2026-12-06T16:44", "2026-12-14T03:10", "2026-12-14T05:50", "2026-12-17T01:25"]
 # 3.6.1: גשם זלעפות באמצע גשם רציף, בלי שום הודעה ב-3.6 (6.12)
 HEAVY = ["2026-12-06T20:20", "2026-12-06T20:51"]
 USER_DRY = ["2026-12-03T14:17", "2026-12-03T20:20", "2026-12-03T20:53", "2026-12-06T00:12", "2026-12-06T18:36",
@@ -71,7 +78,15 @@ def run(a):
         backtest.Frames.get = get
     start = datetime.fromisoformat(a.start).replace(tzinfo=tz)
     end = datetime.fromisoformat(a.end).replace(tzinfo=tz)
-    state, rows = backtest.run(start, end, step=a.step, log=lambda *_: None, lag=a.lag)
+    state = None
+    if a.seed:
+        # 5.0: הבוט החי רץ עם מה שלמד (זמני הגעה x1.16, סף גשם קרוב 30), לא עם ערכי ההתחלה
+        with gzip.open(a.seed, "rt") as f:
+            saved = json.load(f)["learning"]
+        thr = saved.get("thr") or {}
+        state = {"learn": {"params": saved["params"], "samples": saved["samples"], "verify": saved["verify"],
+                           "thr": {"values": thr.get("values") or {}, "cases": thr.get("cases") or {}}}}
+    state, rows = backtest.run(start, end, step=a.step, state=state, log=lambda *_: None, lag=a.lag)
     out = {"version": config.VERSION, "lag": a.lag, "rows": rows, "report": backtest.report(state)}
     with open(a.out, "w") as f:
         json.dump(out, f, ensure_ascii=False)
@@ -341,6 +356,7 @@ def main(argv=None):
     r.add_argument("--end", required=True)
     r.add_argument("--step", type=int, default=10)
     r.add_argument("--lag", type=float, default=0.0, help="4.0: איחור המכ\"ם בדקות (בבוט החי 7-10)")
+    r.add_argument("--seed", help="5.0: גיבוי למידה (json.gz) כנקודת התחלה, כמו בבוט החי")
     r.add_argument("--out", required=True)
     s = sub.add_parser("score")
     s.add_argument("files", nargs="+")
