@@ -109,6 +109,28 @@ def upload_seeds(s):
     say(True, "ההיסטוריה עד 26.12 במסד הפרטי")
 
 
+def import_public(s):
+    """חד פעמי, עד שהבוט כותב בעצמו: ההודעות והמצב שכבר פורסמו בענף status עוברים למסד הפרטי"""
+    from datetime import datetime, timezone
+
+    from rainbot.mirror import Mirror
+    if s.get("state/imported"):
+        return
+    base, now = "https://raw.githubusercontent.com/rain-alert/weather-bot/status/", datetime.now(timezone.utc)
+    got = {n: requests.get(base + n + ".json", timeout=20).json() for n in ("status", "messages", "memory")}
+    m, n = Mirror(s), 0
+    m.snapshot("status", got["status"], now)
+    m.snapshot("memory", got["memory"], now)
+    while True:
+        k = m.catch_up(got["messages"]["messages"])
+        if not k or not m.flush(60) or m.fails:
+            break
+        n += k
+    if not m.fails:
+        s.commit([s.write("state/imported", {"messages": n, "at": now})])
+    say(not m.fails, f"יובאו {n} הודעות שנשלחו בטלגרם עד היום")
+
+
 def main():
     key = os.environ.get("FIREBASE_KEY", "")
     if not key.strip():
@@ -148,6 +170,7 @@ def main():
             f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code} (צריך 403)")
         s.commit([s.drop(probe)])
         upload_seeds(s)
+        import_public(s)
         deploy_site(s)
     except Exception as e:   # noqa: BLE001
         say(False, f"{type(e).__name__} {str(e)[:200]}")
