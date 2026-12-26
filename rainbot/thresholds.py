@@ -153,6 +153,13 @@ def _resolve_negatives(t, now, reports=()):
     return out
 
 
+def cost(cases, th):
+    """מה הסף הזה היה עולה על המקרים: פספוס = miss_cost, התראת שווא = 1"""
+    miss = sum(1 for c in cases if c["y"] == 1 and c["v"] < th)
+    fa = sum(1 for c in cases if c["y"] == 0 and c["v"] >= th)
+    return THR_LEARN["miss_cost"] * miss + fa
+
+
 def best(cases, k, cur):
     """הסף שממזער פספוסים*2 + התראות שווא על המקרים. בשוויון - הקרוב לנוכחי"""
     lo, hi, st = THR_LEARN[k]["range"]
@@ -160,11 +167,7 @@ def best(cases, k, cur):
     while v <= hi + 1e-9:
         grid.append(round(v, 2))
         v += st
-    def cost(th):
-        miss = sum(1 for c in cases if c["y"] == 1 and c["v"] < th)
-        fa = sum(1 for c in cases if c["y"] == 0 and c["v"] >= th)
-        return THR_LEARN["miss_cost"] * miss + fa
-    return min(grid, key=lambda th: (cost(th), abs(th - cur)))
+    return min(grid, key=lambda th: (cost(cases, th), abs(th - cur)))
 
 
 def _refit(state, t, k, iso):

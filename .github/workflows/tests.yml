@@ -153,6 +153,7 @@ jobs:
         continue-on-error: true
         env:
           FRAME_CACHE: /tmp/frames
+          SHADOW: '1'       # 5.0: מנוע הצל רץ ליד המנוע הרגיל (רק בגרסה החדשה)
         run: |
           mkdir -p compare
           set -- ${{ matrix.win }}
@@ -172,6 +173,7 @@ jobs:
             echo "=== $3 $kind"
             python scripts/compare_versions.py score compare/base_$3_$kind.json compare/new_$3_$kind.json --names base new --out compare/score_$3_$kind.json
           done
+          python scripts/shadow_score.py archive compare/new_$3_*.json
 
       # 4.0: הקבצים גם בלוג (gzip+base64), לניתוח מחוץ ל-GitHub
       - name: Dump results to log
