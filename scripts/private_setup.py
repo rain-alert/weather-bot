@@ -66,6 +66,37 @@ def deploy_rules(s, uid):
         if r.status_code == 200 else f"פרסום הכללים נכשל: {r.status_code} {r.text[:200]}")
 
 
+def check_access(s, uid):
+    """שואל את Google מי מצליח לקרוא לפי הכללים שבתוקף ברגע זה, ומי רשום בכלל. לא יוצר חשבונות ולא מדפיס פרטים"""
+    base = "https://firebaserules.googleapis.com/v1"
+    live = s.call("GET", f"{base}/projects/{s.project}/releases/cloud.firestore").json()["rulesetName"]
+
+    def ask(who, method="get", path="messages/1", provider="google.com"):
+        r = {"path": f"/databases/(default)/documents/{path}", "method": method}
+        return dict(r, auth={"uid": who, "token": {"email_verified": True, "firebase": {"sign_in_provider": provider}}}) if who else r
+    cases = [("בלי כניסה", "DENY", ask(None)), ("בלי כניסה, רשימה", "DENY", ask(None, "list")),
+             ("חשבון Google אחר", "DENY", ask("another-account")), ("חשבון Google אחר, רשימה", "DENY", ask("another-account", "list")),
+             ("חשבון Google אחר, המצב", "DENY", ask("another-account", path="state/status")),
+             ("חשבון Google אחר, כתיבה", "DENY", ask("another-account", "create"))]
+    if uid:
+        cases += [("הבעלים", "ALLOW", ask(uid)), ("הבעלים, רשימה", "ALLOW", ask(uid, "list")),
+                  ("הבעלים, כתיבה מהדפדפן", "DENY", ask(uid, "update")),
+                  ("הקוד של הבעלים בלי כניסה עם Google", "DENY", ask(uid, provider="custom"))]
+    r = s.call("POST", f"{base}/{live}:test", json={"testSuite": {"testCases": [{"expectation": e, "request": q} for _, e, q in cases]}})
+    if r.status_code != 200:
+        say(False, f"בדיקת ההרשאות מול Google: {r.status_code} {r.text[:200]}")
+    else:
+        for (name, e, _), t in zip(cases, r.json()["testResults"]):
+            say(t.get("state") == "SUCCESS", f"{name}: {'נכנס' if e == 'ALLOW' else 'חסום'}" if t.get("state") == "SUCCESS" else f"{name}: לא כמצופה")
+    r = s.call("GET", f"https://identitytoolkit.googleapis.com/v1/projects/{s.project}/accounts:batchGet?maxResults=100")
+    users = r.json().get("users", []) if r.status_code == 200 else []
+    say(None if not users else all(u["localId"] == uid for u in users), f"חשבונות רשומים: {len(users)}, מתוכם של הבעלים: {sum(u['localId'] == uid for u in users)}")
+    r = s.call("GET", f"https://identitytoolkit.googleapis.com/admin/v2/projects/{s.project}/config")
+    d = r.json() if r.status_code == 200 else {}
+    say(None, f"הרשמה של חשבונות חדשים חסומה: {(d.get('client', {}).get('permissions') or {}).get('disabledUserSignup', False)}, "
+              f"הסתרת כתובות: {(d.get('emailPrivacyConfig') or {}).get('enableImprovedEmailPrivacy', False)}")
+
+
 def deploy_site(s):
     """מעלה את האתר ל-Firebase Hosting: גרסה חדשה, רק הקבצים שהשתנו, ואז החלפה בבת אחת"""
     out = bundle(os.path.join(tempfile.mkdtemp(), "site"))
@@ -159,7 +190,8 @@ def main():
 
     probe = f"probe/{uuid.uuid4().hex}"
     try:
-        deploy_rules(s, owner_uid(s))
+        uid = owner_uid(s)
+        deploy_rules(s, uid)
         s.commit([s.write(probe, {"x": 1})])
         say(s.get(probe) == {"x": 1}, "הבוט כותב וקורא")
         api = "https://firestore.googleapis.com/v1/" + s.root
@@ -169,6 +201,7 @@ def main():
         say(a.status_code == 403 and b.status_code == 403 and c.status_code == 403,
             f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code} (צריך 403)")
         s.commit([s.drop(probe)])
+        check_access(s, uid)
         upload_seeds(s)
         import_public(s)
         deploy_site(s)
