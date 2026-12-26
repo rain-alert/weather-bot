@@ -99,6 +99,16 @@ class TestFeedback(unittest.TestCase):
         self.assertIsNone(feedback.classify("מה המצב?"))
         self.assertIsNone(feedback.classify(None))
 
+    def test_free_text(self):
+        """5.0: עד 4.2 כל אלה נרשמו כ"יורד גשם\""""
+        for t in ("לא היה גשם", "לא ירד גשם", "הגשם נגמר", "הגשם הפסיק", "אין גשם", "אין פה גשם", "עדיין לא יורד",
+                  "הפסיק", "לא ירד כלום"):
+            self.assertEqual(feedback.classify(t), "dry", t)
+        for t in ("מתי יהיה גשם?", "יהיה גשם מחר", "האם ירד גשם", "יורד?"):
+            self.assertIsNone(feedback.classify(t), t)
+        for t in ("התחיל גשם", "יורד גשם חזק", "הגשם לא הפסיק", "מטפטף", "עדיין יורד", "ירד גשם"):
+            self.assertEqual(feedback.classify(t), "rain", t)
+
     def _upd(self, uid, text, t, chat="123"):
         return {"update_id": uid, "message": {"chat": {"id": int(chat)}, "text": text, "date": int(t.timestamp())}}
 

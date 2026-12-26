@@ -10,14 +10,21 @@
     ואז שקט עד שזה מתבהר (הודעה עם הזמן החדש) או שיש גשם עד 4 ק"מ ("עלול להתחיל בכל רגע").
   - שני פריימים בלי גשם בדרך: "כבר לא צפוי" (הודעה חדשה). גשם שחוזר עד 15 דקות אחר כך = עדכון רגיל.
 
+5.0:
+  - ביטול כשיש עוד גשם עד DELAY_NEAR_KM: במקום "כבר לא צפוי" נשלח "מתעכב" (delayed), עם שעה שאחריה זה כנראה
+    עבר לידנו. לא נשלח ביטול אחריו. מ-7 הביטולים השגויים מאז 3.3, ב-3 הגשם היה עד 7 ק"מ מהבית.
+  - דחייה שנייה כשהגשם עד STALL_NEAR_KM: הודעה אחת "הגשם נתקע" (stalled), ואז שקט עד שהוא ממש קרוב או מעל הבית. ב-17.12
+    בין 06:30 ל-08:33 נשלחו 11 הודעות על קו גשם שעמד 4 עד 8 ק"מ מהבית.
+
 state["live"] = {"id", "kind", "t", "radar", "stage", "miss", "cancelled", "cancelled_at", "mkind", "src",
-                 "arr" (זמן ההגעה שנאמר לאחרונה), "until", "pend", "last_upd", "unclear", "close", "n_upd"}
+                 "arr" (זמן ההגעה שנאמר לאחרונה), "until", "pend", "last_upd", "unclear", "close", "n_upd",
+                 "late" (כמה פעמים נאמר "מאוחר"), "stalled", "delayed" (נאמר "מתעכב" ולא "כבר לא צפוי")}
 """
 from datetime import timedelta
 
 from . import learn, messages, telegram
 from .alerts import qualifies
-from .config import (CANCEL_REPEAT_MAX, CANCEL_REPEAT_WINDOW_MIN, EARLY_CANCEL_NEAR_KM, EARLY_CANCEL_WEAK_KM,
+from .config import (DELAY_EXPIRE_MIN, DELAY_NEAR_KM, STALL_NEAR_KM, CANCEL_REPEAT_MAX, CANCEL_REPEAT_WINDOW_MIN, EARLY_CANCEL_NEAR_KM, EARLY_CANCEL_WEAK_KM,
                      KIND_CHANGE_NEAR_KM, LIVE_AFTER_WINDOW_MIN, LIVE_CANCEL_FRAMES, LIVE_MAX_MIN, LIVE_TRACK_MAX_MIN,
                      DRIZZLE_DBZ, LIVE_OVERDUE_CANCEL_MIN, LIVE_OVERDUE_MIN, NC_MISS_P, UPD_GAP_MIN, UPD_OVERDUE_MAX_MIN, UPD_OVERDUE_MIN, UPD_MIN_SHIFT_MIN, UPD_REL_SHIFT, UPD_RESUME_MIN, UPD_URGENT_MIN)
 from .storage import parse_ts
@@ -69,6 +76,7 @@ def told(state, now):
         return None
     said = lv.get("said") or {}
     return {"t": lv.get("t"), "stage": lv.get("stage"), "kind": lv.get("mkind"), "cancelled": bool(lv.get("cancelled")),
+            "delayed": bool(lv.get("cancelled") and lv.get("delayed")), "stalled": bool(lv.get("stalled")),
             "cancelled_at": lv.get("cancelled_at") if lv.get("cancelled") else None, "upd": lv.get("last_upd"),
             "mid": lv.get("arr"), "lo": said.get("lo"), "hi": said.get("hi"), "conf": said.get("conf"),
             "close": bool(lv.get("close"))}
@@ -248,6 +256,8 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
                 return _sent(state, live, "close", now)
             return None
         rate_ok = _rate_ok(live, now)
+        if live.get("stalled"):
+            return None           # 5.0: כבר נאמר שהוא תקוע קרוב. מכאן רק "עד 4 ק"מ" או "יורד גשם"
         if res.get("unclear"):
             if live.get("unclear") or live.get("unclear_sent"):
                 return None       # כבר אמרנו "לא ברור" (פעם אחת להתראה): שקט עד שמתבהר
@@ -289,10 +299,16 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
             return "pending"
         if not urgent and not rate_ok:
             return "wait"
+        if d > 0 and live.get("late") and _stuck(res):
+            if _send(live, messages.stalled_message(now, radar_time, _nearest(res), arr[0]), send):
+                live["stalled"] = now.isoformat(timespec="seconds")
+                return _sent(state, live, "stalled", now, arr)
+            return None
         why = "urgent" if urgent else "update"
         # 4.1.4: "דחוף" כי הזמן שנאמר עבר והגשם מתעכב: הכותרת אומרת "מתעכב" (9.12 23:18 נכתב "מקדים" ו"מאוחר ב-29")
         head = "urgent_late" if urgent and d > 0 else why
         if _send(live, messages.update_message(head, now, radar_time, arr[0], old), send):
+            live["late"] = live.get("late", 0) + (d > 0)
             return _sent(state, live, why, now, arr)
         return None
     if (live.get("mkind") == "approach" and not live.get("cancelled") and not live.get("close")
@@ -317,15 +333,44 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
         live["miss"] = live.get("miss", 0) + 1
         live.pop("pend", None)
         if live["miss"] >= LIVE_CANCEL_FRAMES:
-            if _send(live, messages.live_cancel_message(radar_time, now), send):
+            # 5.0: "מתעכב" הוא ביטול רך: גשם שחוזר מקבל "שוב בדרך" או התראה חדשה, בדיוק כמו אחרי ביטול
+            late = _near(res, DELAY_NEAR_KM)
+            text = (messages.delayed_message(now, radar_time, _nearest(res), now + timedelta(minutes=DELAY_EXPIRE_MIN))
+                    if late else messages.live_cancel_message(radar_time, now))
+            if _send(live, text, send):
+                live["delayed"] = late
                 live["cancelled"] = True
                 live["cancelled_at"] = now.isoformat(timespec="seconds")
                 state["cancelled_alert"] = live["cancelled_at"]
                 state["cancels"] = (state.get("cancels") or [])[-5:] + [live["cancelled_at"]]
                 live["unclear"] = False
                 live["close"] = False
-                return _sent(state, live, "cancel", now)
+                return _sent(state, live, "delayed" if late else "cancel", now)
     return None
+
+
+def _nearest(res):
+    """המרחק לגשם הקרוב ביותר, גם חלש (15+ dBZ)"""
+    d = res.get("diag") or {}
+    v = [x for x in (d.get("nearest_km"), d.get("nearest15_km")) if x is not None]
+    return min(v) if v else None
+
+
+def _stuck(res):
+    """גשם ממשי (20+ dBZ), לא רק הד חלש, עד STALL_NEAR_KM"""
+    d = (res.get("diag") or {}).get("nearest_km")
+    return d is not None and d <= STALL_NEAR_KM
+
+
+def _near(res, km):
+    d = _nearest(res)
+    return d is not None and d <= km
+
+
+def stalled_hold(state, res):
+    """5.0: אחרי "נתקע" לא שולחים "בעוד דקות ספורות" או "ייתכן גשם חזק יותר" על אותו קו, רק "עד 4 ק"מ" ו"יורד גשם" """
+    live = state.get("live") or {}
+    return bool(live.get("stalled")) and res["stage"] in APPROACH and not live.get("cancelled")
 
 
 def _early_cancel_hold(live, res, now):

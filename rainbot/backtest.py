@@ -53,7 +53,8 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
     state = state if state is not None else {}
     rows = []
     t = start
-    timing, confidence = _opt("timing"), _opt("confidence")
+    timing, confidence, wave = _opt("timing"), _opt("confidence"), _opt("wave")
+    one_now = hasattr(alerts, "same_wave")       # 5.0: "יורד גשם" פעם אחת לכל גל
     cfg = importlib.import_module(f"{__package__}.config")
     age_aware = getattr(cfg, "AGE_AWARE_STAGE", False)
     near_kw = "near" in inspect.signature(alerts.send_decision).parameters
@@ -76,6 +77,11 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
             stability.track(state, res, t)
             if confidence:
                 res["conf"] = confidence.assess(res, lag, "ims")
+            iso, house = t.isoformat(timespec="seconds"), (res.get("diag") or {}).get("max_dbz_4km")
+            if one_now:
+                res["close_ok"] = alerts.close_two_frames(state, house, iso)
+            if wave:
+                wave.track(state, t, "ims", learn.point_wet(fields[-1]), house)
             sent, why = False, None
             if alerts.qualifies(res):
                 diag = res.get("diag") or {}
@@ -83,6 +89,11 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
                                "p": (res.get("nowcast") or {}).get("p")}} if near_kw else {}
                 go, why = alerts.send_decision(state, res["stage"], now, t.isoformat(timespec="seconds"),
                                                res.get("peak_dbz"), diag.get("max_dbz_4km"), **kw)
+                if go and one_now:
+                    if live.stalled_hold(state, res):
+                        go, why = False, "stalled"
+                    elif res["stage"] == "now":
+                        go, why = alerts.same_wave(state, why, res.get("peak_dbz")) or (go, why)
                 if go and res["stage"] != "now" and lag > getattr(cfg, "STALE_ALERT_MIN", 1e9):
                     go, why = False, "stale_frame"
                 sent = go
@@ -96,7 +107,11 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
                 live.remember(state, res, now, t.isoformat(timespec="seconds"), True)
             else:
                 upd = live.update(state, res, t, now, t.isoformat(timespec="seconds"), send=lambda *_: "ok")
-            alerts.update_state(state, res, now, t, sent)
+            if why == "same_wave":
+                state.pop("live", None)
+            alerts.update_state(state, res, now, t, sent, virtual="same_wave" if why == "same_wave" else False)
+            if wave and sent and res["stage"] == "now":
+                wave.said_now(state, now, t)
             alert_times = [learn.parse_ts(a["t"]) for a in state.get("alerts", [])]
             ev = learn.observe(state, fields[-1], t, alert_times)
             learn.record(state, res, t, sent)
