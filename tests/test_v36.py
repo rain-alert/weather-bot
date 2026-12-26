@@ -294,22 +294,6 @@ class CloseRainNearbyFrameTests(unittest.TestCase):
         self.assertEqual(len(sent), 1)
 
 
-class EdgeGuardTests(unittest.TestCase):
-    def test_off_by_default(self):
-        from rainbot import config
-        self.assertEqual(config.ETA_EDGE_GUARD, os.environ.get("ETA_EDGE_GUARD", "off"))
-
-    def test_cap_and_avg(self):
-        r = {"diag": {"upwind20_km": 8.6}, "motion": {"speed": 39.7, "consistent": True}}
-        from unittest import mock
-        with mock.patch.object(learn, "ETA_EDGE_GUARD", "cap"):
-            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), 8.6 / 39.7 * 60 + 15, places=3)
-            self.assertEqual(learn._edge_guard(dict(r), 20.0), 20.0)
-        with mock.patch.object(learn, "ETA_EDGE_GUARD", "avg"):
-            self.assertAlmostEqual(learn._edge_guard(dict(r), 57.0), (57.0 + 8.6 / 39.7 * 60) / 2, places=3)
-        with mock.patch.object(learn, "ETA_EDGE_GUARD", "off"):
-            self.assertEqual(learn._edge_guard(dict(r), 57.0), 57.0)
-
 
 class HeavyMidRainTests(unittest.TestCase):
     """3.6.1: 6.12 ערב. "מתחזק" ב-19:48 (47.6 dBZ), ואז רצועות של 49-51 dBZ ב-20:20 וב-20:51 בלי שום הודעה"""

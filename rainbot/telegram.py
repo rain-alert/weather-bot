@@ -136,17 +136,3 @@ def deliver(png_bytes, msg):
     r = send_telegram_photo(png_bytes, msg)
     return r if r != "fail" else send_telegram(msg)
 
-
-
-def edit_message(message_id, kind, message):
-    """3.2: עריכת הודעה קיימת (בלי צלצול). kind="photo" עורך את הכיתוב. מחזיר ok / maybe / fail.
-    3.5: הבוט כבר לא עורך התראות (עדכונים נשלחים כהודעות חדשות). נשאר לשימוש ידני בלבד"""
-    base = {"chat_id": config.TELEGRAM_CHAT_ID, "message_id": message_id, "parse_mode": "HTML"}
-    if kind == "photo":
-        if len(message) > 1000:
-            return "fail"
-        r = _post_telegram("editMessageCaption", "עדכון הודעה", json={**base, "caption": message}, timeout=(5, 20))
-    else:
-        r = _post_telegram("editMessageText", "עדכון הודעה",
-                           json={**base, "text": message, "disable_web_page_preview": True}, timeout=(5, 20))
-    return "fail" if r == "bad_html" else r

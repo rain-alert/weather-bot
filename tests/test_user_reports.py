@@ -83,35 +83,6 @@ class DryInStormTests(unittest.TestCase):
         self.assertEqual(state["learn"]["user_false"], 1)
 
 
-class RepairTests(unittest.TestCase):
-    def test_repair_29_11_state(self):
-        state = copy.deepcopy(SAVED_2911)
-        self.assertIsNotNone(learn.repair(state))
-        lr = state["learn"]
-        self.assertEqual([e["onset"] for e in lr["events"]], ["2026-11-29T17:43+02:00"])
-        self.assertEqual(lr["misses"], 1)
-        self.assertEqual(lr["user_false"], 0)
-        self.assertEqual(len(lr["samples"]), 2)            # הדגימה של 17:50 (מול 17:58) נמחקה
-        self.assertEqual(lr["last_event"]["onset"], "2026-11-29T17:43+02:00")
-
-    def test_repair_runs_once(self):
-        state = copy.deepcopy(SAVED_2911)
-        learn.repair(state)
-        after = copy.deepcopy(state)
-        self.assertIsNone(learn.repair(state))
-        self.assertEqual(state, after)
-
-    def test_repair_keeps_separate_rains(self):
-        state = copy.deepcopy(SAVED_2911)
-        state["learn"]["user"].insert(3, {"t": "2026-11-29T17:50:00+02:00", "kind": "dry"})
-        learn.repair(state)
-        self.assertEqual(len(state["learn"]["events"]), 2)
-        self.assertEqual(state["learn"]["misses"], 2)
-
-    def test_repair_on_empty_state(self):
-        self.assertIsNone(learn.repair({}))
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -136,18 +107,6 @@ class LullTests(unittest.TestCase):
         learn.user_report(state, "rain", self.T1)
         self.assertEqual(learn.user_report(state, "rain", self.T1 + timedelta(minutes=29)), "continued")
 
-    def test_repair_recounts_tonights_report_once(self):
-        state = {"alerts": [{"t": "2026-11-30T19:22:04+02:00"}, {"t": "2026-11-30T19:42:06+02:00"}]}
-        learn.user_report(state, "rain", self.T1)
-        st = state["learn"]
-        st["user"].append({"t": "2026-11-30T20:03:03+02:00", "kind": "rain", "evaluated": True,
-                           "same_as": "2026-11-30T19:34:08+02:00"})
-        st["repaired"] = 1
-        self.assertEqual(learn.repair(state), "גשם חדש 20:03")
-        self.assertEqual([e["onset"][11:16] for e in st["events"]], ["19:34", "20:03"])
-        self.assertNotIn("same_as", st["user"][-1])
-        self.assertIsNone(learn.repair(state))
-
 
 class EveningSummaryTests(unittest.TestCase):
     """30.11: הסיכום אמר "ההתראה הראשונה יצאה 41 דק' לפני" - ההתראה של 19:22 נספרה לגשם של 20:03"""
@@ -169,17 +128,6 @@ class EveningSummaryTests(unittest.TestCase):
         lines = learn.summary_lines(self.evening())
         self.assertTrue(any("19:34" in x and "12 דק'" in x for x in lines))
         self.assertTrue(any("20:03" in x and "פספוס" in x for x in lines))
-
-    def test_repair_fixes_saved_lead(self):
-        state = self.evening()
-        lr = state["learn"]
-        lr["events"][-1]["alert_lead"] = 41
-        lr["misses"] -= 1
-        lr["repaired"] = 2
-        state["alerts"] = [{"t": a.isoformat()} for a in self.ALERTS]
-        self.assertEqual(learn.repair(state), "התראה לגשם 20:03")
-        self.assertIsNone(lr["events"][-1]["alert_lead"])
-        self.assertIsNone(learn.repair(state))
 
 
 class UndoTests(unittest.TestCase):
@@ -215,14 +163,6 @@ class UndoTests(unittest.TestCase):
         state = {}
         learn.user_report(state, "rain", self.T1 - timedelta(hours=13))
         self.assertEqual(learn.undo_report(state, self.T1), "nothing")
-
-    def test_repair_undoes_2353_once(self):
-        state = {}
-        learn.user_report(state, "rain", self.T1)
-        state["learn"]["repaired"] = 3
-        self.assertEqual(learn.repair(state), "ביטול 'גשם' 23:53")
-        self.assertEqual(state["learn"]["events"], [])
-        self.assertIsNone(learn.repair(state))
 
     def test_telegram_word(self):
         from rainbot import feedback

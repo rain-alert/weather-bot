@@ -58,10 +58,9 @@ class NoEditTests(unittest.TestCase):
 
     def test_updates_never_edit(self):
         rp = Replay(res(mid=40))
-        with mock.patch.object(telegram, "edit_message") as edit:
-            for mid in (38, 15, 12):
-                rp.frame(res(mid=mid))
-            edit.assert_not_called()
+        self.assertFalse(hasattr(telegram, "edit_message"))     # 5.0: העריכה הוסרה לגמרי
+        for mid in (38, 15, 12):
+            rp.frame(res(mid=mid))
         self.assertTrue(rp.sent)
         self.assertTrue(all(reply_to == 11 for reply_to, _ in rp.sent))
 

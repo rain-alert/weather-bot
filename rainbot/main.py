@@ -12,9 +12,9 @@ import numpy as np
 import requests
 
 from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, sources, stability,
-               storage, telegram, thresholds, timing)
+               storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
-from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RADAR_STALE_SWITCH_MIN, RESUME_NEARBY,
+from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
@@ -40,8 +40,7 @@ def _quick_diag(fields, frames, now):
 
 def get_radar(session, now, keep=True):
     """מחזיר (שדות, פריימים, None) או (None, None, הודעת שגיאה).
-    3.2: שני מקורות. הראשי (RADAR_PRIMARY, ברירת מחדל RainViewer) משמש כל עוד הוא תקין ולא ישן
-    מהשני ביותר מ-RADAR_STALE_SWITCH_MIN דקות; אחרת המכ"ם השני"""
+    שני מקורות, והבחירה ביניהם ב-sources.choose"""
     RADAR_INFO.clear()
     got = {"rainviewer": get_rainviewer(session, now)}
     if IMS_RADAR_ENABLED and isinstance(session, requests.Session):
@@ -110,6 +109,8 @@ class Sender:
 
 
 def run(dry_run=False, png=None, save_frames=None):
+    """ריצה אחת. 5.0: כל שלב בפונקציה משלו: collect -> analyze_frame -> decide -> deliver -> learn_from_frame ->
+    extra_messages -> publish"""
     if not dry_run:
         missing = [n for n in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID") if not getattr(telegram.config, n)]
         if missing:
@@ -120,57 +121,17 @@ def run(dry_run=False, png=None, save_frames=None):
     state = storage.load_state()
     if learn.restore_from_status(state, os.path.join(STATE_DIR, "published_status.json")):
         print("הלמידה שוחזרה מ-status.json")
-    fixed = learn.repair(state)
-    if fixed:
-        print(f"תיקון הלמידה: {fixed}")
-    fixed = learn.repair_2dec(state)
-    if fixed:
-        print(f"תיקון הלמידה (2.12): {fixed}")
-    fb = None
-    if not dry_run:     # 3.2: הדיווחים שלך מטלגרם ("גשם" / "יבש")
-        fb = feedback.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])
-        if fb:
-            print(f"דיווחים מטלגרם: {fb}")
-        fam = family.poll(state, now, [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])])
-        if fam:     # 30.11: כפתור "יורד גשם" של המשפחה. בלוג רק התוצאות, בלי קודים
-            print(f"דיווחי משפחה: {fam}")
-            fb = (fb or []) + [("family", x) for x in fam]
-    with requests.Session() as session:
-        fields, frames, radar_err = get_radar(session, now, keep=not dry_run)
-        fc = forecast.get_forecast(session, state, now)
-        gauge = ims.fetch_gauge(session, now)
-    fsum = forecast.summary(fc, now)
+    fb = None if dry_run else read_reports(state, now)
+    d = collect(state, now, dry_run)
     out = Sender(dry_run)
-    health = alerts.radar_health(state, radar_err is None, now)
+    health = alerts.radar_health(state, d["err"] is None, now)
     if not dry_run:
-        system_notices(state, out, now, radar_err is None)
+        system_notices(state, out, now, d["err"] is None)
+    if d["err"]:
+        return no_radar(state, now, d, out, health, dry_run)
 
-    # ---------------------------------------------------------- אין מכ"ם
-    if radar_err:
-        print(f"שגיאה בקבלת נתוני מכ\"ם: {radar_err}")
-        if health == "down":
-            d = out.text("radar_down", messages.radar_down_message(storage.parse_ts(state.get("radar_fail_since")),
-                                                                    radar_err))
-            alerts.mark_health(state, "down", d in DELIVERED)
-        summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar_err": radar_err,
-                   "fc_prob": (fsum or {}).get("prob"), "ims_mm": (gauge or {}).get("mm"), "extra": out.sent}
-        print(json.dumps(summary, ensure_ascii=False))
-        if not dry_run:
-            storage.save_state(state)
-            storage.append_history(summary)
-            radar_time = storage.parse_ts(state.get("last_radar"))
-            storage.write_status(None, {}, state, radar_time, now, sources_status(False, None, fsum, gauge))
-        # תקלת מכ"ם היא מצב צפוי שהבוט מטפל בו בעצמו (נרשם בלוג ובדשבורד, והודעה בטלגרם אחרי
-        # RADAR_DOWN_ALERT_MIN דקות). לא מסמנים את הריצה כנכשלת, כדי שתקלה רגעית אצל RainViewer
-        # לא תשלח מייל "Run failed" מ-GitHub
-        return 0
-
-    # ---------------------------------------------------------- ניתוח
     messages.set_source(RADAR_INFO.get("src") or "rainviewer")
-    times = [f["time"] for f in frames]
-    radar_time = datetime.fromtimestamp(times[-1], TZ)
-    radar_iso = radar_time.isoformat(timespec="seconds")
-    age_min = (now - radar_time).total_seconds() / 60.0
+    radar_time, radar_iso = d["time"], d["iso"]
     if older_frame(state, radar_time, RADAR_INFO.get("src")):
         # 4.1.1: המכ"ם החזיר פריים ישן מזה שכבר נותח (7.12 13:32: 13:15 אחרי 13:20). לא מנתחים אחורה בזמן
         summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar": radar_iso, "hold": "old_frame",
@@ -180,118 +141,205 @@ def run(dry_run=False, png=None, save_frames=None):
             storage.save_state(state)
             storage.append_history(summary)
         return 0
-    lp = learn.params(state)["system"]
-    res = analyze(fields, times, spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
-    learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
-    if AGE_AWARE_STAGE:
-        timing.apply_age(res, age_min)   # 4.0: השלב לפי הזמן שנשאר מעכשיו (המכ"ם מגיע באיחור של 7-15 דק')
-    alerts.apply_sources(res, fc, gauge, radar_time, RADAR_INFO.get("cmp"), state)
-    alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
-    stability.track(state, res, radar_time)   # 3.5: מהירות חריגה, וזמן הגעה שקופץ בין פריימים
-    res["conf"] = confidence.assess(res, age_min, RADAR_INFO.get("src") or "rainviewer")   # 4.0: ביטחון בזמן
-    if not dry_run:
-        sources.track(state, RADAR_INFO.get("cmp"), RADAR_INFO.get("src"))
-    raw = fields[-1]
-
+    res = analyze_frame(state, d, dry_run)
     if health == "up":
         alerts.mark_health(state, "up", out.text("radar_up", messages.radar_up_message(radar_time)) in DELIVERED)
 
-    sent = False
-    stage = res["stage"]
-    png_bytes = None
-    delivery, hold, sent_why = None, None, None
-    if stage is None:
-        hold = "no_rain"
-    elif not alerts.qualifies(res):
-        hold = "low_score"
-    else:
-        diag = res.get("diag") or {}
-        go, why = alerts.send_decision(state, stage, now, radar_iso, res.get("peak_dbz"), diag.get("max_dbz_4km"),
-                                       near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
-                                                     "p": (res.get("nowcast") or {}).get("p")})
-        if go and why == "escalation" and alerts.age_only_repeat(res, state, radar_iso):
-            # 4.0.2: השלב עלה רק כי הפריים התיישן, והפריים הזה כבר נבדק בריצה קודמת: בלי מידע חדש אין החמרה.
-            # ב-7.12 11:15 נשלחה "מיידית" על פריים 11:05 שב-11:12 היה "מוקדמת"
-            go, why = False, "same_frame"
-        if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
-            go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
-        if go and stage != "now" and age_min > STALE_ALERT_MIN:
-            go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
-        if go and backup_unconfirmed(res, RADAR_INFO.get("src"), state, radar_iso):
-            go, why = False, "backup_unconfirmed"
-        msg = messages.build_message(res, radar_time, now, gauge, why)
-        if dry_run:
-            print(msg)
-            print(f"[dry-run] לפי המצב השמור ההתראה {'הייתה נשלחת' if go else 'לא הייתה נשלחת'} ({why})")
-            hold = "dry_run"
-        elif not go:
-            hold = why
-        else:
-            png_bytes = render_png(raw, res, radar_time)
-            delivery = telegram.deliver(png_bytes, msg)
-            sent = delivery != "fail"
-            sent_why, hold = (why, None) if sent else (None, "send_failed")
-            res["sent_why"] = sent_why
-
-    # ---------------------------------------------------------- הודעה חיה (3.2)
+    act = decide_and_send(state, res, d, now, dry_run)
     live_act = None
-    if not dry_run:
-        if sent:
+    if not dry_run:       # הודעה חיה (3.2)
+        if act["sent"]:
             live.remember(state, res, now, radar_iso, True)
         else:
-            live_act = live.update(state, res, radar_time, now, radar_iso, gauge)
-
-    # ---------------------------------------------------------- למידה (3.2)
-    learn_ev, verify_s, thr_ch = None, None, None
+            live_act = live.update(state, res, radar_time, now, radar_iso, d["gauge"])
+    learned = {} if dry_run else learn_from_frame(state, res, d, now, act["sent"])
+    extra_messages(state, res, d, now, act["sent"], out)
+    save_pictures(res, d, act, png, save_frames, dry_run)
+    summary = summary_row(state, res, d, now, act, live_act, learned, fb, out)
+    print(json.dumps(summary, ensure_ascii=False))
     if not dry_run:
-        alert_times = [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
-        if sent and stage != "now":       # 1.12: "יורד גשם עכשיו" אינה התראה מראש
-            alert_times.append(now)
-        learn_ev = learn.observe(state, raw, radar_time, alert_times)
-        learn.record(state, res, radar_time, sent)
-        # 3.2: למידה מכל פריים - גם מגשם חלש ורחוק (בודק את התנועה של לפני 30 דקות מול עכשיו)
-        verify_s = learn.verify_step(state, raw, radar_time, res.get("motion"))
-        thr_ch = thresholds.step(state, res, radar_time, learn.point_wet(raw))   # 3.3: הספים לומדים
+        publish(state, res, d, now, act, summary)
+    return 0
 
-    # ---------------------------------------------------------- הודעות נוספות (3.1)
-    if not sent and alerts.rain_end_decision(state, res, now):
-        end_msg = "\n".join([messages.rain_end_message(fsum)] + learn.summary_lines(state))
+
+def read_reports(state, now):
+    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ולחיצות המשפחה (30.11). בלוג רק התוצאות, בלי קודים"""
+    alert_times = lambda: [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
+    fb = feedback.poll(state, now, alert_times())
+    if fb:
+        print(f"דיווחים מטלגרם: {fb}")
+    fam = family.poll(state, now, alert_times())
+    if fam:
+        print(f"דיווחי משפחה: {fam}")
+        fb = (fb or []) + [("family", x) for x in fam]
+    if fb:
+        # 2.12: דיווח "גשם" שהגיע באיחור מוחק מקרה "התראת שווא" של אותו זמן מלמידת הספים
+        thresholds.drop_rainy_negatives(state)
+        if any(x[1] in ("onset", "radar_already") for x in fb):
+            wave.reported(state, now)
+    return fb
+
+
+def collect(state, now, dry_run=False):
+    """כל הנתונים של הריצה: מכ"ם, תחזית, מד גשם"""
+    with requests.Session() as session:
+        fields, frames, err = get_radar(session, now, keep=not dry_run)
+        fc = forecast.get_forecast(session, state, now)
+        gauge = ims.fetch_gauge(session, now)
+    d = {"fields": fields, "frames": frames, "err": err, "fc": fc, "fsum": forecast.summary(fc, now), "gauge": gauge}
+    if not err:
+        d["times"] = [f["time"] for f in frames]
+        d["time"] = datetime.fromtimestamp(d["times"][-1], TZ)
+        d["iso"] = d["time"].isoformat(timespec="seconds")
+        d["age"] = (now - d["time"]).total_seconds() / 60.0
+    return d
+
+
+def no_radar(state, now, d, out, health, dry_run):
+    """אין אף מכ"ם. זה מצב צפוי שהבוט מטפל בו בעצמו (נרשם בלוג ובדשבורד, והודעה בטלגרם אחרי
+    RADAR_DOWN_ALERT_MIN דקות). הריצה לא מסומנת כנכשלת, כדי שתקלה רגעית לא תשלח מייל "Run failed" מ-GitHub"""
+    print(f"שגיאה בקבלת נתוני מכ\"ם: {d['err']}")
+    if health == "down":
+        sent = out.text("radar_down", messages.radar_down_message(storage.parse_ts(state.get("radar_fail_since")),
+                                                                 d["err"]))
+        alerts.mark_health(state, "down", sent in DELIVERED)
+    summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar_err": d["err"],
+               "fc_prob": (d["fsum"] or {}).get("prob"), "ims_mm": (d["gauge"] or {}).get("mm"), "extra": out.sent}
+    print(json.dumps(summary, ensure_ascii=False))
+    if not dry_run:
+        storage.save_state(state)
+        storage.append_history(summary)
+        storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
+                             sources_status(False, None, d["fsum"], d["gauge"]))
+    return 0
+
+
+def analyze_frame(state, d, dry_run=False):
+    """הניתוח, וכל התיקונים שאחריו: כיול שנלמד, גיל הפריים, מקורות נוספים, יציבות וביטחון"""
+    lp = learn.params(state)["system"]
+    res = analyze(d["fields"], d["times"], spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
+    learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
+    if AGE_AWARE_STAGE:
+        timing.apply_age(res, d["age"])   # 4.0: השלב לפי הזמן שנשאר מעכשיו (המכ"ם מגיע באיחור של 7-15 דק')
+    alerts.apply_sources(res, d["fc"], d["gauge"], d["time"], RADAR_INFO.get("cmp"), state)
+    alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
+    stability.track(state, res, d["time"])   # 3.5: מהירות חריגה, וזמן הגעה שקופץ בין פריימים
+    res["conf"] = confidence.assess(res, d["age"], RADAR_INFO.get("src") or "rainviewer")   # 4.0: ביטחון בזמן
+    if not dry_run:
+        sources.track(state, RADAR_INFO.get("cmp"), RADAR_INFO.get("src"))
+        wave.track(state, d["time"], RADAR_INFO.get("src"), learn.point_wet(d["fields"][-1]),
+                   (res.get("diag") or {}).get("max_dbz_4km"))
+    return res
+
+
+def decide(state, res, d, now):
+    """האם לשלוח התראה על הפריים הזה: (שולחים?, סיבה)"""
+    stage, diag = res["stage"], res.get("diag") or {}
+    go, why = alerts.send_decision(state, stage, now, d["iso"], res.get("peak_dbz"), diag.get("max_dbz_4km"),
+                                   near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
+                                         "p": (res.get("nowcast") or {}).get("p")})
+    if go and why == "escalation" and alerts.age_only_repeat(res, state, d["iso"]):
+        # 4.0.2: השלב עלה רק כי הפריים התיישן, והפריים הזה כבר נבדק בריצה קודמת: בלי מידע חדש אין החמרה.
+        # ב-7.12 11:15 נשלחה "מיידית" על פריים 11:05 שב-11:12 היה "מוקדמת"
+        go, why = False, "same_frame"
+    if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
+        go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
+    if go and stage != "now" and d["age"] > STALE_ALERT_MIN:
+        go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
+    if go and backup_unconfirmed(res, RADAR_INFO.get("src"), state, d["iso"]):
+        go, why = False, "backup_unconfirmed"
+    return go, why
+
+
+def decide_and_send(state, res, d, now, dry_run):
+    """מחזיר {"sent", "delivery", "hold", "why", "png"}"""
+    act = {"sent": False, "delivery": None, "hold": None, "why": None, "png": None}
+    if res["stage"] is None:
+        act["hold"] = "no_rain"
+        return act
+    if not alerts.qualifies(res):
+        act["hold"] = "low_score"
+        return act
+    go, why = decide(state, res, d, now)
+    msg = messages.build_message(res, d["time"], now, d["gauge"], why)
+    if dry_run:
+        print(msg)
+        print(f"[dry-run] לפי המצב השמור ההתראה {'הייתה נשלחת' if go else 'לא הייתה נשלחת'} ({why})")
+        act["hold"] = "dry_run"
+    elif not go:
+        act["hold"] = why
+    else:
+        act["png"] = render_png(d["fields"][-1], res, d["time"])
+        act["delivery"] = telegram.deliver(act["png"], msg)
+        act["sent"] = act["delivery"] != "fail"
+        act["why"], act["hold"] = (why, None) if act["sent"] else (None, "send_failed")
+        res["sent_why"] = act["why"]
+    return act
+
+
+def learn_from_frame(state, res, d, now, sent):
+    """למידה (3.2): מה קרה בפועל מול מה שנחזה"""
+    raw, radar_time = d["fields"][-1], d["time"]
+    alert_times = [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
+    if sent and res["stage"] != "now":       # 1.12: "יורד גשם עכשיו" אינה התראה מראש
+        alert_times.append(now)
+    event = learn.observe(state, raw, radar_time, alert_times)
+    learn.record(state, res, radar_time, sent)
+    # 3.2: למידה מכל פריים - גם מגשם חלש ורחוק (בודק את התנועה של לפני 30 דקות מול עכשיו)
+    sample = learn.verify_step(state, raw, radar_time, res.get("motion"))
+    return {"learn": event, "verify": sample,
+            "thr": thresholds.step(state, res, radar_time, learn.point_wet(raw))}   # 3.3: הספים לומדים
+
+
+def extra_messages(state, res, d, now, sent, out):
+    """הודעות נוספות (3.1): הגשם נגמר, זיהוי מוקדם, צפוי גשם בשעות הקרובות"""
+    if sent:
+        return
+    if alerts.rain_end_decision(state, res, now):
+        end_msg = "\n".join([messages.rain_end_message(d["fsum"])] + learn.summary_lines(state))
         delivered = out.text("rain_end", end_msg) in DELIVERED
         alerts.mark_rain_end(state, now, delivered)
         if delivered:
             learn.mark_reported(state)
-    elif not sent and alerts.watch_decision(state, res, now):
-        if out.text("watch", messages.watch_message(res, radar_time, now)) in DELIVERED:
+    elif alerts.watch_decision(state, res, now):
+        if out.text("watch", messages.watch_message(res, d["time"], now)) in DELIVERED:
             state["last_watch"] = now.isoformat(timespec="seconds")
-    elif not sent and alerts.headsup_decision(state, fsum, now, res):
-        if out.text("headsup", messages.headsup_message(fsum)) in DELIVERED:
+    elif alerts.headsup_decision(state, d["fsum"], now, res):
+        if out.text("headsup", messages.headsup_message(d["fsum"])) in DELIVERED:
             state["last_headsup"] = now.isoformat(timespec="seconds")
 
-    # ---------------------------------------------------------- תמונות ונתונים לבדיקה
+
+def save_pictures(res, d, act, png, save_frames, dry_run):
+    """תמונות ונתונים לבדיקה: של כל התראה, ושל חשד לפספוס"""
+    raw, sent = d["fields"][-1], act["sent"]
     suspicious = (not sent) and res["diag"]["raw20_10km"] >= SUSPICIOUS_MIN_CELLS
-    meta = {"radar": radar_iso, "stage": stage, "src": res["src"], "sent": sent, "v": VERSION}
+    meta = {"radar": d["iso"], "stage": res["stage"], "src": res["src"], "sent": sent, "v": VERSION}
     if png:
         with open(png, "wb") as f:
-            f.write(render_png(raw, res, radar_time))
+            f.write(render_png(raw, res, d["time"]))
     if save_frames:
-        storage.save_snapshot(save_frames, fields, times, meta)
+        storage.save_snapshot(save_frames, d["fields"], d["times"], meta)
     if not dry_run and (sent or suspicious):
         os.makedirs(OUT_DIR, exist_ok=True)
-        base = f"{'alert' if sent else 'suspicious'}_{radar_time:%Y%m%d_%H%M}"
+        base = f"{'alert' if sent else 'suspicious'}_{d['time']:%Y%m%d_%H%M}"
         with open(os.path.join(OUT_DIR, base + ".png"), "wb") as f:
-            f.write(png_bytes or render_png(raw, res, radar_time))
-        storage.save_snapshot(os.path.join(OUT_DIR, base + ".npz"), fields, times, meta)
+            f.write(act["png"] or render_png(raw, res, d["time"]))
+        storage.save_snapshot(os.path.join(OUT_DIR, base + ".npz"), d["fields"], d["times"], meta)
 
-    m = res["motion"]
-    summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar": radar_iso,
-               "rain_cells": res["rain_cells"], "stage": stage, "src": res["src"], "eta": res["eta"],
+
+def summary_row(state, res, d, now, act, live_act, learned, fb, out):
+    """שורת ה-JSON של הריצה (הלוג, history.jsonl, והמדד הרשמי)"""
+    m, fsum, gauge = res["motion"], d["fsum"], d["gauge"]
+    summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar": d["iso"],
+               "rain_cells": res["rain_cells"], "stage": res["stage"], "src": res["src"], "eta": res["eta"],
                "score": res["score"],
                "speed": round(m["speed"], 1) if m else None,
                "heading": round(math.degrees(math.atan2(m["vx"], m["vy"])) % 360) if m else None,
-               **res["diag"], "cell": res["cell_dbg"], "sent": sent, "hold": hold, "sent_why": sent_why,
+               **res["diag"], "cell": res["cell_dbg"], "sent": act["sent"], "hold": act["hold"],
+               "sent_why": act["why"],
                "trend": res.get("trend"), "boost": res.get("boost"), "fc_agree": res.get("forecast_agree"),
                "fc_prob": (fsum or {}).get("prob"), "ims_mm": (gauge or {}).get("mm"),
-               "frames": len(frames),
+               "frames": len(d["frames"]),
                # 3.2: חיזוי לנקודה - סיכוי, טווח זמן ההתחלה, ומספר האזורים עם תנועה מקומית
                "nc": ({k: res["nowcast"][k] for k in ("p", "eta", "eta_mid", "dur", "blocks")}
                       if res.get("nowcast") else None),
@@ -304,10 +352,10 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["ims_cmp"] = RADAR_INFO["cmp"]
     if live_act:
         summary["live"] = live_act
-    if learn_ev:
-        summary["learn"] = learn_ev
-    if verify_s:
-        summary["verify"] = verify_s
+    if learned.get("learn"):
+        summary["learn"] = learned["learn"]
+    if learned.get("verify"):
+        summary["verify"] = learned["verify"]
     if res.get("thr_sig"):
         summary["sig"] = res["thr_sig"]
     if res.get("nearby_veto"):
@@ -326,36 +374,41 @@ def run(dry_run=False, png=None, save_frames=None):
         summary["eta_mid"] = res["eta_mid"]
     if res.get("rv_rejected"):
         summary["rv_rej"] = True               # 3.4: RainViewer לבד, בלי אישור בפריים שני
-    if thr_ch:
-        summary["thr"] = thr_ch
+    if learned.get("thr"):
+        summary["thr"] = learned["thr"]
     if fb:
         summary["user"] = fb
     if res.get("learn_scale") not in (None, 1.0):
         summary["scale"] = res["learn_scale"]
     if out.sent:
         summary["extra"] = out.sent
-    if delivery and delivery != "ok":
-        summary["delivery"] = delivery
-    print(json.dumps(summary, ensure_ascii=False))
+    if act["delivery"] and act["delivery"] != "ok":
+        summary["delivery"] = act["delivery"]
+    return summary
 
-    if not dry_run:
-        try:      # 4.0: שכבות המכ"ם לאתר (המכ"ם שנותח, עם זמני המדידה)
-            state["_frames_pub"] = dict(storage.write_overlays(fields, times), src=RADAR_INFO.get("src"))
-        except (OSError, ValueError) as e:
-            print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
-        alerts.update_state(state, res, now, radar_time, sent, delivery, virtual=(hold == "user_rain"))
-        alerts.remember_rv(state, RADAR_INFO.get("cmp"))
-        if storm_weather(res):
-            state["storm_seen"] = now.isoformat(timespec="seconds")
-        state["last_radar"] = radar_iso
-        state["last_radar_src"] = RADAR_INFO.get("src")
-        state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
-                              "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
-        storage.save_state(state)
-        storage.append_history(summary)
-        storage.write_status(res, summary, state, radar_time, now,
-                             sources_status(True, age_min, fsum, gauge), alerts.qualifies(res))
-    return 0
+
+def publish(state, res, d, now, act, summary):
+    """שומר את המצב, הלוג, ומה שהאתר מציג"""
+    radar_time, radar_iso = d["time"], d["iso"]
+    try:      # 4.0: שכבות המכ"ם לאתר (המכ"ם שנותח, עם זמני המדידה)
+        state["_frames_pub"] = dict(storage.write_overlays(d["fields"], d["times"]), src=RADAR_INFO.get("src"))
+    except (OSError, ValueError) as e:
+        print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
+    virtual = act["hold"] == "user_rain"
+    alerts.update_state(state, res, now, radar_time, act["sent"], act["delivery"], virtual=virtual)
+    if res["stage"] == "now" and (act["sent"] or virtual):
+        wave.said_now(state, now, radar_time)
+    alerts.remember_rv(state, RADAR_INFO.get("cmp"))
+    if storm_weather(res):
+        state["storm_seen"] = now.isoformat(timespec="seconds")
+    state["last_radar"] = radar_iso
+    state["last_radar_src"] = RADAR_INFO.get("src")
+    state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
+                          "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
+    storage.save_state(state)
+    storage.append_history(summary)
+    storage.write_status(res, summary, state, radar_time, now,
+                         sources_status(True, d["age"], d["fsum"], d["gauge"]), alerts.qualifies(res))
 
 
 def system_notices(state, out, now, radar_ok):
