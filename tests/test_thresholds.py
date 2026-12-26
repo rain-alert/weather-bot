@@ -170,12 +170,10 @@ class PersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             config.STATUS_DIR = d
             try:
-                status = storage.write_status(None, {}, st, T, T, {})
+                storage.write_status(None, {}, st, T, T, {})
             finally:
                 config.STATUS_DIR = old
-            path = os.path.join(d, "s.json")
-            with open(path, "w") as f:
-                json.dump(status, f)
+            path = os.path.join(d, "learning.json")      # 5.0: הגיבוי המלא בקובץ נפרד
             new = {}
             self.assertTrue(learn.restore_from_status(new, path))
         self.assertEqual(thresholds.current(new), thresholds.current(st))

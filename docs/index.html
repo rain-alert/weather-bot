@@ -7,10 +7,13 @@
 <meta name="theme-color" content="#1e3a8a">
 <title>גשם בגבעת שמואל</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3C11 11 7 15.5 7 20a9 9 0 0 0 18 0c0-4.5-4-9-9-17z' fill='%232563eb'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="app.css?v=4.1.5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="גשם בגבעה">
+<link rel="stylesheet" href="vendor/fonts/rubik.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css?v=5.0">
 <script>
 // ערכת הנושא נקבעת לפני הציור, בלי הבהוב
 try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -97,17 +100,19 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       <section class="card info span2" aria-labelledby="h-info">
         <h2 id="h-info">איך זה עובד</h2>
         <details>
-          <summary>שלבי ההתראה</summary>
+          <summary>שלבי ההתראה, וסיכוי לגשם</summary>
           <dl>
             <div><dt><span class="badge">זיהוי מוקדם</span></dt><dd>מערכת גשם גדולה בדרך, אבל עוד רחוקה (45 עד 90 דקות).</dd></div>
             <div><dt><span class="badge early">בדרך</span></dt><dd>גשם צפוי להגיע בעוד כ-20 עד 45 דקות (מעכשיו, אחרי שמתחשבים בגיל תמונת המכ״ם).</dd></div>
             <div><dt><span class="badge imminent">קרוב</span></dt><dd>גשם צפוי להגיע בעוד פחות מ-20 דקות.</dd></div>
             <div><dt><span class="badge now">עכשיו</span></dt><dd>יש גשם מעל הגבעה או ממש לידה.</dd></div>
           </dl>
+          <p>הסיכוי מכויל לפי מה שקרה בפועל מאז 29.11: כשכתוב 50%, ירד גשם בערך בחצי מהפעמים. מתחת ל-60% כתוב ״ייתכן״.</p>
         </details>
         <details>
           <summary>מאיפה הנתונים</summary>
           <p>הבוט בודק כל 5 דקות את מכ״ם השירות המטאורולוגי (המקור הראשי), מזהה גשם שמתקרב לגבעת שמואל ושולח הודעה בטלגרם. RainViewer משמש רק כגיבוי, כשמכ״ם השירות לא זמין. התחזית של המודלים היא דעה שנייה בלבד. הדף מתעדכן לבד כל דקה.</p>
+          <p>המצב בראש הדף הוא מה שהבוט קבע לפי הגשם עצמו ולפי ההודעה האחרונה בטלגרם, ולכן הוא תמיד אותו דבר כמו בטלפון.</p>
           <p>תמונת המכ״ם מתפרסמת כ-7 דקות אחרי שנמדדה. הבוט מחשב את התנועה לפי זמן המדידה, ואת זמן ההגעה מעכשיו. לכן ליד כל זמן מופיע גם גיל התמונה.</p>
           <p>התחזית ל-5 ימים מגיעה מ-<a href="https://open-meteo.com" lang="en">Open-Meteo</a> ולא משפיעה על ההתראות.</p>
         </details>
@@ -206,7 +211,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
 <nav class="bottom" aria-label="ניווט ראשי (טלפון)"><div class="tabs" data-nav></div></nav>
 <footer id="ver"></footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript כדי להציג את מצב הבוט, המכ״ם והתחזית.</p></noscript>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="app.js?v=4.1.9"></script>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js?v=5.0"></script>
 </body>
 </html>

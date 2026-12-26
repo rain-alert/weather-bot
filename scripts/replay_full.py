@@ -160,6 +160,7 @@ def replay(tree, rows, status, start="", end="9", messages=()):
     forecast.get_forecast = lambda *a, **k: None
     forecast.summary = lambda *a, **k: {"ok": True, "prob": cur["row"].get("fc_prob"), "mm_3h": 0.0, "next_rain": None}
     ims.fetch_gauge = lambda *a, **k: None
+    ims.fetch_last_hour = lambda *a, **k: {}
     verify.step = lambda *a, **k: None
     feedback.poll, family.poll = poll_reports, lambda *a, **k: []
     telegram.deliver = deliver

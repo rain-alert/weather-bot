@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "4.2.5-beta"
+VERSION = "5.0-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -332,6 +332,9 @@ HEADSUP_AFTER_ALERT_H = 3     # לא אחרי התראת מכ"ם (כבר יוד�
 IMS_TOKEN = os.environ.get("IMS_TOKEN") or None
 IMS_STATION = os.environ.get("IMS_STATION", "54")    # 54 = בית דגן, כ-6 ק"מ מהגבעה
 IMS_STATION_NAMES = {"54": "בית דגן"}
+# 5.0: מדידות כל 10 דקות מכל התחנות, קובץ ציבורי בלי מפתח. רק נרשם ומוצג, לא משנה התראות (אין היסטוריה לבדוק מולה)
+IMS_LAST_HOUR = "https://ims.gov.il/sites/default/files/ims_data/xml_files/imslasthour.xml"
+GAUGE_STATIONS = {"BET DAGAN": "בית דגן", "TEL AVIV COAST": "חוף תל אביב", "HAKFAR HAYAROK": "הכפר הירוק"}
 IMS_URL = "https://api.ims.gov.il/v1/envista/stations/{station}/data/latest"
 IMS_MAX_AGE_MIN = 30
 
@@ -388,3 +391,4 @@ STALL_NEAR_KM = 8.5          # דחייה שנייה כשהגשם קרוב כל 
 MAYBE_P = 0.60               # סיכוי מכויל נמוך מזה: "ייתכן"
 # (הסיכוי שהחיזוי לנקודה נתן, כמה פעמים באמת ירד) 29.11-17.12
 CHANCE_CAL = ((0.0, 0.18), (0.05, 0.20), (0.2, 0.42), (0.6, 0.51), (0.75, 0.59), (0.85, 0.79), (0.95, 0.95), (1.0, 0.96))
+LIGHT_USER_KEEP = 80         # כמה דיווחים מופיעים בקובץ המצב של האתר

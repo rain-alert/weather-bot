@@ -1,4 +1,5 @@
-// 4.1: האתר החדש - עכשיו, תחזית, טלגרם, היסטוריה וסטטיסטיקה (נעולה). קובץ אחד, בלי ספריות מלבד Leaflet
+// 5.0: האתר מציג את המצב שהבוט קבע (status.now) ולא מרכיב אותו בעצמו. הסטטיסטיקה מהמדד הרשמי (season).
+// 4.1: עכשיו, תחזית, טלגרם, היסטוריה וסטטיסטיקה (נעולה). הספריות והפונטים אצלנו, ב-vendor/
 'use strict';
 
 // ------------------------------------------------------------------ כתובות ועזרים
@@ -29,7 +30,17 @@ const store = {
 };
 const median = a => { const s = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
-const STAGE = {early: ['גשם בדרך', 'יש זמן להתכונן'], imminent: ['מגיע בקרוב', 'הגשם כבר קרוב, כדאי להתארגן'], now: ['יורד עכשיו', 'יש גשם באזור הגבעה']};
+// המצב שהבוט קבע -> [כותרת, משפט, השלב בסרגל]
+const STATE = {
+  now: ['יורד עכשיו', 'יש גשם מעל הגבעה או ממש לידה', 'now'],
+  imminent: ['מגיע בקרוב', 'הגשם כבר קרוב, כדאי להתארגן', 'imminent'],
+  early: ['גשם בדרך', 'יש זמן להתכונן', 'early'],
+  stalled: ['הגשם נתקע קרוב', 'הוא נע לאט מאוד, ולכן השעה היא רק הערכה גסה. תגיע הודעה כשהוא יתקרב עד 4 ק״מ או יתחיל לרדת.', 'early'],
+  delayed: ['הגשם מתעכב', 'עדיין יש גשם קרוב, אבל כרגע הוא לא מתקדם ישר אלינו. ייתכן שיחלוף ליד.', 'early'],
+  watch: ['שקט, זיהוי מוקדם', '', 'quiet'],
+  quiet: ['שקט', '', 'quiet'],
+  blind: ['המכ״ם לא זמין', '', null]
+};
 const SHORT = {early: 'בדרך', imminent: 'קרוב', now: 'עכשיו'};
 const ORDER = ['quiet', 'early', 'imminent', 'now'];
 const CONF = {high: 'ביטחון בזמן: גבוה', medium: 'ביטחון בזמן: בינוני', low: 'ביטחון בזמן: נמוך'};
@@ -124,13 +135,11 @@ async function loadStatus() {
 
 const facts = list => list.map(f => `<div><dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd></div>`).join('');
 
-// 4.1.1: ההתראה האחרונה כפי שנאמרה בטלגרם (status.told): בתוקף, לא בוטלה, על גשם בדרך
-const toldActive = s => !!(s && s.told && !s.told.cancelled && s.told.kind && s.told.stage !== 'now');
-function toldEta(t) {
-  if (t.kind === 'nearby') return {nearby: true};
-  if (!t.mid) return null;
-  const mid = Date.parse(t.mid);
-  return {mid, lo: t.lo ? Date.parse(t.lo) : mid, hi: t.hi ? Date.parse(t.hi) : mid, close: t.close, conf: t.conf};
+// זמן ההגעה מ-status.now: אותו זמן בדיוק כמו בהודעה או בעדכון האחרון בטלגרם
+function etaOf(e) {
+  if (!e) return null;
+  if (e.nearby) return {nearby: true};
+  return e.mid ? {mid: Date.parse(e.mid), lo: Date.parse(e.lo), hi: Date.parse(e.hi), close: e.close, conf: e.conf} : null;
 }
 
 // 4.1: זמן ההגעה כספירה לאחור חיה (מתעדכנת כל 15 שניות, בלי לחכות לבוט), לפי ההתראה האחרונה שנשלחה
@@ -151,85 +160,61 @@ function drawEta() {
   }
   $('etaRow').hidden = false;
   // מתי נשלחה ההתראה בטלגרם, כדי שיהיה ברור שזו אותה התראה שקיבלת לטלפון
-  const al = ((S && S.alerts) || []).filter(a => a.stage !== 'now' && Date.now() - Date.parse(a.t) < 3 * 3600e3);
-  const last = al[al.length - 1];
-  const upd = S && S.told && S.told.upd && !S.told.cancelled ? ` · עודכן ב-${hm(new Date(S.told.upd))}` : '';
-  $('sentLine').textContent = last ? `התראה נשלחה לטלגרם ב-${hm(new Date(last.t))}${upd} · הספירה מתעדכנת לבד` : '';
-  $('sentLine').hidden = !last;
+  const n = (S && S.now) || {};
+  $('sentLine').textContent = n.told_at ? `התראה נשלחה לטלגרם ב-${hm(new Date(n.told_at))}${n.upd ? ` · עודכן ב-${hm(new Date(n.upd))}` : ''} · הספירה מתעדכנת לבד` : '';
+  $('sentLine').hidden = !n.told_at;
 }
 setInterval(drawEta, 15000);
 
+// בקובץ מצב של 4.2 (עד הריצה הראשונה של 5.0) אין now
+const nowOf = s => s.now || {state: s.stage || (s.radar_down_since ? 'blind' : 'quiet')};
 function renderNow(s) {
   ETA = null;
-  const age = Math.max(0, Math.round((Date.now() - Date.parse(s.updated)) / 60000));
-  const stale = age > 25;
-  $('facts').hidden = true;
+  const age = Math.max(0, Math.round((Date.now() - Date.parse(s.updated)) / 60000)), stale = age > 25;
+  const n = nowOf(s), st = STATE[n.state] ? n.state : 'quiet', [title, sub, step] = STATE[st];
+  const fc = s.sources && s.sources.forecast, at = t => hm(new Date(t));
   $('liveTxt').textContent = stale ? `לא מעודכן · ${ago(age)}` : `עודכן ${ago(age)}`;
   $('srcLine').textContent = stale ? 'לא מעודכן' : (s.src === 'cell' ? 'תא גשם מקומי' : s.src === 'system' ? 'מערכת גשם מהים' : 'הבוט פעיל');
-  const fc = s.sources && s.sources.forecast;
+  const f = [], fcFact = () => { if (fc && fc.ok && fc.prob != null) f.push(['סיכוי לגשם, 3 שעות', fc.prob + '%']); };
   if (stale) {
-    setState('stale', 'הבוט לא מעודכן', `העדכון האחרון היה ${ago(age)}. בדוק את cron-job.org ואת GitHub Actions.`);
-  } else if (!s.stage && s.radar_down_since) {
-    setState('stale', 'המכ״ם לא זמין', `אין תמונת מכ״ם מאז ${hm(new Date(s.radar_down_since))}, ולכן כרגע אי אפשר לזהות גשם מתקרב. הבוט ימשיך לבד כשהמכ״ם יחזור.`);
-    if (fc && fc.ok && fc.prob != null) { $('facts').innerHTML = facts([['סיכוי לגשם לפי תחזית, 3 שעות', fc.prob + '%']]); $('facts').hidden = false; }
-  } else if (!s.stage && toldActive(s)) {
-    // 4.1.1: בפריים הזה אין זיהוי, אבל ההתראה שנשלחה בטלגרם עדיין בתוקף (לא בוטלה): מציגים אותה, כמו בטלפון
-    const t = s.told;
-    setState(t.stage || 'early', STAGE[t.stage || 'early'][0], 'לפי ההתראה האחרונה בטלגרם. בפריים האחרון הגשם לא זוהה, הבוט ממשיך לעקוב.');
-    ETA = toldEta(t);
-  } else if (!s.stage) {
-    const ended = s.rain_ended_at && Date.now() - Date.parse(s.rain_ended_at) < 3 * 3600e3 ? ` הגשם הפסיק ב-${hm(new Date(s.rain_ended_at))}.` : '';
-    const cx = s.told && s.told.cancelled && s.told.cancelled_at ? ` ההתראה מ-${hm(new Date(s.told.t))} בוטלה ב-${hm(new Date(s.told.cancelled_at))}.` : '';
-    setState('quiet', 'שקט', (s.nearest15_km == null ? 'אין גשם בטווח הסריקה.'
-      : `אין התראה. הגשם הקרוב ביותר במרחק ${Math.round(s.nearest15_km)} ק״מ.`) + ended + cx);
-    let f = [];
-    if (fc && fc.ok && fc.prob != null) {
-      f.push(['סיכוי לגשם, 3 שעות', fc.prob + '%']);
-      if (fc.next_rain) f.push(['גשם צפוי בתחזית', hm(new Date(fc.next_rain))]);
+    // בלי נתונים עדכניים לא מציגים מצב ישן כאילו הוא נכון
+    setState('stale', 'הבוט לא מעודכן', `העדכון האחרון היה ${ago(age)}, ולכן אי אפשר לדעת מה המצב עכשיו. בדוק את cron-job.org ואת GitHub Actions.`);
+  } else if (st === 'blind') {
+    setState('stale', title, `אין תמונת מכ״ם${s.radar_down_since ? ' מאז ' + at(s.radar_down_since) : ''}, ולכן כרגע אי אפשר לזהות גשם מתקרב. הבוט ימשיך לבד כשהמכ״ם יחזור.`);
+    fcFact();
+  } else if (st === 'quiet' || st === 'watch') {
+    const w = s.watch, ended = s.rain_ended_at && Date.now() - Date.parse(s.rain_ended_at) < 3 * 3600e3 ? ` הגשם הפסיק ב-${at(s.rain_ended_at)}.` : '';
+    const cx = n.cancelled_at ? ` ההתראה מ-${at(n.told_at)} בוטלה ב-${at(n.cancelled_at)}.` : '';
+    let text = (s.nearest15_km == null ? 'אין גשם בטווח הסריקה.' : `אין התראה. הגשם הקרוב ביותר במרחק ${Math.round(s.nearest15_km)} ק״מ.`) + ended + cx;
+    if (st === 'watch' && w && Array.isArray(w.eta)) {
+      const base = s.radar ? Date.parse(s.radar) : Date.now(), [lo, hi] = w.eta.map(x => Math.max(Date.now(), base + x * 60000));
+      text = `מערכת גשם גדולה מתקרבת מהים. אם תמשיך כך, תגיע בין ${hm(new Date(lo))} ל-${hm(new Date(hi))}.`;
+      f.push(['עוצמה', w.peak_dbz ? lvl(w.peak_dbz) : '-'], ['מרחק', w.front_km == null ? '-' : Math.round(w.front_km) + ' ק״מ']);
     }
-    // מעקב: מערכת גשם גדולה במרחק 45-90 דקות, עוד לפני התראה
-    const w = s.watch;
-    if (w && Array.isArray(w.eta)) {
-      const radarAge = s.radar ? (Date.now() - Date.parse(s.radar)) / 60000 : 0, [lo, hi] = w.eta.map(x => Math.max(0, Math.round(x - radarAge)));
-      setState('quiet', 'שקט, זיהוי מוקדם', `מערכת גשם גדולה מתקרבת מהים. היא צפויה להגיע בעוד ${lo} עד ${hi} דקות, בין ${hm(new Date(Date.now() + lo * 60000))} ל-${hm(new Date(Date.now() + hi * 60000))}.`);
-      f = [['עוצמה', w.peak_dbz ? lvl(w.peak_dbz) : '-'], ['מרחק', w.front_km == null ? '-' : Math.round(w.front_km) + ' ק״מ'], ...f];
-    }
-    if (f.length) { $('facts').innerHTML = facts(f); $('facts').hidden = false; }
+    setState('quiet', title, text);
+    fcFact();
+    if (fc && fc.ok && fc.next_rain) f.push(['גשם צפוי בתחזית', at(fc.next_rain)]);
   } else {
-    setState(s.stage, STAGE[s.stage][0], STAGE[s.stage][1]);
-    const f = [['ודאות', conf(s.score)], ['עוצמה', s.peak_dbz ? lvl(s.peak_dbz) : '-']];
-    const arr = s.arrival;
-    if (s.stage !== 'now' && toldActive(s) && toldEta(s.told)) {
-      // 4.1.1: אותו זמן בדיוק כמו בהודעה/בעדכון האחרון בטלגרם (גם כשהפריים הנוכחי אומר משהו קצת אחר)
-      ETA = toldEta(s.told);
-    } else if (s.stage !== 'now' && arr && arr.mid) {
-      // 4.0: אותו זמן ואותו טווח כמו בהודעה בטלגרם (אחרי גיל תמונת המכ״ם). 4.1: ספירה לאחור חיה
-      ETA = {mid: Date.parse(arr.mid), lo: Date.parse(arr.lo), hi: Date.parse(arr.hi), close: arr.close, conf: s.conf};
-    } else if (s.stage !== 'now' && arr && arr.nearby) {
-      ETA = {nearby: true};
-    } else if (s.stage !== 'now' && Array.isArray(s.eta)) {
-      const base = s.radar ? Date.parse(s.radar) : Date.now();
-      ETA = {lo: base + s.eta[0] * 60000, hi: base + s.eta[1] * 60000, mid: base + (s.eta[0] + s.eta[1]) * 30000};
-    }
-    if (s.stage !== 'now') {
-      f.push(['מגיע מכיוון', s.heading == null ? '-' : DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]],
-             ['מהירות', s.speed ? s.speed + ' קמ״ש' : '-'], ['מרחק', s.front_km == null ? '-' : Math.round(s.front_km) + ' ק״מ']);
-    }
-    const nc = s.nowcast;
-    if (s.stage !== 'now' && nc && nc.p != null) {
-      f.push(['סיכוי שיירד אצלך', Math.round(nc.p * 100) + '%']);
-      if (nc.dur) f.push(['משך צפוי', nc.dur >= 60 ? 'יותר משעה' : 'כ-' + Math.max(5, Math.round(nc.dur / 5) * 5) + ' דק׳']);
-    }
+    const maybe = s.chance != null && s.chance < .6 && (st === 'early' || st === 'imminent');
+    setState(step, maybe ? 'ייתכן גשם' : title, sub + (st === 'now' && n.since ? `. התחיל ב-${at(n.since)}` : ''));
+    ETA = etaOf(n.eta);
+    if (s.home_dbz) f.push(['עוצמה', lvl(s.home_dbz)]);
     const TR = {up: 'מתחזק', down: 'נחלש', steady: 'יציב'};
     if (TR[s.intensity_trend]) f.push(['מגמה', TR[s.intensity_trend]]);
-    if (fc && fc.ok && fc.prob != null) f.push(['סיכוי לגשם, 3 שעות', fc.prob + '%']);
-    const BOOST = {forecast: 'תחזית מזג אוויר', ims: 'תחנת מדידה'};
-    if (BOOST[s.boost]) f.push(['אושר גם לפי', BOOST[s.boost]]);
-    if (s.forecast_agree != null) f.push(['תחזית מזג אוויר', s.forecast_agree ? 'מאשרת' : 'לא מאשרת']);
-    $('facts').innerHTML = facts(f);
-    $('facts').hidden = false;
+    if (st !== 'now') {
+      if (s.chance != null) f.push(['סיכוי שיירד אצלך', Math.round(s.chance * 20) * 5 + '%']);
+      const km = s.front_km ?? s.nearest15_km, dur = s.nowcast && s.nowcast.dur;
+      if (km != null) f.push(['מרחק', Math.round(km) + ' ק״מ']);
+      if (s.heading != null) f.push(['מגיע מכיוון', DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]]);
+      if (s.speed) f.push(['מהירות', s.speed + ' קמ״ש']);
+      if (dur && s.stage) f.push(['משך צפוי', dur >= 60 ? 'יותר משעה' : 'כ-' + Math.max(5, Math.round(dur / 5) * 5) + ' דק׳']);
+    }
+    if (s.score != null) f.push(['ודאות', maybe ? conf(Math.min(s.score, 2)) : conf(s.score)]);
+    fcFact();
   }
-  const warn = s.radar_down_since && s.stage ? `המכ״ם לא זמין מאז ${hm(new Date(s.radar_down_since))}. הבוט ממשיך לפי מקורות אחרים ככל שאפשר.` : '';
+  $('facts').innerHTML = facts(f);
+  $('facts').hidden = !f.length;
+  const warn = !stale && s.ims_down_since && st !== 'blind' ? `המכ״ם הישראלי לא עונה מאז ${at(s.ims_down_since)}. הבוט עובד עם מכ״ם הגיבוי, וזמני ההגעה פחות מדויקים.` : '';
   $('warn').textContent = warn; $('warn').hidden = !warn;
   renderSources(s);
   const rAge = s.radar ? Math.max(0, Math.round((Date.now() - Date.parse(s.radar)) / 60000)) : null;
@@ -254,7 +239,9 @@ function renderSources(s) {
   let h = '';
   if ('radar' in src) h += row('מכ״ם גשם', r, r && r.age_min != null ? `תמונה ${esc(ago(Math.round(r.age_min)))}` : 'תקין');
   if ('forecast' in src) h += row('תחזית מזג אוויר', f, f && f.prob != null ? `${esc(f.prob)}% לגשם${f.mm_3h ? ` · ${esc(f.mm_3h)} מ״מ` : ''}` : 'תקין');
-  if ('ims' in src) h += row('תחנת השירות המטאורולוגי', i, i ? `${i.station ? esc(i.station) + ' · ' : ''}${esc(i.mm_10min ?? 0)} מ״מ ב-10 דק׳` : '');
+  if (i && i.gauges) {
+    for (const [name, g] of Object.entries(i.gauges)) h += row(`מד גשם ${name}`, i, `${esc(g.mm)} מ״מ ב-10 דק׳ · ${esc(g.mm_h)} בשעה`);
+  } else if (i) h += row('תחנת השירות המטאורולוגי', i, i ? `${i.station ? esc(i.station) + ' · ' : ''}${esc(i.mm_10min ?? 0)} מ״מ ב-10 דק׳` : '');
   const st = s.src_stats;
   if (st) {
     const pct = v => v == null ? '-' : Math.round(v * 100) + '%';
@@ -655,55 +642,63 @@ const Stats = {
     }
     if (S) this.render(S);
   },
-  render(s) {
-    const L = s.learning || {}, ev = (L.events || []).filter(e => e.onset).sort((a, b) => Date.parse(a.onset) - Date.parse(b.onset));
-    const warned = ev.filter(e => e.alert_lead != null), errs = ev.filter(e => e.err_med != null);
-    const within = errs.filter(e => Math.abs(e.err_med) <= 10).length;
-    const u = L.user || [], rainRep = u.filter(x => x.kind === 'rain');
+  async season() {
+    if (!this.seed) try { this.seed = await (await fetch('season.json')).json(); } catch (e) { this.seed = null; }
+    return this.seed;
+  },
+  async render(s) {
+    // 5.0: המדד הרשמי. הגלים עד 26.12 ב-season.json, ומאז מה שהבוט צובר ב-status.season
+    const seed = await this.season() || {eras: [], cards: []}, now = s.season || {cards: [], waves: 0};
+    const cards = seed.cards.concat((now.cards || []).map(c => ({...c, v: '5.0'}))).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+    const warned = cards.filter(c => c.lead != null), errs = cards.filter(c => c.err2 != null);
+    const sum = k => seed.eras.reduce((n, e) => n + e[k], 0) + (now[{wrong_cancels: 'wrong'}[k] || k] || 0);
+    const total = (seed.eras.reduce((n, e) => n + e.waves, 0) + (now.waves || 0)) || cards.length;
+    const md = (list, k) => median(list.map(c => c[k] == null ? null : Math.abs(c[k])));
     const kpi = (v, l) => `<div class="kpi"><b>${bdi(v)}</b><span>${esc(l)}</span></div>`;
-    let h = `<section class="card"><h2>דיוק ואיחורים <span class="sub">כל גלי הגשם שהבוט מדד (${ev.length})</span><button class="btn ghost" type="button" id="lockAgain" style="margin-inline-start:auto;font-size:.8rem;padding:5px 11px">נעל</button></h2><div class="kpis">` +
-      kpi(ev.length ? `${warned.length}/${ev.length}` : '-', 'גלים עם התראה מראש') +
-      kpi(median(warned.map(e => e.alert_lead)) != null ? median(warned.map(e => e.alert_lead)) + ' דק׳' : '-', 'זמן התראה מראש (חציון)') +
-      kpi(median(errs.map(e => Math.abs(e.err_med))) != null ? '±' + Math.round(median(errs.map(e => Math.abs(e.err_med)))) + ' דק׳' : '-', 'טעות בזמן ההגעה (חציון)') +
-      kpi(errs.length ? Math.round(within / errs.length * 100) + '%' : '-', 'מהגלים בטעות של עד 10 דק׳') +
-      kpi(median(errs.map(e => e.err_med)) != null ? signed(median(errs.map(e => e.err_med))) : '-', 'נטייה: מוקדם או מאוחר מהנאמר') +
-      kpi(L.false_alarms ?? '-', 'התראות שווא (לפי המכ״ם)') +
-      kpi(L.misses ?? '-', 'פספוסים') +
-      kpi(L.user_false ?? '-', 'התראות שווא שדיווחת') +
-      '</div></section>';
-    h += `<section class="card"><h2>טעות בזמן ההגעה לפי גל <span class="sub">מעל הקו: הגשם הגיע מאוחר מהנאמר. מתחת: מוקדם</span></h2><div class="chart">${errChart(errs)}</div></section>`;
-    h += `<section class="card"><h2>כמה זמן מראש הגיעה ההתראה</h2><div class="chart">${leadChart(ev)}</div></section>`;
+    const mins = v => v == null ? '-' : v + ' דק׳';
+    let h = `<section class="card"><h2>דיוק ואיחורים <span class="sub">${total} גלי גשם מאז 29.11</span><button class="btn ghost" type="button" id="lockAgain" style="margin-inline-start:auto;font-size:.8rem;padding:5px 11px">נעל</button></h2><div class="kpis">` +
+      kpi(`${warned.length}/${cards.length}`, 'גלים עם התראה מראש') +
+      kpi(mins(md(warned, 'lead')), 'זמן התראה מראש (חציון)') +
+      kpi('±' + mins(md(errs, 'err2')), 'טעות השעה בהודעה האחרונה (חציון)') +
+      kpi('±' + mins(md(cards, 'err1')), 'טעות השעה בהודעה הראשונה (חציון)') +
+      kpi(errs.length ? Math.round(errs.filter(c => Math.abs(c.err2) <= 10).length / errs.length * 100) + '%' : '-', 'מהגלים בטעות של עד 10 דק׳') +
+      kpi(`${sum('false')}/${sum('alerts')}`, 'התראות שווא') +
+      kpi(sum('repeats'), 'הודעות ״יורד גשם״ כפולות') +
+      kpi(sum('wrong_cancels'), 'ביטולים שגויים') + '</div></section>';
+    const live = {v: '5.0', waves: now.waves || 0, warned: (now.cards || []).filter(c => c.lead != null).length, lead_med: md(now.cards || [], 'lead'), err1_med: md(now.cards || [], 'err1'),
+      err2_med: md(now.cards || [], 'err2'), alerts: now.alerts || 0, false: now.false || 0, repeats: now.repeats || 0, wrong_cancels: now.wrong || 0};
+    h += `<section class="card"><h2>השוואה בין גרסאות</h2><div class="tablewrap"><table class="acc"><caption class="sr">לכל גרסה: כמה גלים הוזהרו, זמן מראש, טעות, ושגיאות</caption>
+      <thead><tr><th scope="col">גרסה</th><th scope="col">הוזהרו</th><th scope="col">מראש</th><th scope="col">טעות ראשונה</th><th scope="col">טעות אחרונה</th><th scope="col">שווא</th><th scope="col">כפילויות</th><th scope="col">ביטולים שגויים</th></tr></thead><tbody>` +
+      seed.eras.concat(live).reverse().map(e => `<tr><td>${bdi(e.v)}</td>` + (e.waves || e.alerts ? `<td>${bdi(e.warned + '/' + e.waves)}</td><td>${esc(mins(e.lead_med))}</td><td>${esc(mins(e.err1_med))}</td><td>${esc(mins(e.err2_med))}</td><td>${bdi(e.false + '/' + e.alerts)}</td><td>${esc(e.repeats)}</td><td>${esc(e.wrong_cancels)}</td>`
+        : '<td colspan="7">עוד לא ירד גשם מאז העדכון</td>') + '</tr>').join('') + '</tbody></table></div></section>';
+    const recent = cards.slice(-30);
+    h += `<section class="card"><h2>טעות בזמן ההגעה לפי גל <span class="sub">30 האחרונים. מעל הקו: הגשם הגיע מאוחר מהנאמר. מתחת: מוקדם</span></h2><div class="chart">${errChart(recent.filter(c => c.err2 != null))}</div></section>`;
+    h += `<section class="card"><h2>כמה זמן מראש הגיעה ההתראה <span class="sub">30 הגלים האחרונים</span></h2><div class="chart">${leadChart(recent)}</div></section>`;
     const cls = e => e == null ? '' : Math.abs(e) <= 7 ? 'good' : Math.abs(e) <= 15 ? 'mid' : 'bad';
-    const BY = {user: 'הדיווח שלך', radar: 'מכ״ם 2.5 ק״מ', radar4: 'מכ״ם 4 ק״מ', family: 'המשפחה'};
+    const said = e => e == null ? '-' : Math.abs(e) < 1 ? 'בזמן' : `${Math.abs(e)} דק׳ ${e > 0 ? 'מאוחר מהנאמר' : 'מוקדם מהנאמר'}`;
     h += `<section class="card"><h2>כל הגלים</h2><div class="tablewrap"><table class="acc"><caption class="sr">לכל גל: מתי התחיל, כמה זמן מראש נשלחה התראה, וכמה טעה זמן ההגעה</caption>
-      <thead><tr><th scope="col">התחלת הגשם</th><th scope="col">התראה מראש</th><th scope="col">טעות בזמן</th><th scope="col">בתוך הטווח</th><th scope="col">נמדד לפי</th></tr></thead><tbody>` +
-      ev.slice().reverse().map(e => {
-        const d = new Date(e.onset);
-        const err = e.err_med == null ? '-' : Math.abs(e.err_med) < 1 ? 'בזמן' : `${Math.round(Math.abs(e.err_med))} דק׳ ${e.err_med > 0 ? 'מאוחר מהנאמר' : 'מוקדם מהנאמר'}`;
-        return `<tr><td>${esc(dayName(d))} ${bdi(hm(d))}</td><td>${e.alert_lead == null ? 'בלי התראה' : bdi(e.alert_lead + ' דק׳')}</td><td class="${cls(e.err_med)}">${esc(err)}</td>` +
-          `<td>${e.inside == null ? '-' : Math.round(e.inside * 100) + '%'}</td><td>${esc(BY[e.by] || e.by || '-')}</td></tr>`;
+      <thead><tr><th scope="col">התחלת הגשם</th><th scope="col">התראה מראש</th><th scope="col">טעות בהודעה האחרונה</th><th scope="col">גרסה</th><th scope="col">נמדד לפי</th></tr></thead><tbody>` +
+      cards.slice().reverse().map(c => {
+        const d = new Date(c.t);
+        return `<tr><td>${esc(dayName(d))} ${bdi(hm(d))}</td><td>${c.lead == null ? 'בלי התראה' : bdi(c.lead + ' דק׳')}</td><td class="${cls(c.err2)}">${esc(said(c.err2))}</td><td>${bdi(c.v)}</td><td>${c.by === 'user' ? 'דיווח' : 'מכ״ם 2.5 ק״מ'}</td></tr>`;
       }).join('') + '</tbody></table></div></section>';
-    const st = s.src_stats || {}, P = L.params || {}, th = (L.thr && L.thr.values) || {};
-    const lags = rainRep.map(x => x.radar_lag).filter(x => x != null);
+    const st = s.src_stats || {}, L = s.learning || {}, u = L.user || [], ap = L.applied || {}, th = L.thr || {};
     const kv = list => `<dl class="kv">${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl>`;
+    const scale = a => a ? ['s', 'm', 'l'].map(k => '×' + (+a[k]).toFixed(2)).join(' · ') : '-';
     h += `<section class="card"><h2>איחור הנתונים והלמידה</h2>` + kv([
       ['מכ״ם השירות: מגיע אחרי המדידה', st.ims && st.ims.lag != null ? '~' + Math.round(st.ims.lag) + ' דק׳' : '-'],
-      ['RainViewer: מגיע אחרי המדידה', st.rainviewer && st.rainviewer.lag != null ? '~' + Math.round(st.rainviewer.lag) + ' דק׳' : '-'],
-      ['RainViewer מסכים עם מכ״ם השירות', st.rainviewer && st.rainviewer.agree != null ? Math.round(st.rainviewer.agree * 100) + '%' : '-'],
+      ['מכ״ם השירות: עונה', st.ims && st.ims.ok != null ? Math.round(st.ims.ok * 100) + '% מהבדיקות' : '-'],
       ['גיל תמונת המכ״ם עכשיו', s.age_min != null ? Math.round(s.age_min) + ' דק׳' : '-'],
-      ['המכ״ם ראה גשם לפני הדיווח שלך (חציון)', lags.length ? Math.round(median(lags)) + ' דק׳' : '-'],
-      ['דיווחי גשם שלך / של המשפחה', `${rainRep.filter(x => x.src !== 'family').length} / ${rainRep.filter(x => x.src === 'family').length}`],
-      ['מקדם זמן שנלמד: מערכות מהים', P.system && P.system.eta_scale != null ? '×' + P.system.eta_scale.toFixed(2) : '-'],
-      ['מקדם זמן שנלמד: תאים מקומיים', P.cell && P.cell.eta_scale != null ? '×' + P.cell.eta_scale.toFixed(2) : '-'],
+      ['דיווחי גשם שלך / של המשפחה', ['', 'family'].map(k => u.filter(x => x.kind === 'rain' && (x.src === 'family') === !!k).length).join(' / ')],
+      ['תיקון הזמן שמוחל, מערכות (עד 20, 20–45, 45+ דק׳)', scale(ap.system)],
+      ['תיקון הזמן שמוחל, תאים (עד 20, 20–45, 45+ דק׳)', scale(ap.cell)],
       ['סף ״גשם באזור״ שנלמד', th.nearby_dbz != null ? Math.round(th.nearby_dbz) + ' dBZ' : '-'],
       ['סף חיזוי לנקודה שנלמד', th.solo_p != null ? Math.round(th.solo_p * 100) + '%' : '-']
-    ]) + '<p class="fc-note">זה מסך נעילה, לא הצפנה: האתר סטטי והנתונים האלה נמצאים גם בקובץ המצב הציבורי של הבוט. אין בהם שמות או מיקומים.</p></section>';
+    ]) + '<p class="fc-note">גל = גשם עד 2.5 ק״מ מהבית אחרי 30 דקות יבשות. התראת שווא = לא ירד גשם עד 30 דקות אחרי סוף הטווח שנאמר. זה מסך נעילה, לא הצפנה: הנתונים האלה נמצאים גם בקובץ המצב הציבורי. אין בהם שמות או מיקומים.</p></section>';
     $('stats').innerHTML = h;
     $('lockAgain').onclick = () => { this.ok = false; try { sessionStorage.removeItem('statsOk'); } catch (e) {} $('pin').value = ''; this.show(); };
   }
 };
-const signed = v => Math.abs(v) < 1 ? 'בזמן' : `${Math.round(Math.abs(v))} דק׳ ${v > 0 ? 'מאוחר' : 'מוקדם'}`;
-
 function barChart(vals, labels, {signed: sg = false, unit = 'דק׳', color = 'var(--accent)', title}) {
   if (!vals.length) return '<p class="none">אין עדיין מספיק נתונים.</p>';
   const W = 420, H = 190, L = 32, R = 6, Tp = 10, B = 24;
@@ -722,9 +717,9 @@ function barChart(vals, labels, {signed: sg = false, unit = 'דק׳', color = 'v
   });
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" style="direction:ltr">${g}</svg>`;
 }
-const evLabel = e => { const d = new Date(e.onset); return new Intl.DateTimeFormat('he-IL', {timeZone: TZ, day: 'numeric', month: 'numeric'}).format(d) + ' ' + hm(d); };
-const errChart = errs => barChart(errs.map(e => e.err_med), errs.map(evLabel), {signed: true, title: 'טעות בזמן ההגעה לכל גל, בדקות'});
-const leadChart = ev => barChart(ev.map(e => e.alert_lead ?? 0), ev.map(evLabel), {title: 'כמה דקות לפני הגשם נשלחה התראה, לכל גל'});
+const evLabel = e => { const d = new Date(e.t); return new Intl.DateTimeFormat('he-IL', {timeZone: TZ, day: 'numeric', month: 'numeric'}).format(d) + ' ' + hm(d); };
+const errChart = errs => barChart(errs.map(e => e.err2), errs.map(evLabel), {signed: true, title: 'טעות בזמן ההגעה לכל גל, בדקות'});
+const leadChart = ev => barChart(ev.map(e => e.lead ?? 0), ev.map(evLabel), {title: 'כמה דקות לפני הגשם נשלחה התראה, לכל גל'});
 
 // ------------------------------------------------------------------ מכ״ם
 function initMap() {
@@ -764,10 +759,10 @@ function initMap() {
   };
   const loadJs = u => new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = u; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); });
   async function vectorBase() {
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'; document.head.appendChild(css);
-    await loadJs('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js');
-    await loadJs('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js');
-    try { await maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', false); } catch (e) {}
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/maplibre-gl.css'; document.head.appendChild(css);
+    await loadJs('vendor/maplibre-gl.js');
+    await loadJs('vendor/leaflet-maplibre-gl.js');
+    try { await maplibregl.setRTLTextPlugin(new URL('vendor/mapbox-gl-rtl-text.min.js', location.href).href, false); } catch (e) {}
     const st = await (await fetch('https://tiles.openfreemap.org/styles/' + BM.vector)).json();
     const he = ['coalesce', ['get', 'name:he'], ['get', 'name']];
     // בלי מגיני כבישים ובלי קווי גבול (גם הקו הירוק)

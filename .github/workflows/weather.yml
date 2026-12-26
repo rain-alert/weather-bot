@@ -40,11 +40,12 @@ jobs:
           key: rain-state-${{ github.run_id }}
           restore-keys: rain-state-
 
-      # 3.2: גיבוי הלמידה מה-status.json שפורסם (אם ה-cache נמחק, הבוט משחזר ממנו את מה שלמד)
+      # 3.2: גיבוי הלמידה שפורסם (אם ה-cache נמחק, הבוט משחזר ממנו את מה שלמד). 5.0: learning.json, ואם עוד אין
+      # כזה: status.json של 4.2
       - name: Restore learning backup
         run: |
           mkdir -p state
-          git fetch -q --depth=1 origin status && git show FETCH_HEAD:status.json > state/published_status.json || true
+          git fetch -q --depth=1 origin status && (git show FETCH_HEAD:learning.json || git show FETCH_HEAD:status.json) > state/published_status.json || true
 
       - name: Run bot
         env:

@@ -24,7 +24,7 @@ import numpy as np
 
 from . import verify
 from .cards import _card_onset, _close_wave, card_lines, mark_reported, summary_lines, wave_note  # noqa: F401
-from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_DRY_MIN,
+from .config import (CELL_EDGE_ETA, ETA_SEED_BUCKETS, IMMINENT_MIN, LIGHT_USER_KEEP, LEARN_BUCKET_PRIOR_N, LEARN_BUCKETS, LEARN_DRY_MIN,
                      LEARN_FALSE_AFTER_MIN, LEARN_MATCH_MIN, LEARN_MAX_SAMPLES, LEARN_MIN_SAMPLES, LEARN_PRIOR_N,
                      LEARN_ROT_PRIOR_N, LEARN_ROT_RANGE, LEARN_SCALE_RANGE, LEARN_SEED, LEARN_SPREAD_RANGE,
                      LEARN_WINDOW_MIN, NC_HIT_KM, NC_MIN_P, ONSET_CONFIRM_MIN, ONSET_KM, SPREAD_DAYS,
@@ -425,17 +425,36 @@ def public(state):
     return out
 
 
+def light(state):
+    """5.0: מה שהאתר מציג מהלמידה: הדיווחים, הכיול שמוחל בפועל, והספים"""
+    lr = state.get("learn")
+    if not lr:
+        return None
+    from . import thresholds
+    keep = ("t", "kind", "src", "radar_lag")
+    lead = {name: lo for lo, _hi, name in LEARN_BUCKETS}
+    ps = params(state)
+    applied = {"system": {b: round(blend_scale(state, m), 2) for b, m in lead.items()},
+               "cell": {b: round(scale_for(ps["cell"], m), 2) for b, m in lead.items()}}
+    return {"user": [{k: u[k] for k in keep if u.get(k) is not None} for u in lr.get("user") or []
+                     if not u.get("undone")][-LIGHT_USER_KEEP:],
+            "applied": applied, "thr": thresholds.current(state)}
+
+
 def restore_from_status(state, path):
-    """אם הלמידה חסרה במצב (cache נמחק), משחזרים אותה מ-status.json שפורסם"""
+    """אם הלמידה חסרה במצב (cache נמחק), משחזרים אותה מהקובץ שפורסם (5.0: learning.json, לפני כן status.json)"""
     if (state.get("learn") or {}).get("params"):
         return False
     try:
         with open(path) as f:
-            saved = json.load(f).get("learning")
+            pub = json.load(f)
+            saved = pub.get("learning")
     except (OSError, ValueError, AttributeError):
         return False
     if not isinstance(saved, dict) or not saved.get("params"):
         return False
+    if isinstance(pub.get("season"), dict) and pub["season"].get("messages") is not None:
+        state.setdefault("season", pub["season"])
     lr = _learn(state)
     for k in BACKUP_KEYS:
         if saved.get(k) is not None:
