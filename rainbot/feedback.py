@@ -76,7 +76,7 @@ def _send_reply(text):
     res = _api("sendMessage", chat_id=config.TELEGRAM_CHAT_ID, text=text, disable_notification=True)
     if res is not None:
         from . import telegram       # 4.1: גם התשובות לדיווחים מופיעות באתר
-        telegram.log_sent(text, "reply")
+        telegram.log_sent(text, "reply", result=res)
     return res
 
 

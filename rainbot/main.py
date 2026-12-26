@@ -11,10 +11,10 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, season,
-               shadow, sources, stability, storage, telegram, thresholds, timing, wave)
+from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror,
+               season, shadow, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
-from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
+from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
@@ -121,8 +121,10 @@ def run(dry_run=False, png=None, save_frames=None):
     state = storage.load_state()
     if learn.restore_from_status(state, os.path.join(STATE_DIR, "published_status.json")):
         print("הלמידה שוחזרה מ-status.json")
+    mirror.safe("catch_up", state.get("tg_log", []))
     fb = None if dry_run else read_reports(state, now)
     d = collect(state, now, dry_run)
+    mirror.context(radar=d.get("iso"), src=RADAR_INFO.get("src"), seen=now)
     out = Sender(dry_run)
     health = alerts.radar_health(state, d["err"] is None, now)
     if not dry_run:
@@ -142,6 +144,8 @@ def run(dry_run=False, png=None, save_frames=None):
             storage.append_history(summary)
         return 0
     res = analyze_frame(state, d, dry_run)
+    mirror.context(radar=radar_iso, src=RADAR_INFO.get("src"), seen=now, stage=res["stage"], score=res.get("score"),
+                   eta=res.get("eta"))
     if health == "up":
         alerts.mark_health(state, "up", out.text("radar_up", messages.radar_up_message(radar_time)) in DELIVERED)
 
@@ -216,9 +220,15 @@ def no_radar(state, now, d, out, health, dry_run):
     if not dry_run:
         storage.save_state(state)
         storage.append_history(summary)
-        storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
-                             sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges")))
+        to_private(storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
+                                        sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges"))), now)
     return 0
+
+
+def to_private(status, now):
+    """5.2: המצב המלא והשורה של הניתוח, לאתר הפרטי"""
+    mirror.safe("snapshot", "status", status, now)
+    mirror.safe("rows", HISTORY_FILE)
 
 
 def analyze_frame(state, d, dry_run=False):
@@ -445,8 +455,9 @@ def publish(state, res, d, now, act, summary):
     for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
         telegram.send_telegram(messages.learned_message(what, kind))
     storage.save_state(state)
-    storage.write_status(res, summary, state, radar_time, now,
-                         sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")), alerts.qualifies(res))
+    to_private(storage.write_status(res, summary, state, radar_time, now,
+                                    sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")),
+                                    alerts.qualifies(res)), now)
 
 
 def system_notices(state, out, now, radar_ok):
@@ -582,8 +593,13 @@ def main(argv=None):
     ap.add_argument("--storm", type=float, default=0, metavar="MIN",
                     help="מצב סערה: כשיש גשם בטווח, להמשיך לנתח כל פריים חדש עד MIN דקות")
     a = ap.parse_args(argv)
-    if a.test_telegram:
-        sys.exit(test_telegram())
-    if a.storm > 0 and not a.dry_run:
-        sys.exit(storm_loop(a.storm))
-    sys.exit(run(a.dry_run, a.png, a.save_frames))
+    if not a.dry_run:
+        mirror.start()          # 5.2: האתר הפרטי. בלי הסוד FIREBASE_KEY לא קורה כלום
+    try:
+        if a.test_telegram:
+            sys.exit(test_telegram())
+        if a.storm > 0 and not a.dry_run:
+            sys.exit(storm_loop(a.storm))
+        sys.exit(run(a.dry_run, a.png, a.save_frames))
+    finally:
+        mirror.safe("flush")

@@ -6,3 +6,8 @@ __pycache__/
 /out/
 /out.npz
 /tests/out/
+
+private_out/
+
+private/test/node_modules/
+private/test/package-lock.json

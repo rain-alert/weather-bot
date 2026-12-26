@@ -1,0 +1,213 @@
+// דפי האתר האישי: מצב, היסטוריה, דיוק ולמידה, תחזית מול מציאות, פעילות ותקלות. כל דף הוא פונקציה: הנתונים -> HTML
+import {esc, bdi, hm, hms, short, dayKey, dayName, ago, store, median, pctl, tgHtml, plainText, chip} from './util.js';
+
+export const SHORT = {early: 'בדרך', imminent: 'קרוב', now: 'עכשיו'};
+const wait = t => `<div class="card"><p class="none">${t}</p></div>`;
+const kpi = (v, l, cls = '') => `<div class="kpi"><b class="${cls}">${bdi(v)}</b><span>${esc(l)}</span></div>`;
+const mins = v => v == null ? '-' : Math.round(v) + ' דק׳';
+const pct = v => v == null ? '-' : Math.round(v * 100) + '%';
+const kv = list => `<dl class="kv">${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl>`;
+const table = (cap, head, rows) => `<div class="tablewrap"><table class="acc"><caption class="sr">${esc(cap)}</caption><thead><tr>${head.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+const at = t => hm(new Date(t));
+
+// ------------------------------------------------------------------ מצב
+const STATE = {
+  now: ['יורד עכשיו', 'יש גשם מעל הבית או ממש לידו', 'now'], imminent: ['מגיע בקרוב', 'הגשם כבר קרוב', 'imminent'], early: ['גשם בדרך', 'יש זמן להתכונן', 'early'],
+  stalled: ['הגשם נתקע קרוב', 'הוא נע לאט מאוד, ולכן השעה היא רק הערכה גסה', 'early'], delayed: ['הגשם מתעכב', 'עדיין יש גשם קרוב, אבל כרגע הוא לא מתקדם ישר אלינו', 'early'],
+  watch: ['שקט, זיהוי מוקדם', 'מערכת גשם גדולה מתקרבת מהים', 'quiet'], quiet: ['שקט', '', 'quiet'], blind: ['המכ״ם לא זמין', 'כרגע אי אפשר לזהות גשם מתקרב', null]
+};
+const ORDER = ['quiet', 'early', 'imminent', 'now'];
+const DIRS = ['צפון', 'צפון-מזרח', 'מזרח', 'דרום-מזרח', 'דרום', 'דרום-מערב', 'מערב', 'צפון-מערב'];
+const LVL = d => d >= 46 ? 'עז מאוד' : d >= 38 ? 'חזק' : d >= 28 ? 'בינוני' : 'קל';
+const HOLD = {
+  no_rain: 'אין גשם בדרך', low_score: 'יש גשם, אבל לא מספיק ודאי', cooldown: 'כבר נשלחה התראה על הגשם הזה', same_wave: 'אותו גל גשם, כבר נשלחה התראה', old_frame: 'תמונת המכ״ם כבר נותחה',
+  user_rain: 'דיווחת שכבר יורד', stale: 'תמונת המכ״ם ישנה מדי', send_failed: 'השליחה לטלגרם נכשלה', dry_run: 'ריצת ניסיון', backup_unconfirmed: 'רק מכ״ם הגיבוי ראה, מחכה לאישור', backup_low_p: 'רק מכ״ם הגיבוי ראה, סיכוי נמוך'
+};
+const holdText = h => HOLD[h] || h || '-';
+const SRC = s => s === 'ims' ? 'השירות המטאורולוגי' : s === 'rainviewer' ? 'RainViewer (גיבוי)' : s || '-';
+
+export function state(D) {
+  const s = D.status;
+  if (!s) return wait('טוען את מצב הבוט…');
+  const age = Math.round((Date.now() - Date.parse(s.updated)) / 60000), stale = age > 25, n = s.now || {state: 'quiet'};
+  const [title, sub, step] = stale ? ['הבוט לא מעודכן', `העדכון האחרון היה ${ago(age)}. בדוק את cron-job.org ואת GitHub Actions.`, null] : STATE[n.state] || STATE.quiet;
+  const f = [], e = n.eta;
+  if (e && e.mid) f.push(['זמן הגעה שנאמר', at(e.mid)], ['הטווח שנאמר', `${at(e.lo)}–${at(e.hi)}`]);
+  if (s.stage) f.push(['השלב בפריים האחרון', SHORT[s.stage] || s.stage]);
+  if (s.score != null) f.push(['ציון ודאות (0–3)', s.score]);
+  if (s.chance != null) f.push(['סיכוי מכויל', pct(s.chance)]);
+  if (s.eta) f.push(['לפי המכ״ם', `${s.eta[0]}–${s.eta[1]} דק׳`]);
+  if (s.nowcast) f.push(['חיזוי לנקודה', `${pct(s.nowcast.p)} · ${(s.nowcast.eta || []).join('–')} דק׳`]);
+  f.push(['הגשם הקרוב ביותר', s.nearest15_km == null ? 'אין בטווח' : s.nearest15_km + ' ק״מ'], ['העוצמה עד 10 ק״מ', s.max_dbz_10km ? `${s.max_dbz_10km} dBZ (${LVL(s.max_dbz_10km)})` : 'אין']);
+  if (s.speed) f.push(['מהירות', s.speed + ' קמ״ש']);
+  if (s.heading != null) f.push(['מגיע מכיוון', DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]]);
+  if (n.told_at) f.push(['ההתראה האחרונה', at(n.told_at) + (n.upd ? `, עודכנה ${at(n.upd)}` : '')]);
+  const cur = ORDER.indexOf(step), last = D.rows[D.rows.length - 1];
+  let h = `<div class="grid now-grid"><div class="grid"><section class="card hero" data-s="${step || 'stale'}"><p class="state">${esc(title)}</p><p class="stsub">${esc(sub)}</p>` +
+    (cur >= 0 ? `<ol class="steps">${['שקט', 'בדרך', 'קרוב', 'עכשיו'].map((x, i) => `<li class="${i === cur ? 'on' : cur > 0 && i > 0 && i < cur ? 'past' : ''}"${i === cur ? ' aria-current="step"' : ''}>${x}</li>`).join('')}</ol>` : '') +
+    `<dl class="facts">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl><p class="meta">נבדק ב-${bdi(at(s.updated))} (${ago(age)})${s.radar ? ` · המכ״ם נמדד ב-${bdi(at(s.radar))}` : ''}${last && !s.stage ? ` · ${esc(holdText(last.hold))}` : ''}</p></section>`;
+  h += `<section class="card"><h2>כמה קרוב הגשם <span class="sub">שעתיים אחרונות</span></h2>${trend(s.trend || [])}</section></div><div class="grid">`;
+  h += `<section class="card"><h2>מקורות המידע</h2><ul class="slist">${sources(s)}</ul></section>`;
+  h += `<section class="card info"><h2>שלבי ההתראה</h2><dl>
+    <div><dt>${chip('זיהוי מוקדם')}</dt><dd>מערכת גדולה, 45 עד 90 דקות מהבית. נשלחת רק אחרי יובש ארוך.</dd></div>
+    <div><dt>${chip('בדרך', 'early')}</dt><dd>הגעה בעוד 20 עד 45 דקות.</dd></div>
+    <div><dt>${chip('קרוב', 'imminent')}</dt><dd>הגעה בעוד פחות מ-20 דקות.</dd></div>
+    <div><dt>${chip('עכשיו', 'now')}</dt><dd>גשם מעל הבית או עד 2.5 ק״מ ממנו.</dd></div></dl></section></div></div>`;
+  return h;
+}
+function sources(s) {
+  const src = s.sources || {}, st = s.src_stats || {};
+  const li = (ok, name, v) => `<li><span class="${ok == null ? 'off' : ok ? 'ok' : 'bad'}"></span><b>${esc(name)}</b><span class="v">${v}</span></li>`;
+  const r = src.radar, f = src.forecast, g = src.ims;
+  let h = li(r && r.ok, 'מכ״ם שנותח עכשיו', `${esc(SRC(s.radar_src))}${r && r.age_min != null ? ` · ${esc(ago(Math.round(r.age_min)))}` : ''}`);
+  if (st.ims) h += li(st.ims.ok > .9, 'מכ״ם השירות המטאורולוגי', `ראשי · ענה ב-${esc(pct(st.ims.ok))}${st.ims.lag != null ? ` · מגיע ~${esc(Math.round(st.ims.lag))} דק׳ אחרי המדידה` : ''}`);
+  if (st.rainviewer) h += li(st.rainviewer.ok > .9, 'RainViewer', `גיבוי · ענה ב-${esc(pct(st.rainviewer.ok))}`);
+  if (f) h += li(f.ok, 'תחזית המודלים, 3 שעות', f.ok ? `${esc(f.prob)}% · ${esc(f.mm_3h ?? 0)} מ״מ` : 'לא זמינה');
+  for (const [name, x] of Object.entries((g && g.gauges) || {})) h += li(g.ok, `מד גשם ${name}`, `${esc(x.mm_h)} מ״מ בשעה, עד ${esc(x.t.slice(11, 16))}`);
+  if (s.ims_down_since) h += li(false, 'המכ״ם הישראלי', `לא עונה מאז ${esc(at(s.ims_down_since))}`);
+  return h;
+}
+function trend(tr) {
+  const pts = tr.map((p, i) => ({...p, i})).filter(p => p.n15 != null);
+  if (pts.length < 2) return '<p class="none">אין גשם קרוב בשעתיים האחרונות.</p>';
+  const W = 420, H = 150, L = 34, max = Math.ceil(Math.max(40, ...pts.map(p => p.n15)) / 20) * 20, x = i => L + i / (tr.length - 1) * (W - L - 6), y = v => 8 + v / max * (H - 30);
+  const grid = [0, max / 2, max].map(v => `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+  let d = '', prev = -9;
+  pts.forEach(p => { d += `${p.i === prev + 1 ? 'L' : 'M'}${x(p.i).toFixed(1)} ${y(p.n15).toFixed(1)} `; prev = p.i; });
+  const last = pts[pts.length - 1];
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="מרחק הגשם הקרוב, כעת ${Math.round(last.n15)} קילומטר" style="direction:ltr">${grid}<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5"/><circle cx="${x(last.i)}" cy="${y(last.n15)}" r="4" fill="var(--accent)"/>` +
+    [0, Math.floor(tr.length / 2), tr.length - 1].map(i => `<text class="ax" x="${x(i)}" y="${H - 4}" text-anchor="middle">${esc(at(tr[i].t))}</text>`).join('') + '</svg></div><p class="fc-note">ק״מ מהבית. למעלה = קרוב.</p>';
+}
+
+// ------------------------------------------------------------------ היסטוריה: כל גל והתראה, עם ההודעות שנשלחו עליו
+let HF = store.get('histFilter', 'all');
+export function history(D) {
+  const s = D.status || {}, msgs = [...D.msgs.values()].filter(m => m.kind !== 'reply');
+  const rep = ((s.learning || {}).user || []).filter(x => x.t && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({t: Date.parse(x.t), type: 'report', kind: x.kind, family: x.src === 'family'}));
+  const items = msgs.map(m => ({t: m.ms, type: 'msg', m})).concat(rep).filter(x => HF === 'all' || (HF === 'alerts' ? x.type === 'msg' : x.type === 'report')).sort((a, b) => b.t - a.t);
+  let h = `<div class="card"><h2>היסטוריית התראות</h2><div class="filters"><div class="seg" id="histSeg">${[['all', 'הכל'], ['alerts', 'התראות'], ['reports', 'דיווחי גשם']].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${HF === k}">${l}</button>`).join('')}</div></div>`;
+  if (!items.length) return h + '<p class="none">אין רשומות להצגה.</p></div>';
+  const days = new Map(); items.forEach(x => { const k = dayKey(new Date(x.t)); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
+  const PIN = {soon: 'early', now: 'now', strong: 'now', update: 'msg', cancel: 'msg', end: 'dry', early: 'msg', system: 'msg'};
+  days.forEach(list => {
+    const na = list.filter(x => x.type === 'msg').length, nr = list.length - na;
+    h += `<h3 class="hday">${esc(dayName(new Date(list[0].t)))} <span>${[na && na + ' הודעות', nr && nr + ' דיווחים'].filter(Boolean).join(' · ')}</span></h3><ul class="tl">`;
+    list.forEach(x => {
+      const t = bdi(hm(new Date(x.t)));
+      if (x.type === 'report') { h += `<li><time>${t}</time><span class="pin ${x.kind}"></span><div class="body">${chip(x.kind === 'rain' ? 'התחיל לרדת' : 'יבש', x.kind)}${x.family ? 'דיווח של המשפחה' : 'הדיווח שלך'}</div></li>`; return; }
+      const eta = Array.isArray(x.m.eta) && x.m.stage !== 'now' ? ` · לפי המכ״ם ${bdi(x.m.eta.join('–'))} דק׳` : '';
+      h += `<li><time>${t}</time><span class="pin ${PIN[x.m.type] || 'msg'}"></span><div class="body">${esc(plainText(x.m.text).split('\n')[0])}${eta}<details><summary>ההודעה המלאה</summary><p>${tgHtml(x.m.text)}</p></details></div></li>`;
+    });
+    h += '</ul>';
+  });
+  return h + (D.done ? '' : '<p class="fc-note">מוצגות ההודעות האחרונות. כל ההיסטוריה, עם חיפוש לפי תאריך וסוג, נמצאת בלשונית ״הודעות״.</p>') + '</div>';
+}
+
+// ------------------------------------------------------------------ דיוק, ומה הבוט למד
+let PANE = store.get('statsPane', 'acc');
+export function stats(D) {
+  const seg = `<div class="filters"><div class="seg" id="statsSeg">${[['acc', 'דיוק ואיחורים'], ['learn', 'מה למדתי']].map(([k, l]) => `<button type="button" data-p="${k}" aria-pressed="${PANE === k}">${l}</button>`).join('')}</div></div>`;
+  return seg + `<div class="grid">${PANE === 'acc' ? accuracy(D) : learned(D)}</div>`;
+}
+function accuracy(D) {
+  const s = D.status, seed = D.seasonSeed || {eras: [], cards: []};
+  if (!s) return wait('טוען…');
+  const now = s.season || {cards: [], waves: 0}, cards = seed.cards.concat((now.cards || []).map(c => ({...c, v: '5.0'}))).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  const warned = cards.filter(c => c.lead != null), errs = cards.filter(c => c.err2 != null), md = (l, k) => median(l.map(c => c[k] == null ? null : Math.abs(c[k])));
+  const sum = k => seed.eras.reduce((n, e) => n + e[k], 0) + (now[{wrong_cancels: 'wrong'}[k] || k] || 0), total = seed.eras.reduce((n, e) => n + e.waves, 0) + (now.waves || 0) || cards.length;
+  let h = `<section class="card"><h2>דיוק ואיחורים <span class="sub">${total} גלי גשם מאז 29.11</span></h2><div class="kpis">` + kpi(`${warned.length}/${cards.length}`, 'גלים עם התראה מראש') + kpi(mins(md(warned, 'lead')), 'זמן התראה מראש (חציון)') +
+    kpi('±' + mins(md(errs, 'err2')), 'טעות השעה בהודעה האחרונה (חציון)') + kpi('±' + mins(md(cards, 'err1')), 'טעות השעה בהודעה הראשונה (חציון)') +
+    kpi(errs.length ? pct(errs.filter(c => Math.abs(c.err2) <= 10).length / errs.length) : '-', 'מהגלים בטעות של עד 10 דק׳') + kpi(`${sum('false')}/${sum('alerts')}`, 'התראות שווא') + kpi(sum('repeats'), 'הודעות ״יורד גשם״ כפולות') + kpi(sum('wrong_cancels'), 'ביטולים שגויים') + '</div></section>';
+  const live = {v: '5.0 ואילך', waves: now.waves || 0, warned: (now.cards || []).filter(c => c.lead != null).length, lead_med: md(now.cards || [], 'lead'), err1_med: md(now.cards || [], 'err1'), err2_med: md(now.cards || [], 'err2'), alerts: now.alerts || 0, false: now.false || 0, repeats: now.repeats || 0, wrong_cancels: now.wrong || 0};
+  h += '<section class="card"><h2>השוואה בין גרסאות</h2>' + table('לכל גרסה: כמה גלים הוזהרו, זמן מראש, טעות ושגיאות', ['גרסה', 'הוזהרו', 'מראש', 'טעות ראשונה', 'טעות אחרונה', 'שווא', 'כפילויות', 'ביטולים שגויים'],
+    seed.eras.concat(live).reverse().map(e => `<tr><td>${bdi(e.v)}</td>` + (e.waves || e.alerts ? `<td>${bdi(e.warned + '/' + e.waves)}</td><td>${esc(mins(e.lead_med))}</td><td>${esc(mins(e.err1_med))}</td><td>${esc(mins(e.err2_med))}</td><td>${bdi(e.false + '/' + e.alerts)}</td><td>${esc(e.repeats)}</td><td>${esc(e.wrong_cancels)}</td>` : '<td colspan="7">עוד לא ירד גשם מאז העדכון</td>') + '</tr>')) + '</section>';
+  const rec = cards.slice(-30), err = rec.filter(c => c.err2 != null), lab = c => short(new Date(c.t)) + ' ' + at(c.t);
+  h += `<section class="card"><h2>טעות בזמן ההגעה לפי גל <span class="sub">30 האחרונים. מעל הקו: הגיע מאוחר מהנאמר</span></h2><div class="chart">${bars(err.map(c => c.err2), err.map(lab), {signed: true, title: 'טעות בזמן ההגעה לכל גל, בדקות'})}</div></section>`;
+  h += `<section class="card"><h2>כמה זמן מראש הגיעה ההתראה</h2><div class="chart">${bars(rec.map(c => c.lead ?? 0), rec.map(lab), {title: 'כמה דקות לפני הגשם נשלחה התראה, לכל גל'})}</div></section>`;
+  const cls = e => e == null ? '' : Math.abs(e) <= 7 ? 'good' : Math.abs(e) <= 15 ? 'mid' : 'bad', said = e => e == null ? '-' : Math.abs(e) < 1 ? 'בזמן' : `${Math.abs(e)} דק׳ ${e > 0 ? 'מאוחר מהנאמר' : 'מוקדם מהנאמר'}`;
+  h += '<section class="card"><h2>כל הגלים</h2>' + table('לכל גל: מתי התחיל, כמה זמן מראש נשלחה התראה, וכמה טעתה השעה', ['התחלת הגשם', 'התראה מראש', 'טעות בהודעה האחרונה', 'גרסה', 'נמדד לפי'],
+    cards.slice().reverse().map(c => `<tr><td>${esc(dayName(new Date(c.t)))} ${bdi(at(c.t))}</td><td>${c.lead == null ? 'בלי התראה' : bdi(c.lead + ' דק׳')}</td><td class="${cls(c.err2)}">${esc(said(c.err2))}</td><td>${bdi(c.v)}</td><td>${c.by === 'user' ? 'דיווח' : 'מכ״ם 2.5 ק״מ'}</td></tr>`)) + '<p class="fc-note">גל = גשם עד 2.5 ק״מ מהבית אחרי 30 דקות יבשות. התראת שווא = לא ירד גשם עד 30 דקות אחרי סוף הטווח שנאמר.</p></section>';
+  const L = s.learning || {}, ap = L.applied || {}, th = L.thr || {}, u = L.user || [], scale = a => a ? ['s', 'm', 'l'].map(k => '×' + (+a[k]).toFixed(2)).join(' · ') : '-';
+  return h + '<section class="card"><h2>מה מוחל היום</h2>' + kv([['תיקון הזמן, מערכות (עד 20, 20–45, 45+ דק׳)', scale(ap.system)], ['תיקון הזמן, תאים', scale(ap.cell)], ['סף ״גשם באזור״', th.nearby_dbz != null ? Math.round(th.nearby_dbz) + ' dBZ' : '-'],
+    ['סף חיזוי לנקודה', th.solo_p != null ? pct(th.solo_p) : '-'], ['דיווחי גשם שלך / של המשפחה', ['', 'family'].map(k => u.filter(x => x.kind === 'rain' && (x.src === 'family') === !!k).length).join(' / ')]]) + '</section>';
+}
+const WHY = {
+  good: ['ההתראה והשעה היו נכונות', 'good'], untimed: ['התראה בזמן, בלי שעה מדויקת', 'good'], slowed: ['האט בדרך', 'mid'], stalled: ['היה קרוב והתעכב', 'mid'], faster: ['הגיע מוקדם מהנאמר', 'mid'],
+  popup: ['נוצר קרוב, בלי אזהרה', 'bad'], unsent: ['החיזוי ראה, ולא נשלחה התראה', 'bad'], no_data: ['חסרו תמונות מכ״ם', 'mid'], passed: ['עבר ליד ולא ירד כאן', 'bad'], faded: ['נחלש לפני שהגיע', 'bad']
+};
+const EXAM = {chance: ['הסיכוי לגשם בשעה הקרובה', v => v.toFixed(3)], eta: ['זמן ההגעה', v => v.toFixed(1) + ' דק׳'], band: ['טווח הזמן', v => v.toFixed(1)], thr: ['הסף ל״גשם באזור״', v => v.toFixed(2)]}, WAVES = 10;
+function learned(D) {
+  const m = D.memory, ev = ((D.memorySeed || {}).events || []).concat((m && m.events) || []);
+  if (!ev.length) return wait('הזיכרון עוד לא נטען.');
+  const waves = ev.filter(e => e.k === 'wave'), n = {}; ev.forEach(e => { n[e.c] = (n[e.c] || 0) + 1; });
+  const order = Object.keys(WHY).filter(k => n[k]).sort((a, b) => n[b] - n[a]), top = Math.max(1, ...order.map(k => n[k]));
+  let h = '<section class="card"><h2>הזיכרון של הבוט</h2><div class="kpis">' + kpi(waves.length, 'גלי גשם שנשמרו') + kpi(ev.length - waves.length, 'התראות שווא שנשמרו') + kpi(((m && m.events) || []).length, 'אירועים חדשים מאז 26.12') + '</div></section>';
+  h += '<section class="card"><h2>מה קרה בכל אירוע <span class="sub">לפי התחקיר האוטומטי</span></h2><ul class="why">' + order.map(k => `<li><span>${esc(WHY[k][0])}</span><i class="${WHY[k][1]}" style="width:${Math.round(n[k] / top * 100)}%"></i><b>${bdi(n[k])}</b></li>`).join('') + '</ul></section>';
+  const ex = (m && m.exam) || {}, on = (m && m.on) || {}, back = (m && m.back) || {};
+  const st = (k, x) => on[k] ? ['פעיל', 'good'] : back[k] && x.res === 'wait' ? ['הוחזר לאחור, נבדק מחדש', 'mid'] : x.res === 'pass' ? ['עבר, מחכה לאישור שלך', 'good'] : x.res === 'fail' ? ['עוד לא טוב יותר, נשאר ברקע', 'mid'] : [`נבדק: ${Math.min(x.waves || 0, WAVES)} מתוך ${WAVES} גלים`, ''];
+  h += '<section class="card"><h2>המבחן: מה שלמדתי מול מה שאני אומר היום</h2>' + table('לכל דבר שנלמד: הטעות של היום, הטעות של הנלמד והמצב', ['מה', 'טעות היום', 'טעות הנלמד', 'מצב'],
+    Object.keys(EXAM).map(k => { const x = ex[k] || {res: 'wait'}, f = v => v == null ? '-' : EXAM[k][1](v), q = st(k, x); return `<tr><td>${esc(EXAM[k][0])}</td><td>${bdi(f(x.now))}</td><td>${bdi(f(x.new))}</td><td class="${q[1]}">${esc(q[0])}</td></tr>`; })) + '<p class="fc-note">שום דבר שנלמד לא משפיע על ההתראות לפני שהוא עבר את המבחן על גלים חדשים ואישרת אותו.</p></section>';
+  return h + '<section class="card"><h2>יומן האירועים</h2>' + table('כל אירוע: מתי, מה קרה, כמה זמן מראש וכמה טעתה השעה הראשונה', ['מתי', 'מה קרה', 'התראה מראש', 'טעות בשעה הראשונה'],
+    ev.slice().sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 120).map(e => { const d = new Date(e.t), w = WHY[e.c] || [e.c, '']; return `<tr><td>${esc(dayName(d))} ${bdi(hm(d))}</td><td class="${w[1]}">${e.k === 'false' ? 'שווא: ' : ''}${esc(w[0])}</td><td>${e.k === 'false' ? '-' : e.lead == null ? 'בלי התראה' : bdi(e.lead + ' דק׳')}</td><td>${e.err1 == null ? '-' : bdi(Math.abs(e.err1) + ' דק׳') + (Math.abs(e.err1) < 1 ? '' : e.err1 > 0 ? ' מאוחר' : ' מוקדם')}</td></tr>`; })) + '</section>';
+}
+function bars(vals, labels, {signed = false, title}) {
+  if (!vals.length) return '<p class="none">אין עדיין מספיק נתונים.</p>';
+  const W = innerWidth > 860 ? 900 : 420, H = innerWidth > 860 ? 230 : 190, L = 32, R = 6, Tp = 10, B = 24, top = Math.ceil(Math.max(10, ...vals.map(v => Math.abs(v || 0))) / 10) * 10, lo = signed ? -top : 0;
+  const y = v => Tp + (top - v) / (top - lo) * (H - Tp - B), bw = (W - L - R) / vals.length, x = i => L + i * bw, step = Math.ceil(vals.length / 6);
+  let g = (signed ? [top, top / 2, 0, -top / 2, -top] : [top, top / 2, 0]).map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"${t === 0 ? ' stroke-width="1.6"' : ''}/><text class="ax" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join('');
+  vals.forEach((v, i) => {
+    if (v == null) return;
+    const c = signed ? (Math.abs(v) <= 7 ? 'var(--good)' : Math.abs(v) <= 15 ? 'var(--mid)' : 'var(--bad)') : 'var(--accent)';
+    g += `<rect x="${(x(i) + bw * .18).toFixed(1)}" y="${y(Math.max(0, v)).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${Math.max(1.5, Math.abs(y(v) - y(0))).toFixed(1)}" rx="3" fill="${c}"><title>${esc(labels[i])}: ${Math.round(v)} דק׳</title></rect>`;
+    if (i % step === 0) g += `<text class="ax" x="${(x(i) + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(labels[i].split(' ')[0])}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" style="direction:ltr">${g}</svg>`;
+}
+
+// ------------------------------------------------------------------ תחזית מול מציאות (מתמלא ממנוע התחזית)
+export function forecast(D) {
+  const v = D.verify;
+  if (!v) return wait('הבדיקה של התחזיות מול תחנות המדידה תופיע כאן אחרי הריצה הראשונה של מנוע התחזית.');
+  return `<div class="card"><p class="none">עודכן ${esc(v.made || '')}</p></div>`;
+}
+
+// ------------------------------------------------------------------ פעילות, זמנים ותקלות
+export function activity(D) {
+  const R = D.rows;
+  if (!R.length) return wait('הפעילות של הבוט תופיע כאן אחרי הבדיקה הבאה שלו.');
+  const T = r => Date.parse(r.t), from = Date.now() - 24 * 3600e3, day = R.filter(r => T(r) >= from), an = day.filter(r => r.radar && !r.radar_err && r.hold !== 'old_frame');
+  const age = r => (T(r) - Date.parse(r.radar)) / 60000, gaps = [];
+  for (let i = 1; i < day.length; i++) { const g = (T(day[i]) - T(day[i - 1])) / 60000; if (g > 11) gaps.push([T(day[i - 1]), T(day[i]), g]); }
+  const sent = [...D.msgs.values()].filter(m => m.confirmed === 'yes' && m.storedAt), lag = sent.map(m => Math.max(0, (m.storedAt - m.at) / 1000)).filter(x => x < 3600);
+  const proc = sent.filter(m => m.seenAt).map(m => (m.ms - m.seenAt) / 1000).filter(x => x >= -1 && x < 600), bad = day.filter(r => r.radar_err), back = an.filter(r => r.radar_src !== 'ims');
+  let h = '<div class="grid"><section class="card"><h2>24 השעות האחרונות</h2><div class="kpis">' + kpi(day.length, 'בדיקות של הבוט') + kpi(pct(day.length ? 1 - bad.length / day.length : null), 'בדיקות עם תמונת מכ״ם', bad.length ? 'mid' : 'good') +
+    kpi(mins(median(an.map(age))), 'גיל תמונת המכ״ם בזמן הניתוח (חציון)') + kpi(gaps.length, 'הפסקות של יותר מ-11 דק׳', gaps.length ? 'bad' : 'good') + kpi(back.length, 'בדיקות על מכ״ם הגיבוי', back.length ? 'mid' : 'good') +
+    kpi(proc.length ? Math.round(median(proc)) + ' שנ׳' : '-', 'מתחילת הבדיקה עד אישור טלגרם (חציון)') + kpi(lag.length ? (median(lag) < 2 ? 'פחות מ-2 שנ׳' : Math.round(median(lag)) + ' שנ׳') : '-', 'מאישור טלגרם עד האתר הזה (חציון)') + '</div>' + strip(day, gaps, from) + '</section>';
+  const faults = [];
+  let run = null;
+  R.forEach(r => {
+    const why = r.radar_err ? ['אין מכ״ם: ' + r.radar_err, 'bad'] : r.ims_cmp && r.ims_cmp.ims && r.ims_cmp.ims.err ? ['המכ״ם הישראלי לא ענה (' + r.ims_cmp.ims.err + '), הבוט עבר לגיבוי', 'mid'] : r.hold === 'send_failed' ? ['השליחה לטלגרם נכשלה', 'bad'] : r.delivery === 'maybe' ? ['טלגרם לא אישר בזמן', 'mid'] : null;
+    if (why && run && run.why[0] === why[0]) { run.to = T(r); run.n++; } else if (why) faults.push(run = {why, from: T(r), to: T(r), n: 1}); else run = null;
+  });
+  gaps.forEach(g => faults.push({why: [`הבוט לא רץ ${Math.round(g[2])} דק׳`, 'bad'], from: g[0], to: g[1], n: 1}));
+  faults.sort((a, b) => b.from - a.from);
+  h += '<section class="card"><h2>תקלות</h2>' + (faults.length ? table('תקלות בשעות האחרונות', ['מתי', 'מה קרה', 'כמה פעמים ברצף'], faults.slice(0, 40).map(f => `<tr><td>${esc(dayName(new Date(f.from)))} ${bdi(hm(new Date(f.from)))}${f.to > f.from ? '–' + bdi(hm(new Date(f.to))) : ''}</td><td class="${f.why[1]}">${esc(f.why[0])}</td><td>${bdi(f.n)}</td></tr>`)) : '<p class="none">לא היו תקלות.</p>') + '</section>';
+  h += '<section class="card"><h2>הבדיקות האחרונות</h2>' + table('כל בדיקה: שעה, תמונת המכ״ם, מה נמצא ומה הוחלט', ['שעה', 'מכ״ם', 'גיל', 'מקור', 'הגשם הקרוב', 'שלב', 'החלטה'], R.slice(-60).reverse().map(r => `<tr><td>${bdi(hms(new Date(r.t)))}</td>` + (r.radar_err ? `<td colspan="6" class="bad">${esc(r.radar_err)}</td>` :
+    `<td>${r.radar ? bdi(at(r.radar)) : '-'}</td><td>${r.radar ? esc(mins(age(r))) : '-'}</td><td>${r.radar_src === 'ims' ? 'ראשי' : r.radar_src ? 'גיבוי' : '-'}</td><td>${r.nearest15_km == null ? '-' : bdi(r.nearest15_km + ' ק״מ')}</td><td>${r.stage ? chip(SHORT[r.stage] || r.stage, r.stage) : '-'}</td><td>${r.sent ? '<b class="good">נשלחה התראה</b>' : r.live && !['pending', 'wait'].includes(r.live) ? 'נשלח עדכון' : esc(holdText(r.hold))}</td>`) + '</tr>')) + '</section></div>';
+  return h;
+}
+function strip(day, gaps, from) {
+  const W = 720, H = 120, L = 30, now = Date.now(), x = t => L + (t - from) / (now - from) * (W - L - 6), y = m => 10 + Math.min(m, 30) / 30 * 78;
+  let g = [0, 10, 20, 30].map(m => `<line x1="${L}" x2="${W - 6}" y1="${y(m)}" y2="${y(m)}" stroke="var(--line)"/><text class="ax" x="${L - 5}" y="${y(m) + 4}" text-anchor="end">${m}</text>`).join('');
+  gaps.forEach(q => { g += `<rect x="${x(q[0]).toFixed(1)}" y="10" width="${Math.max(2, x(q[1]) - x(q[0])).toFixed(1)}" height="78" fill="var(--bad)" opacity=".18"/>`; });
+  day.forEach(r => { const t = Date.parse(r.t), m = r.radar ? (t - Date.parse(r.radar)) / 60000 : 30, c = r.radar_err ? 'var(--bad)' : r.sent ? 'var(--accent)' : r.radar_src && r.radar_src !== 'ims' ? 'var(--mid)' : 'var(--good)'; g += `<circle cx="${x(t).toFixed(1)}" cy="${y(m).toFixed(1)}" r="${r.sent ? 4.5 : 2.2}" fill="${c}"/>`; });
+  for (let i = 0; i <= 6; i++) { const t = from + i / 6 * (now - from); g += `<text class="ax" x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="${i === 6 ? 'end' : i ? 'middle' : 'start'}">${esc(hm(new Date(t)))}</text>`; }
+  return `<div class="chart scrollx"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="גיל תמונת המכ״ם בכל בדיקה ב-24 השעות האחרונות" style="direction:ltr">${g}</svg></div><p class="fc-note">כל נקודה היא בדיקה, והגובה הוא גיל תמונת המכ״ם בדקות. ירוק: תקין. צהוב: מכ״ם הגיבוי. אדום: אין מכ״ם או שהבוט לא רץ. כחול גדול: נשלחה התראה.</p>`;
+}
+
+// חיבור הכפתורים אחרי ציור
+const seg = (id, set) => { const el = document.getElementById(id); if (el) el.onclick = e => { const b = e.target.closest('button'); if (b) set(b); }; };
+export const after = {
+  history: (D, redraw) => seg('histSeg', b => { HF = b.dataset.f; store.set('histFilter', HF); redraw(); }),
+  stats: (D, redraw) => seg('statsSeg', b => { PANE = b.dataset.p; store.set('statsPane', PANE); redraw(); })
+};

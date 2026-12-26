@@ -1,0 +1,26 @@
+name: Private site setup
+
+# האתר הפרטי: כללי ההרשאה, בדיקה שבלי כניסה אי אפשר לקרוא כלום, והעלאת האתר עצמו
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['private/**', 'scripts/private_*.py', '.github/workflows/private.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q -r requirements.txt -r requirements-private.txt
+      - name: Access rules, checks, and the site itself
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+        run: python scripts/private_setup.py

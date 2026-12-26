@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1e3a8a">
+<title>בוט הגשם · האתר האישי</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3C11 11 7 15.5 7 20a9 9 0 0 0 18 0c0-4.5-4-9-9-17z' fill='%230f766e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="shared/fonts/rubik.css">
+<link rel="stylesheet" href="shared/app.css">
+<link rel="stylesheet" href="private.css">
+<script src="theme.js"></script>
+</head>
+<body data-s="quiet" class="priv">
+<a class="skip" href="#main">דלג לתוכן הראשי</a>
+
+<header class="top">
+  <div class="in">
+    <h1 class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C11 11 7 15.5 7 20a9 9 0 0 0 18 0c0-4.5-4-9-9-17z" fill="#0f766e"/><path d="M12 20a4 4 0 0 0 4 4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".8"/></svg>
+      <span>בוט הגשם<small>האתר האישי</small></span>
+    </h1>
+    <nav class="tabs" aria-label="ניווט ראשי" data-nav hidden></nav>
+    <p class="live"><span class="dot" aria-hidden="true"></span><span id="liveTxt" role="status">מתחבר…</span></p>
+    <button class="iconbtn" id="theme" type="button" aria-label="החלפת מצב תצוגה בהיר או כהה">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+    <button class="iconbtn" id="logout" type="button" aria-label="יציאה מהחשבון" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M16 17l5-5-5-5M21 12H9"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="card lock" id="gate" aria-labelledby="gateTitle">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    <h2 id="gateTitle" style="justify-content:center">האתר האישי</h2>
+    <p class="none" id="gateTxt">טוען…</p>
+    <button class="btn" id="login" type="button" hidden>כניסה עם Google</button>
+    <button class="btn ghost" id="other" type="button" hidden>כניסה עם חשבון אחר</button>
+    <p class="err" id="gateErr" role="alert"></p>
+  </section>
+  <div id="app" hidden>
+    <section class="view" id="v-messages" aria-label="הודעות הטלגרם"></section>
+    <section class="view" id="v-state" aria-label="מצב המערכת" hidden></section>
+    <section class="view" id="v-history" aria-label="היסטוריית התראות" hidden></section>
+    <section class="view" id="v-stats" aria-label="הצלחות וטעויות" hidden></section>
+    <section class="view" id="v-forecast" aria-label="תחזית מול מציאות" hidden></section>
+    <section class="view" id="v-activity" aria-label="פעילות ותקלות" hidden></section>
+  </div>
+</main>
+<nav class="bottom" aria-label="ניווט ראשי (טלפון)" id="bottomNav" hidden><div class="tabs" data-nav></div></nav>
+<footer id="ver"></footer>
+<noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
+<script type="module" src="private.js"></script>
+</body>
+</html>
