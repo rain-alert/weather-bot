@@ -169,8 +169,8 @@ def replay(tree, rows, status, start="", end="9", messages=()):
     storage.save_state = storage.append_history = lambda *a, **k: None
     storage.write_status = storage.save_snapshot = lambda *a, **k: None
     storage.write_overlays = lambda *a, **k: {}
-    if hasattr(main, "ims_radar") and hasattr(main.ims_radar, "FrameStore"):
-        main.ims_radar.FrameStore.save = lambda *a, **k: None
+    if hasattr(alerts, "run_gap"):
+        alerts.run_gap = lambda *a, **k: False      # 19-24.12 נשמרה רק כל ריצה שמינית: הפערים לא אמיתיים
     import builtins
     printed = []
     builtins_print, builtins.print = builtins.print, lambda *a, **k: printed.append(a[0] if a else "")

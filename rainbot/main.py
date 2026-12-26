@@ -38,15 +38,17 @@ def _quick_diag(fields, frames, now):
             "ft": int(frames[-1]["time"])}      # 3.4: זמן הפריים (לאישור RainViewer בשני פריימים)
 
 
-def get_radar(session, now):
+def get_radar(session, now, keep=True):
     """מחזיר (שדות, פריימים, None) או (None, None, הודעת שגיאה).
     3.2: שני מקורות. הראשי (RADAR_PRIMARY, ברירת מחדל RainViewer) משמש כל עוד הוא תקין ולא ישן
     מהשני ביותר מ-RADAR_STALE_SWITCH_MIN דקות; אחרת המכ"ם השני"""
     RADAR_INFO.clear()
     got = {"rainviewer": get_rainviewer(session, now)}
     if IMS_RADAR_ENABLED and isinstance(session, requests.Session):
-        got["ims"] = get_ims_radar(session, now)
+        got["ims"] = get_ims_radar(session, now, keep)
     cmp = {k: (_quick_diag(v[0], v[1], now) if v[2] is None else {"err": v[2][:60]}) for k, v in got.items()}
+    if "ims" in got and got["ims"][2] is None and got["ims"][1][-1].get("stored"):
+        cmp["ims"]["stored"] = got["ims"][1][-1]["stored"]      # 5.0: האתר לא ענה, הפריים מהשמורים
     order = [RADAR_PRIMARY] + [k for k in ("rainviewer", "ims") if k != RADAR_PRIMARY]
     ok = [k for k in order if k in got and got[k][2] is None]
     # 4.0: מכ"ם השירות ראשי כל עוד הוא עדכני (עד 20 דק' מזמן המדידה); RainViewer רק כגיבוי (sources.py)
@@ -57,9 +59,10 @@ def get_radar(session, now):
     return got[use]
 
 
-def get_ims_radar(session, now):
+def get_ims_radar(session, now, keep=True):
+    """keep: 5.0 - הפריימים נשמרים בין ריצות (FrameStore), וכשהאתר לא עונה ממשיכים עם השמורים"""
     try:
-        fields, frames = ims_radar.get_fields(session)
+        fields, frames = ims_radar.get_fields(session, ims_radar.FrameStore() if keep else None, now.timestamp())
         age = (now.timestamp() - frames[-1]["time"]) / 60.0
         if age > MAX_FRAME_AGE_MIN:
             raise RuntimeError(f"הפריים האחרון ישן ({age:.0f} דקות)")
@@ -133,12 +136,14 @@ def run(dry_run=False, png=None, save_frames=None):
             print(f"דיווחי משפחה: {fam}")
             fb = (fb or []) + [("family", x) for x in fam]
     with requests.Session() as session:
-        fields, frames, radar_err = get_radar(session, now)
+        fields, frames, radar_err = get_radar(session, now, keep=not dry_run)
         fc = forecast.get_forecast(session, state, now)
         gauge = ims.fetch_gauge(session, now)
     fsum = forecast.summary(fc, now)
     out = Sender(dry_run)
     health = alerts.radar_health(state, radar_err is None, now)
+    if not dry_run:
+        system_notices(state, out, now, radar_err is None)
 
     # ---------------------------------------------------------- אין מכ"ם
     if radar_err:
@@ -351,6 +356,24 @@ def run(dry_run=False, png=None, save_frames=None):
         storage.write_status(res, summary, state, radar_time, now,
                              sources_status(True, age_min, fsum, gauge), alerts.qualifies(res))
     return 0
+
+
+def system_notices(state, out, now, radar_ok):
+    """5.0: הודעות על הבוט עצמו: המכ"ם הראשי נפל לשעה / חזר, והבוט לא רץ 15+ דקות"""
+    prev = storage.parse_ts(state.get("last_run"))
+    state["last_run"] = now.isoformat(timespec="seconds")
+    if alerts.run_gap(state, prev, now) and out.text("run_gap", messages.run_gap_message(prev, now)) in DELIVERED:
+        state["run_gap_sent"] = now.isoformat(timespec="seconds")
+    ims = (RADAR_INFO.get("cmp") or {}).get("ims")
+    if ims is None or not radar_ok:
+        return          # אין שום מכ"ם: ההודעה "הבוט לא רואה מכ"ם" מטפלת בזה
+    kind = alerts.primary_health(state, not ims.get("err") and not ims.get("stored"), now)
+    if kind == "down":
+        msg = messages.primary_down_message(storage.parse_ts(state["ims_fail_since"]))
+        if out.text("primary_down", msg) in DELIVERED:
+            state["ims_down_notified"] = True
+    elif kind == "up" and out.text("primary_up", messages.primary_up_message()) in DELIVERED:
+        state.pop("ims_down_notified", None)
 
 
 def backup_unconfirmed(res, src, state, radar_iso):
