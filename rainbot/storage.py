@@ -132,8 +132,10 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     full = learn.public(state)
     if full:
         atomic_write(os.path.join(config.STATUS_DIR, "learning.json"),
-                     json.dumps({"updated": status["updated"], "learning": full, "season": state.get("season")},
-                                ensure_ascii=False))
+                     json.dumps({"updated": status["updated"], "learning": full, "season": state.get("season"),
+                                 "mem": state.get("mem")}, ensure_ascii=False))
+    from . import memory      # 5.1: "מה למדתי" באתר
+    atomic_write(os.path.join(config.STATUS_DIR, "memory.json"), json.dumps(memory.public(state, now), ensure_ascii=False))
     return status
 
 
@@ -147,8 +149,7 @@ def _v4_fields(res, state, radar_time, now, on):
     if on and res.get("stage") in ("early", "imminent") and res.get("eta") and not res.get("nearby"):
         age = out["age_min"] or 0.0
         conf = (res.get("conf") or {}).get("level")
-        mid, lo, hi = messages.display_eta(res["eta"], res.get("eta_mid"), age,
-                                           messages.wide_window(res) or conf == "low")
+        mid, lo, hi = messages.shown_eta(res, age)
         at = lambda m: (now + timedelta(minutes=m)).isoformat(timespec="minutes")
         out["arrival"] = {"mid": at(mid), "lo": at(lo), "hi": at(hi), "close": bool(messages.close_rain(res))}
         out["conf"] = conf

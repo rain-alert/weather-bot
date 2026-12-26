@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, season, shadow, sources,
-               stability, storage, telegram, thresholds, timing, wave)
+from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, season,
+               shadow, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
@@ -145,6 +145,7 @@ def run(dry_run=False, png=None, save_frames=None):
     if health == "up":
         alerts.mark_health(state, "up", out.text("radar_up", messages.radar_up_message(radar_time)) in DELIVERED)
 
+    memory.safe(learned_view, state, res, d)
     act = decide_and_send(state, res, d, now, dry_run)
     live_act = None
     if not dry_run:       # הודעה חיה (3.2)
@@ -223,7 +224,10 @@ def no_radar(state, now, d, out, health, dry_run):
 def analyze_frame(state, d, dry_run=False):
     """הניתוח, וכל התיקונים שאחריו: כיול שנלמד, גיל הפריים, מקורות נוספים, יציבות וביטחון"""
     lp = learn.params(state)["system"]
-    res = analyze(d["fields"], d["times"], spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thresholds.current(state))
+    thr = thresholds.current(state)
+    if brain.active(state, "thr"):       # 5.1
+        thr["nearby_dbz"] = memory.stable_threshold(state)
+    res = analyze(d["fields"], d["times"], spread=lp["spread"], rot=lp.get("rot", 0.0), thr=thr)
     learn.apply(res, state)          # 3.2: תיקון זמני ההגעה לפי מה שנלמד מאירועים קודמים
     if AGE_AWARE_STAGE:
         timing.apply_age(res, d["age"])   # 4.0: השלב לפי הזמן שנשאר מעכשיו (המכ"ם מגיע באיחור של 7-15 דק')
@@ -237,6 +241,15 @@ def analyze_frame(state, d, dry_run=False):
         wave.track(state, d["time"], RADAR_INFO.get("src"), learn.point_wet(d["fields"][-1]),
                    (res.get("diag") or {}).get("max_dbz_4km"))
     return res
+
+
+def learned_view(state, res, d):
+    """5.1: מה שנלמד מכל האירועים, ליד הערכים הרגילים. משנה את התוצאה רק מה שאושר ועבר את המבחן (brain.apply)"""
+    if RADAR_INFO.get("src") != "ims":
+        return
+    row = brain.seen(res, (d["fsum"] or {}).get("prob"))
+    res["brain"] = brain.predict(memory.model(state), row, messages.shown_now(res), memory.stable_threshold(state))
+    brain.apply(res, state, res["brain"], d["age"])
 
 
 def decide(state, res, d, now):
@@ -307,11 +320,13 @@ def extra_messages(state, res, d, now, sent, out):
     if sent:
         return
     if alerts.rain_end_decision(state, res, now):
-        end_msg = "\n".join([messages.rain_end_message(d["fsum"])] + learn.summary_lines(state))
+        end_msg = "\n".join([messages.rain_end_message(d["fsum"])] + learn.summary_lines(state)
+                            + (memory.safe(memory.lesson_lines, state, now) or []))
         delivered = out.text("rain_end", end_msg) in DELIVERED
         alerts.mark_rain_end(state, now, delivered)
         if delivered:
             learn.mark_reported(state)
+            memory.safe(memory.mark_told, state, now)
     elif alerts.watch_decision(state, res, now):
         if out.text("watch", messages.watch_message(res, d["time"], now)) in DELIVERED:
             state["last_watch"] = now.isoformat(timespec="seconds")
@@ -391,6 +406,8 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
         summary["thr"] = learned["thr"]
     if learned.get("shadow"):
         summary["shadow"] = learned["shadow"]
+    if res.get("brain"):
+        summary["brain"] = res["brain"]        # 5.1: מה שנלמד מול מה שנאמר, לפריים הזה
     if fb:
         summary["user"] = fb
     if res.get("learn_scale") not in (None, 1.0):
@@ -423,7 +440,10 @@ def publish(state, res, d, now, act, summary):
     state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
                           "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
     storage.append_history(summary)
-    season.update(state, now)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
+    rows = season.read_rows(now)
+    season.update(state, now, rows)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
+    for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
+        telegram.send_telegram(messages.learned_message(what, kind))
     storage.save_state(state)
     storage.write_status(res, summary, state, radar_time, now,
                          sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")), alerts.qualifies(res))

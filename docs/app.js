@@ -11,6 +11,7 @@ const STATUS_BASE = window.STATUS_BASE_OVERRIDE || `https://raw.githubuserconten
 const STATUS_URL = STATUS_BASE + 'status.json';
 const BASEMAP_DEFAULT = 'hecolor';  // heclean | hecolor | sat | gray | hot | street | osm
 const MSG_URL = STATUS_BASE + 'messages.json';
+const MEM_URL = STATUS_BASE + 'memory.json';
 const HOME = {name: 'גבעת שמואל', lat: 32.078, lon: 34.847};
 const T = [HOME.lat, HOME.lon];
 const TZ = 'Asia/Jerusalem';
@@ -625,10 +626,11 @@ const Stats = {
   show() {
     $('lock').hidden = this.ok; $('privArea').hidden = !this.ok;
     const pane = store.get('privPane', 'stats');
-    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg';
+    $('stats').hidden = pane !== 'stats'; $('tgPanel').hidden = pane !== 'tg'; $('learnPanel').hidden = pane !== 'learn';
     $('privSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === pane));
     $('privSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('privPane', b.dataset.p); this.show(); };
     if (this.ok && pane === 'tg') loadMessages();
+    if (this.ok && pane === 'learn') Learned.render();
     if (!this.ok) {
       $('lockForm').onsubmit = async e => {
         e.preventDefault();
@@ -697,6 +699,49 @@ const Stats = {
     ]) + '<p class="fc-note">גל = גשם עד 2.5 ק״מ מהבית אחרי 30 דקות יבשות. התראת שווא = לא ירד גשם עד 30 דקות אחרי סוף הטווח שנאמר. זה מסך נעילה, לא הצפנה: הנתונים האלה נמצאים גם בקובץ המצב הציבורי. אין בהם שמות או מיקומים.</p></section>';
     $('stats').innerHTML = h;
     $('lockAgain').onclick = () => { this.ok = false; try { sessionStorage.removeItem('statsOk'); } catch (e) {} $('pin').value = ''; this.show(); };
+  }
+};
+// ------------------------------------------------------------------ מה למדתי (5.1): זיכרון האירועים, הסיבות והמבחן
+const WHY = {
+  good: ['ההתראה והשעה היו נכונות', 'good'], untimed: ['התראה בזמן, בלי שעה מדויקת', 'good'],
+  slowed: ['האט בדרך', 'mid'], stalled: ['היה קרוב והתעכב', 'mid'], faster: ['הגיע מוקדם מהנאמר', 'mid'],
+  popup: ['נוצר קרוב, בלי אזהרה', 'bad'], unsent: ['החיזוי ראה, ולא נשלחה התראה', 'bad'], no_data: ['חסרו תמונות מכ״ם', 'mid'],
+  passed: ['עבר ליד ולא ירד כאן', 'bad'], faded: ['נחלש לפני שהגיע', 'bad']
+};
+const EXAM = {
+  chance: ['הסיכוי לגשם בשעה הקרובה', v => v.toFixed(3)], eta: ['זמן ההגעה', v => v.toFixed(1) + ' דק׳'],
+  band: ['טווח הזמן', v => v.toFixed(1)], thr: ['הסף ל״גשם באזור״', v => v.toFixed(2)]
+};
+const EXAM_WAVES = 10;
+const Learned = {
+  async get(url) { try { const r = await fetch(url, {cache: 'no-store'}); return r.ok ? await r.json() : null; } catch (e) { return null; } },
+  async render() {
+    if (!this.seed) this.seed = await this.get('memory_seed.json');
+    const m = await this.get(MEM_URL + '?t=' + Date.now());
+    if (!this.seed && !m) { $('learnPanel').innerHTML = '<section class="card"><p class="none">הזיכרון לא נטען כרגע.</p></section>'; return; }
+    const ev = ((this.seed && this.seed.events) || []).concat((m && m.events) || []);
+    const waves = ev.filter(e => e.k === 'wave'), n = {};
+    ev.forEach(e => { n[e.c] = (n[e.c] || 0) + 1; });
+    const kpi = (v, l) => `<div class="kpi"><b>${bdi(v)}</b><span>${esc(l)}</span></div>`;
+    let h = '<section class="card"><h2>הזיכרון של הבוט</h2><div class="kpis">' + kpi(waves.length, 'גלי גשם שנשמרו') +
+      kpi(ev.length - waves.length, 'התראות שווא שנשמרו') + kpi(((m && m.events) || []).length, 'אירועים חדשים מאז 26.12') + '</div></section>';
+    const order = Object.keys(WHY).filter(k => n[k]).sort((a, b) => n[b] - n[a]), top = Math.max(1, ...order.map(k => n[k]));
+    h += '<section class="card"><h2>מה קרה בכל אירוע <span class="sub">לפי התחקיר האוטומטי</span></h2><ul class="why">' +
+      order.map(k => `<li><span>${esc(WHY[k][0])}</span><i class="${WHY[k][1]}" style="width:${Math.round(n[k] / top * 100)}%"></i><b>${bdi(n[k])}</b></li>`).join('') + '</ul></section>';
+    const ex = (m && m.exam) || {}, on = (m && m.on) || {}, back = (m && m.back) || {};
+    const st = (k, x) => on[k] ? ['פעיל', 'good'] : back[k] && x.res === 'wait' ? ['הוחזר לאחור, נבדק מחדש', 'mid']
+      : x.res === 'pass' ? ['עבר, מחכה לאישור שלך', 'good'] : x.res === 'fail' ? ['עוד לא טוב יותר, נשאר ברקע', 'mid'] : [`נבדק: ${Math.min(x.waves || 0, EXAM_WAVES)} מתוך ${EXAM_WAVES} גלים`, ''];
+    h += `<section class="card"><h2>המבחן: מה שלמדתי מול מה שאני אומר היום</h2><div class="tablewrap"><table class="acc"><caption class="sr">לכל דבר שנלמד: הטעות של היום, הטעות של הנלמד, והמצב</caption>
+      <thead><tr><th scope="col">מה</th><th scope="col">טעות היום</th><th scope="col">טעות הנלמד</th><th scope="col">מצב</th></tr></thead><tbody>` +
+      Object.keys(EXAM).map(k => { const x = ex[k] || {res: 'wait'}, f = v => v == null ? '-' : EXAM[k][1](v), s = st(k, x);
+        return `<tr><td>${esc(EXAM[k][0])}</td><td>${bdi(f(x.now))}</td><td>${bdi(f(x.new))}</td><td class="${s[1]}">${esc(s[0])}</td></tr>`; }).join('') +
+      '</tbody></table></div><p class="fc-note">טעות נמוכה עדיפה. שום דבר שנלמד לא משפיע על ההתראות לפני שהוא עבר את המבחן על גלים חדשים ואישרת אותו.</p></section>';
+    h += `<section class="card"><h2>יומן האירועים</h2><div class="tablewrap"><table class="acc"><caption class="sr">כל אירוע: מתי, מה קרה, כמה זמן מראש וכמה טעתה השעה הראשונה</caption>
+      <thead><tr><th scope="col">מתי</th><th scope="col">מה קרה</th><th scope="col">התראה מראש</th><th scope="col">טעות בשעה הראשונה</th></tr></thead><tbody>` +
+      ev.slice().sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 80).map(e => { const d = new Date(e.t), w = WHY[e.c] || [e.c, ''];
+        return `<tr><td>${esc(dayName(d))} ${bdi(hm(d))}</td><td class="${w[1]}">${e.k === 'false' ? 'שווא: ' : ''}${esc(w[0])}</td><td>${e.k === 'false' ? '-' : e.lead == null ? 'בלי התראה' : bdi(e.lead + ' דק׳')}</td><td>${e.err1 == null ? '-' : bdi(Math.abs(e.err1) + ' דק׳') + (Math.abs(e.err1) < 1 ? '' : e.err1 > 0 ? ' מאוחר' : ' מוקדם')}</td></tr>`; }).join('') +
+      '</tbody></table></div></section>';
+    $('learnPanel').innerHTML = h;
   }
 };
 function barChart(vals, labels, {signed: sg = false, unit = 'דק׳', color = 'var(--accent)', title}) {

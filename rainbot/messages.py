@@ -63,6 +63,21 @@ def display_eta(eta, eta_mid, age_min, wide=False):
     return mid, max(0, mid - half), mid + half
 
 
+def shown_eta(res, age_min):
+    """הטווח שמוצג להתראה: הטווח שנלמד (5.1, רק כשהוא פעיל), או הרגיל"""
+    if res.get("band") and not res.get("nearby"):
+        lo, hi = (max(0, int(round(x - age_min))) for x in res["band"])
+        return max(0, int(round(res["eta_mid"] - age_min))), lo, hi
+    return display_eta(res["eta"], res.get("eta_mid"), age_min, wide_window(res) or (res.get("conf") or {}).get("level") == "low")
+
+
+def shown_now(res):
+    """5.1: מה שהבוט מציג היום על הפריים, להשוואה עם מה שנלמד: (טווח בדקות מזמן הפריים, סיכוי), כל אחד או None"""
+    p = (res.get("nowcast") or {}).get("p")
+    timed = res.get("stage") in ("early", "imminent") and res.get("eta") and res.get("boost") != "nearby"
+    return shown_eta(dict(res, band=None), 0)[1:] if timed else None, None if p is None else chance(p)
+
+
 def eta_line(now, mid, lo, hi, prefix="מגיע"):
     """שורת הזמן: ⏱️ מגיע בעוד ~15 דק' (בין 10:20 ל-10:35)"""
     if mid <= 1:
@@ -91,6 +106,8 @@ def chance(p):
 def _maybe(res):
     """5.0: סיכוי מכויל מתחת ל-60%: הכותרת אומרת "ייתכן" """
     p = (res.get("nowcast") or {}).get("p")
+    if p is not None and res.get("chance60") is not None:
+        return res["chance60"] < MAYBE_P
     return p is not None and chance(p) < MAYBE_P
 
 
@@ -154,14 +171,15 @@ def gauge_line(gauge):
     return None
 
 
-def nowcast_line(nc):
-    """3.2: שורת החיזוי לנקודה: הסיכוי שיירד גשם אצלך, וכמה זמן הוא צפוי להימשך"""
+def nowcast_line(nc, learned=None):
+    """3.2: שורת החיזוי לנקודה: הסיכוי שיירד גשם אצלך, וכמה זמן הוא צפוי להימשך. learned (5.1): הסיכוי לשעה הקרובה
+    שנלמד מכל האירועים, רק כשהוא פעיל"""
     if not nc:
         return None
-    p = int(round(chance(nc["p"]) * 20) * 5)
-    if nc["p"] < NC_MISS_P:
+    p = int(round((chance(nc["p"]) if learned is None else learned) * 20) * 5)
+    if nc["p"] < NC_MISS_P and learned is None:
         return f"📍 ייתכן שהגשם יחלוף לידך (סיכוי {p}% שיגיע ממש אלייך)"
-    line = f"📍 סיכוי {p}% שיירד ממש אצלך"
+    line = f"📍 סיכוי {p}% שיירד ממש אצלך" + ("" if learned is None else " בשעה הקרובה")
     if nc.get("dur") and nc["dur"] >= 5:
         dur = nc["dur"]
         how_long = "יותר משעה" if dur >= 60 else f"כ-{max(5, int(round(dur / 5) * 5))} דק'"
@@ -188,8 +206,7 @@ def build_message(res, radar_time, now, gauge=None, why=None):
 
     shown = None
     if stage != "now" and res.get("eta"):
-        conf = (res.get("conf") or {}).get("level")
-        shown = display_eta(res["eta"], res.get("eta_mid"), age_min, wide_window(res) or conf == "low")
+        shown = shown_eta(res, age_min)
     # 3.5: גם בהתראה מיידית (גל 25: "תא גשם בעוד ~19 דק'" עם 27 dBZ עד 4 ק"מ), לא רק כשזה רחוק מ-20 דק'
     close = stage != "now" and not popup and close_rain(res) and shown and shown[0] > CLOSE_RAIN_MIN_ETA
     unclear = res.get("unclear") if (stage != "now" and shown and not popup and not res.get("nearby")) else None
@@ -254,7 +271,7 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     if stage != "now" and not popup and m:
         lines.append(direction_line(m, res["front_km"], is_cell))
     if stage != "now" and not is_cell:
-        ncl = nowcast_line(res.get("nowcast"))
+        ncl = nowcast_line(res.get("nowcast"), res.get("chance60"))
         if ncl:
             lines.append(ncl)
     g = gauge_line(gauge)
@@ -355,7 +372,7 @@ def watch_message(res, radar_time, now):
              intensity_line(w["peak_dbz"], w.get("trend"))]
     if res.get("motion"):
         lines.append(direction_line(res["motion"], w["front_km"]))
-    ncl = nowcast_line(res.get("nowcast"))
+    ncl = nowcast_line(res.get("nowcast"), res.get("chance60"))
     if ncl:
         lines.append(ncl)
     lines += ["📡 תחזית המודלים מסכימה שיירד גשם באותו זמן",
@@ -415,6 +432,17 @@ def rain_end_message(fsum):
         lines.append(f"📡 שימו לב: התחזית צופה עוד גשם בשעות הקרובות ({fsum['prob']}%).")
     lines.append("אם יגיע גל נוסף, תגיע התראה חדשה.")
     return "\n".join(lines)
+
+
+LEARNED = {"chance": "הסיכוי לגשם", "eta": "זמן ההגעה", "band": "טווח הזמן", "thr": "הסף ל״גשם באזור״"}
+
+
+def learned_message(what, kind):
+    """5.1: משהו שנלמד נכנס לפעולה, או הוחזר לאחור כי התחיל לטעות יותר"""
+    if what == "on":
+        return (f"🧠 <b>למדתי משהו חדש: {LEARNED[kind]}</b>\n\nזה היה מדויק יותר בגלים האחרונים, ומעכשיו אני משתמש בזה.\n"
+                "אם זה יתחיל לטעות, אחזור לבד לערך הקודם ואודיע.")
+    return (f"↩️ <b>חזרתי לערך הקודם: {LEARNED[kind]}</b>\n\nמה שלמדתי טעה יותר בגלים האחרונים, אז הפסקתי להשתמש בו.")
 
 
 def test_message():
