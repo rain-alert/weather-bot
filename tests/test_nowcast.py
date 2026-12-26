@@ -85,7 +85,7 @@ class PointNowcastTests(unittest.TestCase):
 class NowcastMessageTests(unittest.TestCase):
 
     def test_line(self):
-        self.assertIn("סיכוי 85%", messages.nowcast_line({"p": 0.85, "dur": 40}))
+        self.assertIn("סיכוי 80%", messages.nowcast_line({"p": 0.85, "dur": 40}))
         self.assertIn("כ-40 דק'", messages.nowcast_line({"p": 0.85, "dur": 40}))
         self.assertIn("יותר משעה", messages.nowcast_line({"p": 1.0, "dur": 90}))
         self.assertIn("יחלוף לידך", messages.nowcast_line({"p": 0.1, "dur": 5}))

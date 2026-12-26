@@ -152,8 +152,14 @@ class RepeatCancelTests(unittest.TestCase):
         snd = Sent()
         out = live.update(st, nothing(nearest_km=7.1, nearest15_km=7.1), T(0, 35, 10), T(0, 42, 10),
                           iso(T(0, 35, 10)), send=snd)
-        self.assertEqual(out, "cancel")
+        self.assertEqual(out, "delayed")       # 5.0: גשם 7 ק"מ מכאן: "מתעכב", ונספר כמו ביטול
+        self.assertTrue(live.told(st, T(0, 43, 10))["delayed"])
         self.assertEqual(st["cancels"], [iso(T(0, 42, 10))])
+        st = live_state(T(0, 27, 10), T(0, 31, 10))
+        st["live"]["miss"] = 1
+        out = live.update(st, nothing(nearest_km=14.0, nearest15_km=14.0), T(0, 35, 10), T(0, 42, 10),
+                          iso(T(0, 35, 10)), send=snd)
+        self.assertEqual(out, "cancel")
 
 
 class HeavierSoonWaveTests(unittest.TestCase):

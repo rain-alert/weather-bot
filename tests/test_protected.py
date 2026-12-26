@@ -60,6 +60,11 @@ class ProtectedSuccesses(unittest.TestCase):
                 and (self._card(self.res["cards"], c["t"][:16]) or {}).get("lead") is None]
         self.assertEqual(lost, [])
 
+    def test_clean_messages(self):
+        """5.0, שלב 3: כפילויות וביטולים שגויים לא חוזרים (ב-4.2 היו 30 ו-7 על אותם לוגים)"""
+        self.assertLessEqual(self.res["repeats"], 11)
+        self.assertLessEqual(self.res["wrong_cancels"], 2)
+
     def test_totals_not_worse(self):
         for k in ("false", "repeats", "wrong_cancels", "messages"):
             self.assertLessEqual(self.res[k], self.gold[k], k)

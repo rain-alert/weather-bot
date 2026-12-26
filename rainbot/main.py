@@ -225,6 +225,7 @@ def analyze_frame(state, d, dry_run=False):
     alerts.indication_candidate(res)      # 2.12: מערכת בציון 2 מועמדת לזיהוי מוקדם
     stability.track(state, res, d["time"])   # 3.5: מהירות חריגה, וזמן הגעה שקופץ בין פריימים
     res["conf"] = confidence.assess(res, d["age"], RADAR_INFO.get("src") or "rainviewer")   # 4.0: ביטחון בזמן
+    res["close_ok"] = alerts.close_two_frames(state, (res.get("diag") or {}).get("max_dbz_4km"), d["iso"])   # 5.0
     if not dry_run:
         sources.track(state, RADAR_INFO.get("cmp"), RADAR_INFO.get("src"))
         wave.track(state, d["time"], RADAR_INFO.get("src"), learn.point_wet(d["fields"][-1]),
@@ -244,6 +245,10 @@ def decide(state, res, d, now):
         go, why = False, "same_frame"
     if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
         go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
+    if go and live.stalled_hold(state, res):
+        go, why = False, "stalled"       # 5.0: כבר נאמר שהגשם נתקע קרוב. מודיעים שוב רק כשהוא באמת מגיע
+    if go and stage == "now":
+        go, why = alerts.same_wave(state, why, res.get("peak_dbz")) or (go, why)   # 5.0: פעם אחת לכל גל
     if go and stage != "now" and d["age"] > STALE_ALERT_MIN:
         go, why = False, "stale_frame"   # 3.4: 11:07 (3.12) נשלח "גשם באזור" על פריים מ-10:50
     if go and backup_unconfirmed(res, RADAR_INFO.get("src"), state, d["iso"]):
@@ -394,9 +399,11 @@ def publish(state, res, d, now, act, summary):
         state["_frames_pub"] = dict(storage.write_overlays(d["fields"], d["times"]), src=RADAR_INFO.get("src"))
     except (OSError, ValueError) as e:
         print(f"שכבות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
-    virtual = act["hold"] == "user_rain"
+    virtual = act["hold"] if act["hold"] in ("user_rain", "same_wave") else False
+    if virtual == "same_wave":
+        state.pop("live", None)     # הגשם שהתרענו עליו הגיע, גם אם לא נשלחה עליו הודעה נוספת
     alerts.update_state(state, res, now, radar_time, act["sent"], act["delivery"], virtual=virtual)
-    if res["stage"] == "now" and (act["sent"] or virtual):
+    if res["stage"] == "now" and (act["sent"] or virtual == "user_rain"):
         wave.said_now(state, now, radar_time)
     alerts.remember_rv(state, RADAR_INFO.get("cmp"))
     if storm_weather(res):

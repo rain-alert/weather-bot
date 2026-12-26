@@ -2,8 +2,8 @@
 from datetime import timedelta
 
 from . import forecast as fcst
-from . import ims, sources
-from .config import (PRIMARY_DOWN_ALERT_MIN, RUN_GAP_ALERT_MIN, RUN_GAP_REPEAT_H, HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from . import ims, sources, wave
+from .config import (CLOSE_RAIN_DBZ, PRIMARY_DOWN_ALERT_MIN, RUN_GAP_ALERT_MIN, RUN_GAP_REPEAT_H, HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -83,6 +83,19 @@ def send_decision(state, stage, now, radar_iso=None, peak=None, house=None, near
     return False, "cooldown"
 
 
+def same_wave(state, why, peak):
+    """5.0: "יורד גשם" על גשם שכבר דווח. מחזיר (שולחים?, סיבה), או None כשזה באמת גשם חדש.
+    ב-4.2 9 מ-35 הודעות "יורד גשם" היו על אותו גשם. "מתחזק" נשאר: אם הגשם הפך לחזק, זו ההודעה שנשלחת"""
+    if why in ("intensify", "heavy_soon", "heavier_soon") or not wave.already_said(state):
+        return None
+    if _user_dry_since(state, parse_ts(wave.current(state)["said"])):
+        return None
+    if (peak or 0.0) >= HEAVY_DBZ and not state.get("intensified") \
+            and (state.get("last_alert_peak") or 0.0) <= HEAVY_PREV_MAX_DBZ:
+        return True, "intensify"
+    return False, "same_wave"
+
+
 def _recent(state, key, now, minutes):
     t = parse_ts(state.get(key))
     return t is not None and now - t < timedelta(minutes=minutes)
@@ -147,6 +160,13 @@ def _house_dry_frames(state, house, radar_iso):
     return prev is not None and max(house, prev) < DRIZZLE_DBZ
 
 
+def close_two_frames(state, house, radar_iso):
+    """5.0: גשם של 20+ dBZ עד 4 ק"מ גם בפריים הזה וגם בקודם. ב-14.12 05:22 "עלול להתחיל בכל רגע" נשלח על פריים
+    אחד, והגשם הגיע אחרי 28 דקות"""
+    prev = state.get("last_house_prev" if state.get("last_house_radar") == radar_iso else "last_house_dbz")
+    return min(house or 0.0, prev or 0.0) >= CLOSE_RAIN_DBZ
+
+
 def _drizzling(state, house, radar_iso=None):
     """3.5: 15+ dBZ עד 4 ק"מ מהבית בפריים הזה או בקודם (3.6: גם בריצה שנייה על אותו פריים)"""
     if radar_iso and state.get("last_house_radar") == radar_iso:
@@ -193,13 +213,15 @@ def _user_dry_since(state, t):
 
 def update_state(state, res, now, radar_time, sent, delivery=None, virtual=False):
     """מעדכן את המצב אחרי ריצה (בלי לשמור לקובץ).
-    3.4: virtual=True - "יורד גשם" שלא נשלח כי כבר דיווחת "גשם": נרשם כאילו נשלח (בלי רשימת ההתראות)"""
+    3.4: virtual=True - "יורד גשם" שלא נשלח כי כבר דיווחת "גשם" (5.0: או כי כבר נאמר על הגשם הזה): נרשם
+    כאילו נשלח (בלי רשימת ההתראות)"""
     stage = res["stage"]
     if virtual and not sent and stage == "now":
         state.update(last_alert=now.isoformat(), last_stage="now", last_now_alert=now.isoformat(),
                      last_alert_radar=radar_time.isoformat(timespec="seconds"),
                      last_alert_peak=res.get("peak_dbz"))
-        state.pop("intensified", None)
+        if virtual != "same_wave":
+            state.pop("intensified", None)
         state.pop("heavier_sent", None)
     house = (res.get("diag") or {}).get("max_dbz_4km")
     if house is not None and state.get("last_house_radar") != radar_time.isoformat(timespec="seconds"):
