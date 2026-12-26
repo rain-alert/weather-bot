@@ -4,7 +4,7 @@ name: Private site setup
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/project-thread-aogc0o']
+    branches: [main]
     paths: ['private/**', 'scripts/private_*.py', '.github/workflows/private.yml']
 
 permissions:
