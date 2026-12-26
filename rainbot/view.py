@@ -64,3 +64,23 @@ def facts(res, on):
     nc = (res or {}).get("nowcast")
     return {"chance": round(messages.chance(nc["p"]), 2) if on and nc and nc.get("p") is not None else None,
             "home_dbz": round(messages.expected_dbz(res), 1) if on else None}
+
+
+# 5.3: כל מה שהאתר הציבורי מקבל. שדה חדש ב-status לא מגיע לציבור עד שמוסיפים אותו כאן
+PUBLIC = ("updated", "radar", "radar_src", "radar_down_since", "ims_down_since", "rain_ended_at", "nearest15_km",
+          "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance")
+PUBLIC_IN = {"now": ("state", "since", "told_at", "upd", "cancelled_at"), "nowcast": ("dur",), "watch": ("eta", "front_km"),
+             "frames": ("bounds",)}
+PUBLIC_ETA = ("mid", "lo", "hi", "close", "conf", "nearby")
+
+
+def public(status):
+    """public.json: מצב ההתראה עכשיו, בלי הודעות, היסטוריה, למידה, דיווחים, שלבים פנימיים או בריאות המקורות"""
+    pick = lambda d, keys: {k: d[k] for k in keys if d.get(k) is not None} if d else None
+    out = pick(status, PUBLIC)
+    out.update({k: pick(status.get(k), keys) for k, keys in PUBLIC_IN.items()})
+    out["now"]["eta"] = pick(status["now"].get("eta"), PUBLIC_ETA)
+    out["trend"] = [pick(r, ("t", "n15")) for r in status.get("trend") or []]
+    if out["frames"]:
+        out["frames"]["list"] = [pick(f, ("t", "file")) for f in status["frames"]["list"]]
+    return out

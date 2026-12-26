@@ -33,6 +33,10 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (rain-alert-bot)", "Accept": "application/
            "Referer": "https://ims.gov.il/he/RadarSatellite"}
 
 
+# 5.3: התמונות המקוריות שירדו בריצה הזו, למפה של האתר הציבורי (radar_pics.py)
+ORIGINALS = {}
+
+
 def _rgb(h):
     return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
 
@@ -77,6 +81,12 @@ def grid_pixels(w, h, bounds=IMS_RADAR_BOUNDS):
     return py, px
 
 
+def color_dbz(rgb):
+    """צבעים מהתמונה (n, 3) -> dBZ. צבע שלא על הסרגל = 0"""
+    d = ((rgb[:, None, :] - LUT_COLORS[None, :, :]) ** 2).sum(-1)
+    return np.where(d.min(1) <= MAX_COLOR_DIST ** 2, mmh_to_dbz(LUT_MMH[d.argmin(1)]), 0.0)
+
+
 def decode_image(png_bytes):
     """PNG של המכ"ם -> שדה dBZ על רשת העבודה (0 = אין גשם)"""
     img = np.asarray(Image.open(io.BytesIO(png_bytes)).convert("RGBA"))
@@ -90,11 +100,8 @@ def decode_image(png_bytes):
         return out
     rgb = pix[opaque, :3].astype(float)
     uniq, inv = np.unique(rgb, axis=0, return_inverse=True)
-    d = ((uniq[:, None, :] - LUT_COLORS[None, :, :]) ** 2).sum(-1)
-    best = d.argmin(1)
-    dbz = np.where(d.min(1) <= MAX_COLOR_DIST ** 2, mmh_to_dbz(LUT_MMH[best]), 0.0)
     vals = np.zeros(len(pix), np.float32)
-    vals[np.nonzero(opaque)[0]] = dbz[np.asarray(inv).ravel()]
+    vals[np.nonzero(opaque)[0]] = color_dbz(uniq)[np.asarray(inv).ravel()]
     out[inside] = vals
     return out
 
@@ -191,8 +198,9 @@ def get_fields(session, store=None, now_ts=None):
         got = []
         for f in reversed(frames):          # מהחדש לישן: בלי הפריים האחרון אין טעם בשאר
             if f["time"] not in store.fields:
-                store.add(f["time"], decode_image(http_get(session, IMS_RADAR_BASE + f["path"], tries=tries,
-                                                           headers=HEADERS).content))
+                png = http_get(session, IMS_RADAR_BASE + f["path"], tries=tries, headers=HEADERS).content
+                store.add(f["time"], decode_image(png))
+                ORIGINALS[f["time"]] = png
             got.append(store.fields[f["time"]])
         store.save()
         return got[::-1], frames

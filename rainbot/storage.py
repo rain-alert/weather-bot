@@ -127,6 +127,8 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     status["messages"] = log[-5:]
     status["messages_n"] = len(log)
     atomic_write(os.path.join(config.STATUS_DIR, "status.json"), json.dumps(status, ensure_ascii=False))
+    # 5.3: האתר הציבורי קורא רק את זה, רשימה סגורה של שדות
+    atomic_write(os.path.join(config.STATUS_DIR, "public.json"), json.dumps(view.public(status), ensure_ascii=False))
     atomic_write(os.path.join(config.STATUS_DIR, "messages.json"),
                  json.dumps({"updated": status["updated"], "messages": log}, ensure_ascii=False))
     full = learn.public(state)
@@ -145,7 +147,7 @@ def _v4_fields(res, state, radar_time, now, on):
     from . import messages, sources
     out = {"age_min": round((now - radar_time).total_seconds() / 60.0, 1) if radar_time else None,
            "radar_src": (state.get("sources") or {}).get("used"), "arrival": None, "conf": None,
-           "src_stats": sources.public(state), "accuracy": None, "frames": state.get("_frames_pub")}
+           "src_stats": sources.public(state), "accuracy": None, "frames": state.get("_frames_pub") if res else None}
     if on and res.get("stage") in ("early", "imminent") and res.get("eta") and not res.get("nearby"):
         age = out["age_min"] or 0.0
         conf = (res.get("conf") or {}).get("level")
@@ -170,21 +172,6 @@ def _v4_fields(res, state, radar_time, now, on):
                            "lead_med": sorted(leads)[len(leads) // 2] if leads else None,
                            "err_med": round(sorted(errs)[len(errs) // 2], 1) if errs else None}
     return out
-
-
-def write_overlays(fields, times):
-    """4.0: שכבות המכ"ם לאתר (radar_0..3.png ליד status.json) - מהמכ"ם שהבוט ניתח, לא מ-RainViewer"""
-    from .render import overlay_bounds, overlay_png
-    os.makedirs(config.STATUS_DIR, exist_ok=True)
-    pub = []
-    for k, (f, t) in enumerate(zip(fields, times)):
-        name = f"radar_{k}.png"
-        tmp = os.path.join(config.STATUS_DIR, name + ".tmp")
-        with open(tmp, "wb") as fh:
-            fh.write(overlay_png(f))
-        os.replace(tmp, os.path.join(config.STATUS_DIR, name))
-        pub.append({"t": int(t), "file": name})
-    return {"bounds": overlay_bounds(), "list": pub}
 
 
 def save_snapshot(path, fields, times, meta=None):

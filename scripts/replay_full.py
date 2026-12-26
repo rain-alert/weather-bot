@@ -169,7 +169,9 @@ def replay(tree, rows, status, start="", end="9", messages=()):
     storage.load_state = lambda: state
     storage.save_state = storage.append_history = lambda *a, **k: None
     storage.write_status = storage.save_snapshot = lambda *a, **k: None
-    storage.write_overlays = lambda *a, **k: {}
+    storage.write_overlays = lambda *a, **k: {}         # עד 5.2
+    if hasattr(main, "radar_pics"):
+        main.radar_pics.publish = lambda: None          # מ-5.3
     if hasattr(alerts, "run_gap"):
         alerts.run_gap = lambda *a, **k: False      # 19-24.12 נשמרה רק כל ריצה שמינית: הפערים לא אמיתיים
     import builtins
