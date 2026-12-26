@@ -109,11 +109,12 @@ def _gauge(rows, t):
     """כמה מ"מ מדדו מדי הגשם הקרובים סביב התחלת הגשם. עדות בלבד: הם 6 ק"מ ויותר מהגבעה"""
     best = {}
     for r in rows:
-        for name, (hhmm, mm, _h) in (r.get("gauges") or {}).items():
-            at = r["_at"].replace(hour=int(hhmm[:2]), minute=int(hhmm[3:]), second=0)
-            at -= timedelta(days=1) if at > r["_at"] else timedelta(0)
-            if timedelta(minutes=-10) <= at - t <= timedelta(minutes=40):
-                best[name] = max(best.get(name, 0.0), mm)
+        for name, g in (r.get("gauges") or {}).items():
+            for hhmm, mm in {g[0]: g[1], **(g[3] if len(g) > 3 else {})}.items():
+                at = r["_at"].replace(hour=int(hhmm[:2]), minute=int(hhmm[3:]), second=0)
+                at -= timedelta(days=1) if at > r["_at"] else timedelta(0)
+                if timedelta(minutes=-10) <= at - t <= timedelta(minutes=40):
+                    best[name] = max(best.get(name, 0.0), mm)
     return best
 
 

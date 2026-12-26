@@ -81,9 +81,8 @@ class MemoryTests(unittest.TestCase):
         self.assertTrue(all(datetime.fromisoformat(g["t"]) <= at(80) for g in st["mem"]["groups"]))
 
     def test_gauge_is_kept_as_evidence(self):
-        rs = rows()
-        rs[-60]["gauges"] = {"בית דגן": [at(70).strftime("%H:%M"), 0.4, 0.4]}
-        rs[-60]["t"] = iso(105)
+        rs, hhmm = rows(), lambda m: at(m).strftime("%H:%M")
+        rs[-10].update(gauges={"בית דגן": [hhmm(320), 0.0, 0.4, {hhmm(70): 0.4, hhmm(300): 2.0}], "הכפר הירוק": [hhmm(320), 0.0, 0.0, {}]})
         self.assertEqual(run(rs)["mem"]["events"][0]["g"], {"בית דגן": 0.4})
 
     def test_restored_from_the_backup(self):
