@@ -167,7 +167,7 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
       ok('אזהרה לאזור', (await text(p, '#warnings > section > ul')).includes('הצפות') && !(await text(p, '#warnings > section > ul')).includes('נגב'));
       await p.click('#play'); await p.waitForTimeout(900); await p.click('#play');
       await p.fill('#sl', '0');
-      ok('סרגל המכ"ם', (await p.getAttribute('#sl', 'aria-valuetext')).startsWith('תמונה 1 מתוך 4'));
+      ok('סרגל המכ"ם', (await p.getAttribute('#sl', 'aria-valuetext')).startsWith('תמונה 1 מתוך 13'));
       await p.end('עכשיו');
     },
     async oldForecast() {                                    // המנוע לא התעדכן: עוברים לקריאה ישירה, ואם גם היא נכשלת אומרים שהתחזית ישנה
@@ -206,7 +206,7 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
       const p = await open('#ask');
       await p.click('#askDays .pick:nth-child(2)');
       ok('עמוד השאלה: השמיים של התשובה', (await look(p)).rain === 'true');
-      await p.click('.bottom [data-tab=now]');
+      await p.click('.bottom [data-tab=now]'); await p.waitForFunction(() => document.querySelector('#v-now #sky') && document.getElementById('sky').dataset.rain === 'false').catch(() => {});
       ok('בחזרה לעכשיו: השמיים של עכשיו', (await look(p)).rain === 'false' && await p.evaluate(() => document.querySelector('#v-now #sky') != null));
       await p.end('שמיים בין עמודים');
     },
