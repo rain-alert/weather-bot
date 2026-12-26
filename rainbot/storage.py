@@ -110,12 +110,8 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
         w = res["watch"]
         status["watch"] = {"eta": w["eta"], "peak_dbz": w["peak_dbz"], "front_km": round(w["front_km"], 1)}
     # 3.2: הלמידה (גם גיבוי: אם ה-cache נמחק, היא משוחזרת מכאן)
-    lr = state.get("learn")
-    status["learning"] = ({k: lr.get(k) for k in ("params", "samples", "events", "false_alarms", "misses",
-                                                   "verify", "user", "user_false")} if lr else None)
-    if lr and lr.get("thr"):
-        from . import thresholds        # 3.3: הספים שנלמדו (גם גיבוי)
-        status["learning"]["thr"] = thresholds.public(state)
+    from . import learn
+    status["learning"] = learn.public(state)       # 5.0: הגיבוי המלא, אותה רשימה כמו בשחזור
     from . import family            # 30.11: מספר הלחיצות ושעת האחרונה, בלי שמות או קודים
     status["family"] = family.public(state)
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))

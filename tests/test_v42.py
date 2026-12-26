@@ -20,7 +20,7 @@ def sys_res(p, score=1, eta=(25, 45), mid=35, stage="early"):
 
 class VersionTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(VERSION, "4.2-beta")
+        self.assertRegex(VERSION, r"^\d+\.\d+(\.\d+)?-beta$")
 
 
 class SteadyNowcastTests(unittest.TestCase):
