@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, shadow, sources,
+from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, season, shadow, sources,
                stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
@@ -416,8 +416,9 @@ def publish(state, res, d, now, act, summary):
     state["last_radar_src"] = RADAR_INFO.get("src")
     state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
                           "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
-    storage.save_state(state)
     storage.append_history(summary)
+    season.update(state, now)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
+    storage.save_state(state)
     storage.write_status(res, summary, state, radar_time, now,
                          sources_status(True, d["age"], d["fsum"], d["gauge"]), alerts.qualifies(res))
 

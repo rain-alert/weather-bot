@@ -109,15 +109,18 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     if res and not on and res.get("watch") and watch_ok(res):
         w = res["watch"]
         status["watch"] = {"eta": w["eta"], "peak_dbz": w["peak_dbz"], "front_km": round(w["front_km"], 1)}
-    # 3.2: הלמידה (גם גיבוי: אם ה-cache נמחק, היא משוחזרת מכאן)
-    from . import learn
-    status["learning"] = learn.public(state)       # 5.0: הגיבוי המלא, אותה רשימה כמו בשחזור
+    # 3.2: הלמידה. 5.0: באתר רק מה שמוצג; הגיבוי המלא בקובץ נפרד (learning.json), כי הוא היה 85 מ-92 KB
+    from . import learn, season, view
+    status["learning"] = learn.light(state)
+    status["season"] = season.public(state)
+    status["ims_down_since"] = state.get("ims_fail_since") if state.get("ims_down_notified") else None
     from . import family            # 30.11: מספר הלחיצות ושעת האחרונה, בלי שמות או קודים
     status["family"] = family.public(state)
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]
     status.update(_v4_fields(res, state, radar_time, now, on))
+    status.update(view.facts(res, on), now=view.build(state, res, status, now))
     # 4.1: מראה של הטלגרם לאתר. status.json מחזיק רק את האחרונות, messages.json את כל ההיסטוריה
     merge_tg_log(state)
     log = state.get("tg_log", [])
@@ -126,6 +129,11 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     atomic_write(os.path.join(config.STATUS_DIR, "status.json"), json.dumps(status, ensure_ascii=False))
     atomic_write(os.path.join(config.STATUS_DIR, "messages.json"),
                  json.dumps({"updated": status["updated"], "messages": log}, ensure_ascii=False))
+    full = learn.public(state)
+    if full:
+        atomic_write(os.path.join(config.STATUS_DIR, "learning.json"),
+                     json.dumps({"updated": status["updated"], "learning": full, "season": state.get("season")},
+                                ensure_ascii=False))
     return status
 
 

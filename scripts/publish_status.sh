@@ -12,6 +12,8 @@ git config user.email "rain-bot@users.noreply.github.com"
 git add status.json
 # 4.1: הודעות הטלגרם לאתר (מראה והיסטוריה)
 [ -f messages.json ] && git add messages.json
+# 5.0: גיבוי הלמידה המלא (status.json מחזיק רק מה שהאתר מציג)
+[ -f learning.json ] && git add learning.json
 # 4.0: שכבות המכ"ם לאתר (radar_*.png), אם קיימות
 ls radar_*.png >/dev/null 2>&1 && git add radar_*.png
 git commit -q -m "status"
