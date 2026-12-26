@@ -7,7 +7,7 @@ from datetime import datetime
 
 import requests
 
-from . import config
+from . import config, mirror
 
 MAX_RETRY_AFTER_S = 15
 
@@ -20,12 +20,22 @@ LOG = []
 LOG_MAX = 300
 
 
-def log_sent(text, kind="alert", photo=False):
-    """kind: alert (הודעה רגילה), update (עדכון בתשובה להתראה), reply (תשובה לדיווח שלך)"""
+# 5.2: ההודעה האחרונה כפי שטלגרם החזיר אותה (מספר, זמן, טקסט). ריק כשהוא לא ענה בזמן
+RESULT = {}
+
+
+def log_sent(text, kind="alert", photo=False, reply_to=None, result=None, png=None):
+    """kind: alert (הודעה רגילה), update (עדכון בתשובה להתראה), reply (תשובה לדיווח שלך).
+    5.2: result = ההודעה כפי שטלגרם אישר אותה. היא נרשמת מיד גם באתר הפרטי (mirror.py)"""
     try:
+        result = result if isinstance(result, dict) else {}
         LOG.append({"t": datetime.now(config.TZ).isoformat(timespec="seconds"), "kind": kind,
-                    "text": str(text or ""), **({"photo": True} if photo else {})})
+                    "text": str(text or ""), **({"photo": True} if photo else {}),
+                    # בלי מספר = טלגרם לא ענה בזמן, והשליחה לא אושרה
+                    **({"id": result["message_id"]} if result.get("message_id") else {"unsure": True}),
+                    **({"reply_to": int(reply_to)} if reply_to else {})})
         del LOG[:-LOG_MAX]
+        mirror.safe("push", LOG[-1], result, png)
     except Exception:   # noqa: BLE001 - רישום לאתר לעולם לא מפיל התראה
         pass
 
@@ -39,7 +49,9 @@ def drain():
 def _remember(method, res):
     try:
         LAST.clear()
-        LAST.update(id=int(res.json()["result"]["message_id"]), kind="photo" if method == "sendPhoto" else "text")
+        result = res.json()["result"]
+        LAST.update(id=int(result["message_id"]), kind="photo" if method == "sendPhoto" else "text")
+        RESULT.update(result)
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
 
@@ -48,6 +60,7 @@ def _post_telegram(method, label, **kw):
     """מחזיר ok / maybe / fail, או bad_html כשטלגרם לא הצליח לפענח את התגיות (3.2).
     3.2: על 429 (יותר מדי הודעות) מחכים את הזמן שטלגרם מבקש, עד 15 שניות, ומנסים פעם אחת נוספת"""
     url = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/{method}"
+    RESULT.clear()
     for attempt in range(2):
         try:
             res = requests.post(url, **kw)
@@ -103,7 +116,7 @@ def send_telegram(message, reply_to=None):
                    "disable_web_page_preview": True, **_reply(reply_to)}
         r = _post_telegram("sendMessage", "שליחה לטלגרם (טקסט)", json=payload, timeout=(5, 20))
     if r in ("ok", "maybe"):
-        log_sent(message, "update" if reply_to else "alert")
+        log_sent(message, "update" if reply_to else "alert", reply_to=reply_to, result=dict(RESULT))
     return "fail" if r == "bad_html" else r
 
 
@@ -126,7 +139,7 @@ def send_telegram_photo(png_bytes, caption=""):
     r = _post_telegram("sendPhoto", "שליחת תמונה לטלגרם", data=data,
                        files={"photo": ("radar.png", png_bytes, "image/png")}, timeout=20)
     if r in ("ok", "maybe"):
-        log_sent(caption, "alert", photo=True)
+        log_sent(caption, "alert", photo=True, result=dict(RESULT), png=png_bytes)
     return "fail" if r == "bad_html" else r
 
 

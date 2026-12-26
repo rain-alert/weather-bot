@@ -1,17 +1,27 @@
 """הכנת האתר הפרטי: בודק את המפתח, מפרסם את כללי ההרשאה ומאמת שבלי כניסה אי אפשר לקרוא כלום.
 רץ מ-.github/workflows/private.yml. לא מדפיס סודות, מייל או פרטי חשבון"""
-import json
+import gzip
+import hashlib
 import os
 import sys
+import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+from private_bundle import bundle  # noqa: E402
 from rainbot.private_store import Store  # noqa: E402
 
-HERE = os.path.dirname(__file__)
 RULES = os.path.join(HERE, "..", "private", "firestore.rules")
+SEEDS = {"season_seed": "docs/season.json", "memory_seed": "docs/memory_seed.json"}      # ההיסטוריה עד 26.12
+HOST = "https://firebasehosting.googleapis.com/v1beta1"
+# הדפדפן מריץ רק קוד מהאתר עצמו ומדבר רק עם Google. הדף לא מופיע במנועי חיפוש ולא נפתח בתוך אתר אחר
+CSP = ("default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+       "img-src 'self' blob: data:; connect-src 'self' https://*.googleapis.com; "
+       "frame-src https://{p}.firebaseapp.com https://accounts.google.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 OK = True
 
 
@@ -56,6 +66,49 @@ def deploy_rules(s, uid):
         if r.status_code == 200 else f"פרסום הכללים נכשל: {r.status_code} {r.text[:200]}")
 
 
+def deploy_site(s):
+    """מעלה את האתר ל-Firebase Hosting: גרסה חדשה, רק הקבצים שהשתנו, ואז החלפה בבת אחת"""
+    out = bundle(os.path.join(tempfile.mkdtemp(), "site"))
+    files, data = {}, {}
+    for d, _, names in os.walk(out):
+        for n in names:
+            p = os.path.join(d, n)
+            with open(p, "rb") as f:
+                z = gzip.compress(f.read(), 9, mtime=0)
+            h = hashlib.sha256(z).hexdigest()
+            files["/" + os.path.relpath(p, out)], data[h] = h, z
+    head = {"Content-Security-Policy": CSP.format(p=s.project), "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-cache",
+            "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+    r = s.call("POST", f"{HOST}/sites/{s.project}/versions", json={"config": {"headers": [{"glob": "**", "headers": head}]}})
+    if r.status_code != 200:
+        return say(None, f"העלאת האתר: {r.status_code} {r.text[:300]}")
+    ver = r.json()["name"]
+    r = s.call("POST", f"{HOST}/{ver}:populateFiles", json={"files": files})
+    r.raise_for_status()
+    need, url = r.json().get("uploadRequiredHashes", []), r.json()["uploadUrl"]
+
+    def put(h):
+        return s.call("POST", f"{url}/{h}", data=data[h], headers={"Content-Type": "application/octet-stream"}, timeout=60).status_code
+    with ThreadPoolExecutor(6) as ex:
+        bad = [c for c in ex.map(put, need) if c != 200]
+    r = s.call("PATCH", f"{HOST}/{ver}?update_mask=status", json={"status": "FINALIZED"}, timeout=60)
+    ok = not bad and r.status_code == 200
+    if ok:
+        r = s.call("POST", f"{HOST}/sites/{s.project}/releases?versionName={ver}", timeout=60)
+        ok = r.status_code == 200
+    say(ok, f"האתר עלה: https://{s.project}.web.app ({len(files)} קבצים, {len(need)} חדשים)" if ok else f"העלאת האתר נכשלה: {bad} {r.status_code} {r.text[:200]}")
+
+
+def upload_seeds(s):
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    s.commit([s.write(f"state/{k}", {"json": open(os.path.join(HERE, "..", p), encoding="utf-8").read(), "at": now})
+              for k, p in SEEDS.items()], timeout=30)
+    say(True, "ההיסטוריה עד 26.12 במסד הפרטי")
+
+
 def main():
     key = os.environ.get("FIREBASE_KEY", "")
     if not key.strip():
@@ -94,8 +147,10 @@ def main():
         say(a.status_code == 403 and b.status_code == 403 and c.status_code == 403,
             f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code} (צריך 403)")
         s.commit([s.drop(probe)])
+        upload_seeds(s)
+        deploy_site(s)
     except Exception as e:   # noqa: BLE001
-        say(False, f"בדיקת הכתיבה: {type(e).__name__} {str(e)[:200]}")
+        say(False, f"{type(e).__name__} {str(e)[:200]}")
     return 0 if OK else 1
 
 

@@ -6,3 +6,5 @@ __pycache__/
 /out/
 /out.npz
 /tests/out/
+
+private_out/
