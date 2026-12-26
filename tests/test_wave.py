@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from rainbot import wave  # noqa: E402
+from rainbot import alerts, wave  # noqa: E402
 from rainbot.config import TZ  # noqa: E402
 
 T0 = datetime(2026, 12, 20, 10, 0, tzinfo=TZ)
@@ -36,9 +36,39 @@ class WaveTests(unittest.TestCase):
 
     def test_backup_frames_never_end_a_wave(self):
         self.frames(0, 10, True)
-        self.frames(10, 80, False, src="rainviewer")
+        self.frames(10, 30, False, src="rainviewer")
         self.assertIsNotNone(wave.current(self.st))
         self.assertEqual(wave.dry_minutes(self.st), 0)
+
+    def test_backup_counts_only_in_a_long_outage(self):
+        self.frames(0, 10, True)
+        self.frames(10, 80, False, src="rainviewer")
+        self.assertIsNone(wave.current(self.st))
+
+    def test_rain_is_announced_once(self):
+        self.frames(0, 10, True)
+        wave.said_now(self.st, at(12), at(5))
+        self.frames(10, 25, False)
+        self.frames(25, 30, True)
+        self.assertTrue(wave.already_said(self.st))         # הפסקה של 15 דקות: אותו גשם
+        self.assertEqual(alerts.same_wave(self.st, "new_wave", 25.0), (False, "same_wave"))
+        self.assertEqual(alerts.same_wave(self.st, "new_wave", 42.0), (True, "intensify"))
+        self.assertIsNone(alerts.same_wave(self.st, "intensify", 42.0))
+
+    def test_announced_again_after_a_real_lull(self):
+        self.frames(0, 10, True)
+        wave.said_now(self.st, at(12), at(5))
+        self.frames(10, 30, False)
+        self.frames(30, 40, True)
+        self.assertFalse(wave.already_said(self.st))        # 20+ דקות יבשות
+        wave.said_now(self.st, at(37), at(35))
+        self.assertTrue(wave.already_said(self.st))
+
+    def test_dry_report_allows_a_new_announcement(self):
+        self.frames(0, 10, True)
+        wave.said_now(self.st, at(12), at(5))
+        self.st["learn"] = {"user": [{"t": at(14).isoformat(), "kind": "dry"}]}
+        self.assertIsNone(alerts.same_wave(self.st, "new_wave", 25.0))
 
     def test_same_frame_twice_changes_nothing(self):
         self.frames(0, 10, True)

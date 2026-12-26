@@ -6,6 +6,7 @@
 הבוט קורא את ההודעות בכל ריצה (getUpdates), לפי השעה שבה שלחת אותן, ועונה בהודעה שקטה.
 רק הודעות מהצ'אט של הבוט (TELEGRAM_CHAT_ID) נספרות.
 """
+import re
 from datetime import datetime, timedelta
 
 import requests
@@ -15,6 +16,12 @@ from . import config, learn
 RAIN_WORDS = ("גשם", "יורד", "מטפטף", "טפטוף", "rain")
 DRY_WORDS = ("יבש", "לא יורד", "אין גשם", "dry")
 UNDO_WORDS = ("בטל", "ביטול", "מחק", "undo")    # 30.11: מבטל את הדיווח האחרון שלך
+# 5.0: עד 4.2 כל טקסט עם המילה "גשם" נרשם כ"יורד", גם "לא היה גשם" ו"הגשם נגמר"
+QUESTION = re.compile(r"\?|^(מתי|האם|למה|כמה|איפה)\b")
+FUTURE = re.compile(r"\b(יהיה|תהיה|צפוי|מחר|עוד מעט|הלילה|בערב)\b")
+STILL = re.compile(r"\b(לא|עוד לא|עדיין לא) (הפסיק|נגמר|נעצר|נפסק)")
+NO_RAIN = re.compile(r"\b(לא|אין) (\S+ )?(היה|ירד|יורד|מטפטף|הגיע|בא|גשם|טפטוף)|"
+                     r"\b(נגמר|הפסיק|נעצר|נפסק|עבר|פסק)\b")
 MAX_AGE_MIN = 120
 
 REPLIES = {
@@ -36,6 +43,12 @@ def classify(text):
         return None
     if any(w in t for w in UNDO_WORDS):
         return "undo"
+    if QUESTION.search(t) or FUTURE.search(t):
+        return None
+    if STILL.search(t):
+        return "rain"
+    if NO_RAIN.search(t) and any(w in t for w in RAIN_WORDS + ("הפסיק", "נגמר", "נעצר", "ירד")):
+        return "dry"
     if any(w in t for w in DRY_WORDS):       # קודם "לא יורד", לפני "יורד"
         return "dry"
     if any(w in t for w in RAIN_WORDS):
