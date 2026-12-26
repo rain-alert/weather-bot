@@ -1,0 +1,140 @@
+"""בונה את קבצי התחזית לאתר: קובץ לכל מקום, ואינדקס אחד עם המקומות, המודלים והסיכום לכל יום.
+
+    python -m outlook.build <תיקיית פלט> [--last <התיקייה מהריצה הקודמת>]
+
+רץ מ-.github/workflows/forecast.yml ומתפרסם בענף forecast. כשאין שום דבר חדש מאז הפעם הקודמת הוא לא כותב כלום.
+לא קשור לבוט ולהתראות"""
+import argparse
+import datetime as dt
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+from . import ims_city
+from .calib import Calib
+from .config import HOURS, MAX_RUN_AGE_H, MIN_MODELS, MODELS, load
+from .source import UTC, Source, hour_of
+
+TZ = ims_city.TZ
+DAYS = HOURS // 24
+IMS_EVERY_H, IMS_KEEP_H = 2, 30        # קוראים את השירות המטאורולוגי כל שעתיים, ומציגים את הקריאה האחרונה עד 30 שעות
+
+
+def day_edges(now):
+    """[(תאריך, שעה ראשונה, שעה אחרונה)], בשעות מחצות של היום. ביום של החלפת שעון יש 23 או 25 שעות"""
+    t = now.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    edges = [hour_of((t + dt.timedelta(days=i)).replace(tzinfo=TZ)) for i in range(DAYS + 1)]
+    return [((t + dt.timedelta(days=i)).date().isoformat(), a - edges[0], b - edges[0]) for i, (a, b) in enumerate(zip(edges, edges[1:]))], edges[0]
+
+
+def read_json(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path, d):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(d, f, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def row(v):
+    """מ"מ לשעה כמספרים שלמים של מאיות. null = המודל לא מגיע לשעה הזו"""
+    return [None if np.isnan(x) else int(round(float(x) * 100)) for x in v]
+
+
+def summary(cal, M, days, now_i):
+    """לכל יום: [סיכוי באחוזים, הכמות הנמוכה, האמצעית והגבוהה אם יירד]. היום נספר מהשעה הנוכחית"""
+    out = []
+    for _, a, b in days:
+        a = max(a, now_i)
+        f = cal.features(M, a, min(b, M.shape[1])) if b > a else {'n': 0}
+        p = cal.chance(f)
+        if p is None:
+            out.append(None)
+            continue
+        q = cal.amount(f)
+        out.append([round(p * 100), *(round(q[k], 1) for k in ('0.1', '0.5', '0.9'))])
+    return out
+
+
+def ims_now(last, now, log):
+    """מה שהשירות אומר עכשיו, או הקריאה האחרונה אם היא עוד טרייה או שהוא לא עונה"""
+    old = read_json(os.path.join(last, 'ims.json')) if last else None
+    age = (now.timestamp() - old['at']) / 3600 if old else 1e9
+    if old and age < IMS_EVERY_H:
+        return old
+    new = ims_city.fetch(log)
+    if new:
+        return dict(new, at=int(now.timestamp()))
+    return old if age < IMS_KEEP_H else None
+
+
+def unchanged(source, last, days, now):
+    """אותו יום, אותן ריצות של המודלים, והתחזית הרשמית עוד טרייה: אין מה לבנות מחדש"""
+    old = read_json(os.path.join(last, 'index.json')) if last else None
+    if not old or old['days'] != [list(x) for x in days] or now.timestamp() - (old.get('ims_at') or 0) > IMS_EVERY_H * 3600:
+        return False
+
+    def same(m):
+        try:
+            return int(source.latest(m['id'])[0].timestamp()) == m['run']
+        except Exception:   # noqa: BLE001 - אם אי אפשר לבדוק, בונים
+            return False
+    with ThreadPoolExecutor(len(MODELS)) as ex:
+        return {m['id'] for m in old['models']} == set(MODELS) and all(ex.map(same, old['models']))
+
+
+def build(out, last=None, now=None, source=None, log=print):
+    now = now or dt.datetime.now(UTC)
+    grid, cal, source = load('grid.json'), Calib(), source or Source(log=log)
+    days, t0 = day_edges(now)
+    if unchanged(source, last, days, now):
+        log('אין ריצות חדשות מאז הפעם הקודמת')
+        return None
+    keys, now_i = [f'p{p[0]}' for p in grid['places']], hour_of(now) - t0
+    with ThreadPoolExecutor(3) as ex:
+        a, b, c = ex.submit(source.all, grid['idx'], keys, t0), ex.submit(source.all, grid['idx'], keys, t0, back=24), ex.submit(ims_now, last, now, log)
+        cur, prev, ims = a.result(), b.result(), c.result()
+    fresh = {m: r for m, r in cur.items() if (now - r['run']).total_seconds() <= MAX_RUN_AGE_H * 3600}
+    if len(fresh) < MIN_MODELS:
+        raise SystemExit(f'רק {len(fresh)} מודלים עדכניים. לא מפרסמים, הקבצים הקודמים נשארים')
+    names = [m for m in MODELS if m in fresh]
+    all_now = np.round(np.stack([fresh[m]['A'] for m in names]).astype(float), 2)      # [מודל, מקום, שעה], מעוגל כמו בקבצים
+    models = [{'id': m, 'name': MODELS[m]['name'], 'about': MODELS[m]['about'], 'api': MODELS[m]['api'], 'km': MODELS[m]['km'],
+               'run': int(fresh[m]['run'].timestamp()) if m in fresh else None} for m in MODELS]
+    places = []
+    for i, (lid, name, lat, lon) in enumerate(grid['places']):
+        d = {'id': lid, 'name': name, 't0': t0, 'made': int(now.timestamp()),
+             'now': {m: row(fresh[m]['A'][i]) for m in names}, 'prev': {m: row(prev[m]['A'][i]) for m in MODELS if m in prev}}
+        x = (ims or {}).get('places', {}).get(str(lid))
+        if x:
+            d['ims'] = dict(x, at=ims['at'])
+        write_json(os.path.join(out, 'p', f'{lid}.json'), d)
+        places.append([lid, name, lat, lon, summary(cal, all_now[:, i], days, now_i)])
+    if ims:
+        write_json(os.path.join(out, 'ims.json'), ims)
+    proof = read_json(os.path.join(out, 'proof.json')) or (last and read_json(os.path.join(last, 'proof.json'))) or load('proof.json')
+    write_json(os.path.join(out, 'proof.json'), proof)
+    index = {'v': 1, 'made': int(now.timestamp()), 't0': t0, 'hours': HOURS, 'days': [list(x) for x in days], 'models': models,
+             'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'cal': cal.d, 'proof': proof, 'places': places}
+    write_json(os.path.join(out, 'index.json'), index)
+    log(f'נבנו {len(places)} מקומות מ-{len(names)} מודלים, השירות המטאורולוגי: {"כן" if ims else "אין"}')
+    return index
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('out')
+    ap.add_argument('--last')
+    a = ap.parse_args()
+    build(a.out, a.last)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,5 @@
+numpy
+requests
+omfiles>=1.2,<2
+fsspec
+s3fs

@@ -3,10 +3,21 @@ name: Tests
 # בדיקות לכל PR. לא שולח לטלגרם ולא נוגע במצב של הבוט החי
 on:
   pull_request:
-    # שינוי שנוגע רק לאתר (docs) או לתיעוד לא מריץ את בדיקות הבוט
+    # שינוי שנוגע רק לאתרים, למנוע התחזית או לתיעוד לא מריץ את בדיקות הבוט. יש להם בדיקות משלהם
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+      - 'outlook/**'
+      - 'private/**'
+      - 'tests/test_outlook.py'
+      - 'tests/test_rain_js.py'
+      - 'requirements-outlook.txt'
+      - 'scripts/outlook_grid.py'
+      - 'scripts/publish_forecast.sh'
+      - 'scripts/private_*.py'
+      - '.github/workflows/forecast.yml'
+      - '.github/workflows/site-tests.yml'
+      - '.github/workflows/private*.yml'
   workflow_dispatch:
 
 permissions:
