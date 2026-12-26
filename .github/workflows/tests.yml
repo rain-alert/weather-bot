@@ -48,6 +48,14 @@ jobs:
 
       # 3.2: בדיקה לאחור על אירועי הגשם של 7-8 בנובמבר מהארכיון של מכ"ם השירות המטאורולוגי.
       # מידע בלבד (לא מכשיל את הבדיקות). הדוח נשמר כ-artifact
+      # 5.0: לפעמים השרת של השירות המטאורולוגי חוסם את הכתובת של המכונה, וכל תמונה מחכה 35 שניות. נכשלים מיד במקום לחכות שעה
+      - name: Archive reachable from this runner
+        run: curl -sf -o /dev/null --connect-timeout 8 --max-time 25 --retry 2 --retry-all-errors "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_202612140500_0.png"
+
+      - name: Source probe (rain gauges without a key)
+        continue-on-error: true
+        run: python scripts/source_probe.py
+
       - name: Backtest on real events (IMS archive)
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
@@ -143,6 +151,10 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # 5.0: לפעמים השרת של השירות המטאורולוגי חוסם את הכתובת של המכונה, וכל תמונה מחכה 35 שניות. נכשלים מיד במקום לחכות שעה
+      - name: Archive reachable from this runner
+        run: curl -sf -o /dev/null --connect-timeout 8 --max-time 25 --retry 2 --retry-all-errors "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_202612140500_0.png"
+
       - name: Previous version (main)
         run: |
           git fetch --depth 1 origin main
@@ -153,6 +165,7 @@ jobs:
         continue-on-error: true
         env:
           FRAME_CACHE: /tmp/frames
+          SHADOW: '1'       # 5.0: מנוע הצל רץ ליד המנוע הרגיל (רק בגרסה החדשה)
         run: |
           mkdir -p compare
           set -- ${{ matrix.win }}
@@ -172,6 +185,7 @@ jobs:
             echo "=== $3 $kind"
             python scripts/compare_versions.py score compare/base_$3_$kind.json compare/new_$3_$kind.json --names base new --out compare/score_$3_$kind.json
           done
+          python scripts/shadow_score.py archive compare/new_$3_*.json
 
       # 4.0: הקבצים גם בלוג (gzip+base64), לניתוח מחוץ ל-GitHub
       - name: Dump results to log

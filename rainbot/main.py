@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, sources, stability,
-               storage, telegram, thresholds, timing, wave)
+from . import (alerts, confidence, family, feedback, forecast, ims, ims_radar, learn, live, messages, shadow, sources,
+               stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
@@ -153,6 +153,8 @@ def run(dry_run=False, png=None, save_frames=None):
         else:
             live_act = live.update(state, res, radar_time, now, radar_iso, d["gauge"])
     learned = {} if dry_run else learn_from_frame(state, res, d, now, act["sent"])
+    if not dry_run and RADAR_INFO.get("src") == "ims":      # 5.0: מנוע התחזית המשופר, רק לתיעוד
+        learned["shadow"] = shadow.safe_step(state, res, ims_radar.FrameStore().fields, radar_time, now, d["age"])
     extra_messages(state, res, d, now, act["sent"], out)
     save_pictures(res, d, act, png, save_frames, dry_run)
     summary = summary_row(state, res, d, now, act, live_act, learned, fb, out)
@@ -381,6 +383,8 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
         summary["rv_rej"] = True               # 3.4: RainViewer לבד, בלי אישור בפריים שני
     if learned.get("thr"):
         summary["thr"] = learned["thr"]
+    if learned.get("shadow"):
+        summary["shadow"] = learned["shadow"]
     if fb:
         summary["user"] = fb
     if res.get("learn_scale") not in (None, 1.0):

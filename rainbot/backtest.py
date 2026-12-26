@@ -54,6 +54,7 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
     rows = []
     t = start
     timing, confidence, wave = _opt("timing"), _opt("confidence"), _opt("wave")
+    shadow = _opt("shadow") if os.environ.get("SHADOW") else None
     one_now = hasattr(alerts, "same_wave")       # 5.0: "יורד גשם" פעם אחת לכל גל
     cfg = importlib.import_module(f"{__package__}.config")
     age_aware = getattr(cfg, "AGE_AWARE_STAGE", False)
@@ -118,6 +119,11 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
             learn.verify_step(state, fields[-1], t, res.get("motion"))
             thr_ch = thresholds.step(state, res, t, learn.point_wet(fields[-1]))
             nc = res.get("nowcast") or {}
+            sh = None
+            if shadow:      # 5.0: תמונות הביניים (כל 5 דקות) רק למנוע הצל
+                mid = [t - timedelta(minutes=step * k - 5) for k in (3, 2, 1)]
+                five = {int(x.timestamp()): frames.get(x) for x in mid} | dict(zip(times, fields))
+                sh = shadow.step(state, res, {k: v for k, v in five.items() if v is not None}, t, now, lag)
             row = {"t": t.strftime("%m-%d %H:%M"), "tn": now.strftime("%m-%d %H:%M"), "stage": res["stage"],
                    "src": res["src"], "eta": res["eta"], "mid": res.get("eta_mid"),
                    "p": nc.get("p"), "at": learn.point_wet(fields[-1]), "sent": why if sent else None,
@@ -131,6 +137,8 @@ def run(start, end, step=10, state=None, frames=None, log=print, lag=0.0):
             rows.append(row)
             if thr_ch:
                 row["thr"] = thr_ch
+            if sh:
+                row["sh"] = sh
             if sent or ev or thr_ch or row["upd"]:
                 log(json.dumps({**row, "event": ev}, ensure_ascii=False))
             t += timedelta(minutes=step)
