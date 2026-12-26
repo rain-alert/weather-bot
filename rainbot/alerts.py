@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims, sources
-from .config import (HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from .config import (PRIMARY_DOWN_ALERT_MIN, RUN_GAP_ALERT_MIN, RUN_GAP_REPEAT_H, HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -402,6 +402,27 @@ def radar_health(state, ok, now):
     if not state.get("radar_down_notified") and now - since >= timedelta(minutes=RADAR_DOWN_ALERT_MIN):
         return "down"
     return None
+
+
+def primary_health(state, ok, now):
+    """5.0: כמו radar_health, אבל רק על מכ"ם השירות (הראשי) כשהגיבוי עובד: "down" אחרי שעה רצופה, "up" כשחזר"""
+    if ok:
+        state.pop("ims_fail_since", None)
+        return "up" if state.get("ims_down_notified") else None
+    since = parse_ts(state.get("ims_fail_since"))
+    if since is None:
+        state["ims_fail_since"] = now.isoformat(timespec="seconds")
+        return None
+    if not state.get("ims_down_notified") and now - since >= timedelta(minutes=PRIMARY_DOWN_ALERT_MIN):
+        return "down"
+    return None
+
+
+def run_gap(state, prev, now):
+    """5.0: עברו 15+ דקות מהריצה הקודמת (prev), ועוד לא הודענו על כך ב-6 השעות האחרונות"""
+    if prev is None or now - prev < timedelta(minutes=RUN_GAP_ALERT_MIN):
+        return False
+    return not _recent(state, "run_gap_sent", now, RUN_GAP_REPEAT_H * 60)
 
 
 def mark_health(state, kind, delivered):

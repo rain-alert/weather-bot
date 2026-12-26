@@ -338,6 +338,25 @@ def radar_up_message(radar_time):
             "וחוזר לשמור על גבעת שמואל.")
 
 
+def primary_down_message(since):
+    """5.0: המכ"ם הראשי לא עונה שעה, והבוט ממשיך על הגיבוי"""
+    return ("📡 <b>המכ\"ם הישראלי לא עונה כבר שעה</b>\n\n"
+            f"מאז {since.strftime('%H:%M')} הבוט עובד עם מכ\"ם הגיבוי (RainViewer). ההתראות ממשיכות, אבל הן פחות "
+            "מדויקות: הגיבוי מציג לפעמים גשם קרוב רחוק מדי.\nתגיע הודעה כשהמכ\"ם הישראלי יחזור.")
+
+
+def primary_up_message():
+    return "✅ <b>המכ\"ם הישראלי חזר</b>\n\nההתראות שוב מבוססות עליו."
+
+
+def run_gap_message(prev, now):
+    """5.0: הבוט לא רץ, ולכן ייתכן שפוספסה התראה"""
+    mins = int(round((now - prev).total_seconds() / 60))
+    return ("⏸️ <b>הבוט חזר לעבוד אחרי הפסקה</b>\n\n"
+            f"הוא לא רץ בין {prev.strftime('%H:%M')} ל-{now.strftime('%H:%M')} ({mins} דק'). "
+            "אם התחיל גשם בזמן הזה, לא הגיעה עליו התראה.")
+
+
 def headsup_message(fsum):
     start = _hhmm(fsum.get("next_rain"))
     lines = ["🌦️ <b>צפוי גשם בשעות הקרובות</b>", ""]

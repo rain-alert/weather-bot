@@ -11,12 +11,16 @@ RADAR_PRIMARY=ims הופך אותו למקור הראשי. בכל ריצה נר�
 """
 import io
 import math
+import os
+import zipfile
 from datetime import datetime
 
 import numpy as np
+import requests
 from PIL import Image
 
-from .config import (IMS_RADAR_BASE, IMS_RADAR_BOUNDS, IMS_RADAR_INDEX, IMS_RADAR_STEP_MIN, MIN_FRAMES, N_FRAMES,
+from . import config
+from .config import (FRAME_STORE_KEEP_MIN, IMS_BACKUP_AGE_MIN, IMS_RADAR_BASE, IMS_RADAR_BOUNDS, IMS_RADAR_INDEX, IMS_RADAR_STEP_MIN, MIN_FRAMES, N_FRAMES,
                      TZ)
 from .radar import XX, YY, http_get
 
@@ -118,11 +122,98 @@ def pick_frames(frames, step_min=IMS_RADAR_STEP_MIN, n=N_FRAMES):
     return sorted(out, key=lambda f: f["time"])
 
 
-def get_fields(session):
-    """מחזיר (שדות מהישן לחדש, פריימים). זורק RuntimeError בתקלה"""
-    data = http_get(session, IMS_RADAR_INDEX, headers=HEADERS).json()
-    frames = pick_frames(parse_index(data))
-    if len(frames) < MIN_FRAMES:
-        raise RuntimeError("פחות מ-3 פריימים במכ\"ם השירות המטאורולוגי")
-    fields = [decode_image(http_get(session, IMS_RADAR_BASE + f["path"], headers=HEADERS).content) for f in frames]
-    return fields, frames
+class FrameStore:
+    """5.0: הפריימים האחרונים של מכ"ם השירות, מפוענחים, נשמרים בין ריצות (STATE_DIR, חלק מה-cache של GitHub).
+
+    מאז 25.12 האתר לא עונה ב-7% מהבדיקות (ConnectTimeout). עד 4.2 כל ריצה הורידה מחדש את כל ארבע התמונות, וכל
+    כשל העביר את הבוט ל-RainViewer, שממקם גשם קרוב 2-7 ק"מ רחוק מדי. עכשיו יורדת רק תמונה שעוד לא נשמרה,
+    וכשהאתר לא עונה ממשיכים עם מה שנשמר. הגיל תמיד לפי זמן המדידה, אז תמונה ישנה לא נחשבת טרייה"""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(config.STATE_DIR, "ims_frames.npz")
+        self.fields = {}
+        self.changed = False
+        try:
+            with np.load(self.path, allow_pickle=False) as z:
+                times, data = z["times"], z["fields"]
+            if data.shape[1:] == XX.shape:
+                self.fields = {int(t): f.astype(np.float32) for t, f in zip(times, data)}
+        except (OSError, ValueError, KeyError, EOFError, IndexError, zipfile.BadZipFile):
+            pass
+
+    def add(self, t, field):
+        self.fields[int(t)] = field
+        self.changed = True
+
+    def save(self):
+        if not self.changed or not self.fields:
+            return
+        newest = max(self.fields)
+        self.fields = {t: f for t, f in sorted(self.fields.items()) if newest - t <= FRAME_STORE_KEEP_MIN * 60}
+        try:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "wb") as fh:
+                np.savez_compressed(fh, times=np.array(list(self.fields), np.int64),
+                                    fields=np.stack(list(self.fields.values())))
+            os.replace(tmp, self.path)
+            self.changed = False
+        except OSError as e:
+            print(f"תמונות המכ\"ם לא נשמרו: {type(e).__name__}")
+
+    def latest(self):
+        """הרצף השמור החדש ביותר שמספיק לניתוח: (שדות, פריימים), או None"""
+        have = [{"time": t} for t in sorted(self.fields)]
+        for k in range(len(have), 0, -1):
+            frames = pick_frames(have[:k])
+            if len(frames) >= MIN_FRAMES:
+                return [self.fields[f["time"]] for f in frames], frames
+        return None
+
+    def fresh(self, now_ts):
+        got = self.latest()
+        return bool(got and now_ts - got[1][-1]["time"] <= IMS_BACKUP_AGE_MIN * 60)
+
+
+def get_fields(session, store=None, now_ts=None):
+    """מחזיר (שדות מהישן לחדש, פריימים). זורק RuntimeError בתקלה.
+    store (5.0): פריימים שמורים. מורידים רק מה שחסר, ואם האתר לא עונה מחזירים את הרצף השמור האחרון, עם
+    "stored" בפריים האחרון"""
+    if store is None:
+        store = _NoStore()
+    # כשיש רצף שמור טרי לא מחכים ל-3 ניסיונות (כ-20 שניות): ניסיון אחד נוסף מספיק
+    tries = 2 if now_ts is not None and store.fresh(now_ts) else 3
+    try:
+        data = http_get(session, IMS_RADAR_INDEX, tries=tries, headers=HEADERS).json()
+        frames = pick_frames(parse_index(data))
+        if len(frames) < MIN_FRAMES:
+            raise RuntimeError("פחות מ-3 פריימים במכ\"ם השירות המטאורולוגי")
+        got = []
+        for f in reversed(frames):          # מהחדש לישן: בלי הפריים האחרון אין טעם בשאר
+            if f["time"] not in store.fields:
+                store.add(f["time"], decode_image(http_get(session, IMS_RADAR_BASE + f["path"], tries=tries,
+                                                           headers=HEADERS).content))
+            got.append(store.fields[f["time"]])
+        store.save()
+        return got[::-1], frames
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, IndexError, requests.RequestException) as e:
+        store.save()                        # מה שכבר ירד לא יורד שוב בריצה הבאה
+        saved = store.latest()
+        if saved is None:
+            raise RuntimeError(str(e) or type(e).__name__) from e
+        fields, frames = saved
+        frames[-1]["stored"] = str(e)[:60] or type(e).__name__
+        return fields, frames
+
+
+class _NoStore(FrameStore):
+    """בלי שמירה בין ריצות (בדיקה יבשה)"""
+
+    def __init__(self):
+        self.path, self.fields, self.changed = None, {}, False
+
+    def save(self):
+        pass
+
+    def latest(self):
+        return None
