@@ -48,6 +48,14 @@ jobs:
 
       # 3.2: בדיקה לאחור על אירועי הגשם של 7-8 בנובמבר מהארכיון של מכ"ם השירות המטאורולוגי.
       # מידע בלבד (לא מכשיל את הבדיקות). הדוח נשמר כ-artifact
+      # 5.0: לפעמים השרת של השירות המטאורולוגי חוסם את הכתובת של המכונה, וכל תמונה מחכה 35 שניות. נכשלים מיד במקום לחכות שעה
+      - name: Archive reachable from this runner
+        run: curl -sf -o /dev/null --connect-timeout 8 --max-time 25 --retry 2 --retry-all-errors "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_202612140500_0.png"
+
+      - name: Source probe (rain gauges without a key)
+        continue-on-error: true
+        run: python scripts/source_probe.py
+
       - name: Backtest on real events (IMS archive)
         continue-on-error: true
         run: python -m rainbot.backtest --start 2026-11-07T06:00 --end 2026-11-08T16:00 --out backtest/report.json --seed-state backtest/seed_state.json
@@ -142,6 +150,10 @@ jobs:
           cache: pip
 
       - run: pip install -r requirements.txt
+
+      # 5.0: לפעמים השרת של השירות המטאורולוגי חוסם את הכתובת של המכונה, וכל תמונה מחכה 35 שניות. נכשלים מיד במקום לחכות שעה
+      - name: Archive reachable from this runner
+        run: curl -sf -o /dev/null --connect-timeout 8 --max-time 25 --retry 2 --retry-all-errors "https://ims.gov.il/sites/default/files/ims_data/map_images/IMSRadar4GIS/IMSRadar4GIS_202612140500_0.png"
 
       - name: Previous version (main)
         run: |
