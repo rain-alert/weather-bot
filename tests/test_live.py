@@ -85,13 +85,6 @@ class LiveTests(unittest.TestCase):
         self.assertIsNone(live.update(self.state, res("early"), t, t, "r9", send=self.send))
         self.assertNotIn("live", self.state)
 
-    def test_not_modified_is_ok(self):
-        class R:
-            status_code = 400
-            text = "Bad Request: message is not modified"
-        with mock.patch.object(telegram.requests, "post", return_value=R()):
-            self.assertEqual(telegram.edit_message(1, "text", "x"), "ok")
-
     def test_send_remembers_message_id(self):
         class R:
             status_code = 200

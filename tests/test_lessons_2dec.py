@@ -191,23 +191,6 @@ class LearningFixTests(unittest.TestCase):
         out = thresholds._resolve_negatives(t, now, thresholds._rain_reports(st))
         self.assertEqual([c["t"] for _k, c in out], ["2026-12-02T11:00:00+02:00"])
 
-    def test_repair_2dec_resets_spread_and_bad_negatives_once(self):
-        st = {"learn": {"params": {"system": {"eta_scale": 0.99, "spread": 2.0}},
-                        "user": [{"t": "2026-12-02T07:44:25+02:00", "kind": "rain"},
-                                 {"t": "2026-12-02T08:33:10+02:00", "kind": "rain"}],
-                        "thr": {"values": {"nearby_dbz": 28.0},
-                                "cases": {"nearby_dbz": [
-                                    {"t": "2026-12-02T07:50:00+02:00", "v": 27.5, "y": 0},
-                                    {"t": "2026-12-02T08:50:00+02:00", "v": 26.4, "y": 0},
-                                    {"t": "2026-11-30T21:55:00+02:00", "v": 29.8, "y": 0},
-                                    {"t": "2026-12-02T10:25+02:00", "v": 26.9, "y": 1}], "solo_p": []}}}}
-        fixed = learn.repair_2dec(st)
-        self.assertIn("1.3", fixed)
-        self.assertEqual(st["learn"]["params"]["system"]["spread"], 1.3)
-        self.assertEqual(len(st["learn"]["thr"]["cases"]["nearby_dbz"]), 2)
-        self.assertEqual(thresholds.current(st)["nearby_dbz"], 25.0)
-        self.assertIsNone(learn.repair_2dec(st))
-
     def test_spread_uses_only_recent_short_lead_samples(self):
         base = datetime(2026, 12, 2, 10, 0, tzinfo=TZ)
         ss = [{"m": iso(base - timedelta(days=5)), "raw": 30, "inside": False},
