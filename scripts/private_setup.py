@@ -72,7 +72,7 @@ def deploy_rules(s, uid):
 
 
 def check_access(s, uid):
-    """מוודא שהכללים שבתוקף ברגע זה הם בדיוק אלה שנבדקו מול חשבונות אחרים (tests/rules), ומי רשום בכלל. לא מדפיס פרטים"""
+    """מוודא שהכללים שבתוקף ברגע זה הם בדיוק אלה שנבדקו מול חשבונות אחרים (private/test/rules.test.mjs), ומי רשום בכלל. לא מדפיס פרטים"""
     base = "https://firebaserules.googleapis.com/v1"
     live = s.call("GET", f"{base}/projects/{s.project}/releases/cloud.firestore").json()["rulesetName"]
     files = s.call("GET", f"{base}/{live}").json()["source"]["files"]
