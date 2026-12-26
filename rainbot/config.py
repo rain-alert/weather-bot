@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "5.0-beta"
+VERSION = "5.0.1-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -334,6 +334,7 @@ IMS_STATION = os.environ.get("IMS_STATION", "54")    # 54 = בית דגן, כ-6 
 IMS_STATION_NAMES = {"54": "בית דגן"}
 # 5.0: מדידות כל 10 דקות מכל התחנות, קובץ ציבורי בלי מפתח. רק נרשם ומוצג, לא משנה התראות (אין היסטוריה לבדוק מולה)
 IMS_LAST_HOUR = "https://ims.gov.il/sites/default/files/ims_data/xml_files/imslasthour.xml"
+GAUGE_MAX_AGE_MIN = 120       # הקובץ מתפרסם באיחור (26.12: ב-20:24 המדידה האחרונה הייתה של 19:50): אמת בדיעבד, לא זמן אמת
 GAUGE_STATIONS = {"BET DAGAN": "בית דגן", "TEL AVIV COAST": "חוף תל אביב", "HAKFAR HAYAROK": "הכפר הירוק"}
 IMS_URL = "https://api.ims.gov.il/v1/envista/stations/{station}/data/latest"
 IMS_MAX_AGE_MIN = 30

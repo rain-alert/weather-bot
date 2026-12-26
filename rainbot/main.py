@@ -360,7 +360,7 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
     if RADAR_INFO.get("src") and RADAR_INFO["src"] != "rainviewer":
         summary["radar_src"] = RADAR_INFO["src"]
     if d.get("gauges"):
-        summary["gauges"] = {k: [v["t"][11:16], v["mm"], v["mm_h"]] for k, v in d["gauges"].items()}
+        summary["gauges"] = {k: [v["t"][11:16], v["mm"], v["mm_h"], v["wet"]] for k, v in d["gauges"].items()}
     if RADAR_INFO.get("cmp"):
         summary["ims_cmp"] = RADAR_INFO["cmp"]
     if live_act:

@@ -240,7 +240,7 @@ function renderSources(s) {
   if ('radar' in src) h += row('מכ״ם גשם', r, r && r.age_min != null ? `תמונה ${esc(ago(Math.round(r.age_min)))}` : 'תקין');
   if ('forecast' in src) h += row('תחזית מזג אוויר', f, f && f.prob != null ? `${esc(f.prob)}% לגשם${f.mm_3h ? ` · ${esc(f.mm_3h)} מ״מ` : ''}` : 'תקין');
   if (i && i.gauges) {
-    for (const [name, g] of Object.entries(i.gauges)) h += row(`מד גשם ${name}`, i, `${esc(g.mm)} מ״מ ב-10 דק׳ · ${esc(g.mm_h)} בשעה`);
+    for (const [name, g] of Object.entries(i.gauges)) h += row(`מד גשם ${name}`, i, `${esc(g.mm_h)} מ״מ בשעה עד ${esc(g.t.slice(11, 16))}`);
   } else if (i) h += row('תחנת השירות המטאורולוגי', i, i ? `${i.station ? esc(i.station) + ' · ' : ''}${esc(i.mm_10min ?? 0)} מ״מ ב-10 דק׳` : '');
   const st = s.src_stats;
   if (st) {

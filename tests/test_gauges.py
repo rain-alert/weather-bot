@@ -23,10 +23,13 @@ class TestGauges(unittest.TestCase):
     def test_latest_and_hour(self):
         got = ims.parse_last_hour(xml(ob("BET DAGAN", "19:10", 5), ob("BET DAGAN", "20:10", 0.4), ob("BET DAGAN", "20:00", 0.2),
                                       ob("EILAT", "20:10", 9), ob("TEL AVIV COAST", "20:10", "")), NOW)
-        self.assertEqual(got, {"בית דגן": {"t": "2026-12-26T20:10+02:00", "mm": 0.4, "mm_h": 0.6}})
+        self.assertEqual(got, {"בית דגן": {"t": "2026-12-26T20:10+02:00", "mm": 0.4, "mm_h": 0.6,
+                                               "wet": {"19:10": 5.0, "20:00": 0.2, "20:10": 0.4}}})
 
     def test_stale_is_dropped(self):
-        self.assertEqual(ims.parse_last_hour(xml(ob("BET DAGAN", "19:30", 1)), NOW), {})
+        self.assertEqual(ims.parse_last_hour(xml(ob("BET DAGAN", "18:20", 1)), NOW), {})
+        late = ims.parse_last_hour(xml(ob("BET DAGAN", "19:50", 0)), NOW)       # איחור רגיל של הקובץ
+        self.assertEqual((late["בית דגן"]["mm"], late["בית דגן"]["wet"]), (0.0, {}))
 
     def test_failures_are_quiet(self):
         s = mock.Mock()

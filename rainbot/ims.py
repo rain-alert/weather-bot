@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from .config import (GAUGE_STATIONS, IMS_LAST_HOUR, IMS_MAX_AGE_MIN, IMS_STATION, IMS_STATION_NAMES, IMS_TOKEN,
+from .config import (GAUGE_MAX_AGE_MIN, GAUGE_STATIONS, IMS_LAST_HOUR, IMS_MAX_AGE_MIN, IMS_STATION, IMS_STATION_NAMES, IMS_TOKEN,
                      IMS_URL)
 from .ims_radar import HEADERS
 
@@ -53,7 +53,7 @@ def is_wet(gauge):
 
 
 def parse_last_hour(xml, now):
-    """imslasthour.xml -> {תחנה: {"t", "mm" (10 הדקות האחרונות), "mm_h" (כל השעה)}}, רק תחנות קרובות ומדידה עדכנית"""
+    """imslasthour.xml -> {תחנה: {"t", "mm" (10 הדקות האחרונות), "mm_h" (כל השעה), "wet" (המדידות עם גשם)}}, רק תחנות קרובות"""
     seen = {}
     for ob in ET.fromstring(xml).iter("Observation"):
         name = GAUGE_STATIONS.get((ob.findtext("stn_name") or "").strip().upper())
@@ -64,9 +64,10 @@ def parse_last_hour(xml, now):
     out = {}
     for name, obs in seen.items():
         t, mm = max(obs)
-        if now - t <= timedelta(minutes=IMS_MAX_AGE_MIN):
+        if now - t <= timedelta(minutes=GAUGE_MAX_AGE_MIN):
             out[name] = {"t": t.astimezone(now.tzinfo).isoformat(timespec="minutes"), "mm": round(mm, 1),
-                         "mm_h": round(sum(v for x, v in obs if t - x < timedelta(minutes=60)), 1)}
+                         "mm_h": round(sum(v for x, v in obs if t - x < timedelta(minutes=60)), 1),
+                         "wet": {x.strftime("%H:%M"): v for x, v in sorted(obs) if v > 0}}
     return out
 
 
