@@ -7,7 +7,8 @@ private-export.yml עם החלק הציבורי. הקובץ המוצפן מגי�
     python scripts/private_export.py open data.bin out.json        פותח קובץ שהתקבל
     python scripts/private_export.py pack 2026-12-28 2026-12-30    ב-GitHub: קורא מהמסד ומצפין ל-export/data.bin
 
-out.json: {"rows": [שורה לכל ניתוח], "messages": [...], "state": {"status", "memory", ...}, "frames": {שם: npz}}"""
+out.json: {"rows": [שורה לכל ניתוח], "messages": [...], "photos": {הודעה: התמונה שנשלחה איתה, או null כשהיא לא נשמרה},
+"state": {"status", "memory", ...}, "frames": {שם: npz}}"""
 import base64
 import gzip
 import json
@@ -68,8 +69,10 @@ def docs(store, name, field=None, start=None, end=None):
 
 def collect(store, start, end):
     plain = lambda x: base64.b64encode(x).decode() if isinstance(x, bytes) else x.isoformat() if isinstance(x, datetime) else str(x)
+    said = docs(store, "messages", "at", start, end)
     out = {"rows": [json.loads(line) for _, d in docs(store, "rows", "at", start, end) for line in d.get("rows", [])],
-           "messages": [{"doc": k, **d} for k, d in docs(store, "messages", "at", start, end)],
+           "messages": [{"doc": k, **d} for k, d in said],
+           "photos": {k: store.get(f"photos/{k}") for k, d in said if d.get("photo")},
            "state": {k: json.loads(d["json"]) if "json" in d else json.loads(gzip.decompress(d["gz"])) for k, d in docs(store, "state") if "json" in d or "gz" in d},
            "frames": {d["name"]: d["data"] for _, d in docs(store, "frames", "at", start, end)}}
     return json.dumps(out, ensure_ascii=False, default=plain).encode()

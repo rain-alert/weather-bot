@@ -1,4 +1,5 @@
 """המראה לאתר הפרטי (5.2): מה נכתב, ושום תקלה בה לא נוגעת בהתראות"""
+import base64
 import gzip
 import json
 import os
@@ -95,6 +96,19 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(store.fields("photos/71")["data"], b"png")
         # הטקסט נכתב לפני התמונה, והשרת רושם את רגע הכתיבה
         self.assertEqual(store.done[0][0]["updateTransforms"], [{"fieldPath": "stored", "setToServerValue": "REQUEST_TIME"}])
+
+    def test_export_brings_every_picture(self):
+        """הייצוא לניתוח: התמונה של כל הודעה, ו-null כשהתמונה לא נשמרה"""
+        from scripts import private_export
+        store = self.use()
+        self.send(lambda: telegram.deliver(b"png", "🌧️ <b>גשם בדרך</b>"))
+        mirror.safe("flush")
+        store.get = store.fields
+        found = {"messages": [("71", {"photo": True}), ("72", {"photo": True}), ("73", {"photo": False})]}
+        with mock.patch.object(private_export, "docs", side_effect=lambda _, name, *when: found.get(name, [])):
+            out = json.loads(private_export.collect(store, None, None))
+        self.assertEqual([m["doc"] for m in out["messages"]], ["71", "72", "73"])
+        self.assertEqual(out["photos"], {"71": {"data": base64.b64encode(b"png").decode(), "mime": "image/png"}, "72": None})
 
     def test_update_keeps_the_reply(self):
         store = self.use()
