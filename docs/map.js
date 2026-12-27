@@ -44,7 +44,7 @@ const Maps = (() => {
     map.createPane('names'); map.getPane('names').style.zIndex = 450; map.getPane('names').style.pointerEvents = 'none';
     map.credit = vector().then(st => {
       const g = L.maplibreGL({style: st.ground, interactive: false}).addTo(map), n = L.maplibreGL({style: st.names, interactive: false, pane: 'names'}).addTo(map);
-      [g, n].forEach(x => x.getContainer().classList.add('basemap'));
+      [g, n].forEach(x => { x.getContainer().classList.add('basemap'); x.getContainer().setAttribute('aria-hidden', 'true'); });     // ציור רקע. לקורא מסך יש את התיאור של המפה עצמה
       // במצב כהה הסגנון הופך את הצבעים. היבשה מקבלת צבע שההיפוך שלו הוא כחול-לילה, ולא חום
       const ml = g.getMaplibreMap(), back = (st.ground.layers.find(l => l.type === 'background') || {}).id, land = back && ml.getStyle ? () => ml.setPaintProperty(back, 'background-color', isDark() ? '#c3e7ff' : '#f8f4f0') : null;
       if (land) { if (ml.isStyleLoaded()) land(); else ml.once('styledata', land); addEventListener('themechange', land); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', land); }
