@@ -171,14 +171,14 @@ def check_day(src, cal, idx, date, truth):
     return row
 
 
-def summary(rows, leads=('1', '2', '3')):
-    """הסיכום הציבורי: כמה פעמים אמרנו "צפוי" ו"לא צפוי", ובכמה מהן צדקנו"""
+def summary(rows, formula, leads=('1', '2', '3')):
+    """הסיכום הציבורי: כמה פעמים אמרנו "צפוי" ו"לא צפוי", ובכמה מהן צדקנו. formula: הנוסחה שנבדקה (Calib.id)"""
     a = np.zeros(6, int)
     for r in rows:
         for x in leads:
             if x in r['site']:
                 a += np.array(r['site'][x]['ans'])
-    return {'from': rows[0]['d'], 'to': rows[-1]['d'], 'stations': len(STATIONS), 'leads': [int(x) for x in leads],
+    return {'formula': formula, 'from': rows[0]['d'], 'to': rows[-1]['d'], 'stations': len(STATIONS), 'leads': [int(x) for x in leads],
             'yes': [int(a[0] + a[1]), int(a[0])], 'maybe': [int(a[2] + a[3]), int(a[2])], 'no': [int(a[4] + a[5]), int(a[5])]}
 
 
@@ -244,7 +244,7 @@ def main():
              'learned': LEARNED, 'cal': cal, 'bins': BINS, 'rows': rows}
         store.commit([store.write('state/verify', {'json': json.dumps(d, ensure_ascii=False, separators=(',', ':')), 'at': now})], timeout=30)
     if len(rows) >= 30:                     # סיכום של כמה ימים בודדים מטעה. עד אז נשאר הסיכום הקודם
-        write_json(os.path.join(a.out, 'proof.json'), summary(rows[-92:]))
+        write_json(os.path.join(a.out, 'proof.json'), summary(rows[-92:], cal))
 
 
 if __name__ == '__main__':

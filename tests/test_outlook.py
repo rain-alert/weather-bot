@@ -210,6 +210,19 @@ class BuildTest(unittest.TestCase):
         s.newest = utc(2026, 12, 26, 12)                            # אחרי חצות בונים מחדש גם בלי ריצה חדשה
         self.assertIsNotNone(B.build(self.out("e"), last=self.out(), now=self.now + dt.timedelta(hours=1), source=s, log=quiet))
 
+    def test_accuracy_numbers_belong_to_the_formula(self):
+        now, seed = Calib().id, load("proof.json")
+        self.assertEqual(seed["formula"], now)                      # מי שמחליף נוסחה מחליף גם את מספרי הדיוק שלה
+        s = FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: 0)
+        old, new, fresh = {"formula": "אחרת", "no": [9, 1]}, {"formula": now, "no": [9, 8]}, {"formula": now, "no": [9, 9]}
+        for i, (last, out, want) in enumerate(((None, None, seed), (old, None, seed), ({"no": [9, 1]}, None, seed), (new, None, new), (new, fresh, fresh))):
+            for name, x in ((f"last{i}", last), (f"out{i}", out)):
+                os.makedirs(self.out(name))
+                if x:
+                    B.write_json(os.path.join(self.out(name), "proof.json"), x)
+            self.assertEqual(B.build(self.out(f"out{i}"), last=self.out(f"last{i}"), now=self.now, source=s, log=quiet)["proof"], want)
+            self.assertEqual(B.read_json(os.path.join(self.out(f"out{i}"), "proof.json")), want)
+
     def test_too_few_or_old_models_do_not_publish(self):
         s = FakeSource(utc(2026, 12, 26, 12), lambda m, r, h: 0, missing=list(MODELS)[:6])
         with self.assertRaises(SystemExit):
@@ -314,7 +327,8 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(verify.run(rows, 3, self.now, s, log=quiet, measured=self.truth(0)), rows)
         self.assertEqual(s.reads, [])
         self.assertEqual(verify.run([], 3, self.now, s, log=quiet, measured=lambda *a: None), [])
-        k = verify.summary(rows)
+        k = verify.summary(rows, "ab")
+        self.assertEqual(k["formula"], "ab")
         self.assertEqual((k["from"], k["to"], k["no"]), ("2026-12-23", "2026-12-25", [3 * 3 * 4 * len(verify.STATIONS)] * 2))
 
     def test_rows_follow_the_model_list(self):
