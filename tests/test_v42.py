@@ -55,7 +55,7 @@ class SteadyNowcastTests(unittest.TestCase):
         self.assertIsNone(b["boost"])
 
     def test_second_frame_low(self):
-        _, b = self.run2(0.95, 0.7)
+        _, b = self.run2(0.95, 0.68)          # 5.5: הסף 0.7 (היה 0.8)
         self.assertIsNone(b["boost"])
 
     def test_far_eta(self):

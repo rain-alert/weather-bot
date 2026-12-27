@@ -90,7 +90,21 @@ def _clock(hhmm, near):
     return min((base + timedelta(days=d) for d in (-1, 0, 1)), key=lambda x: abs(x - near))
 
 
-def replay(tree, rows, status, start="", end="9", messages=()):
+def own_limits(alerts):
+    """הספים של הגרסה שנבדקת, על כל הימים: מה שנעצר בזמנו בציון נמוך עובר אם החיזוי לנקודה מספיק לגרסה הזו"""
+    real = alerts.apply_sources
+
+    def apply(res, fc, gauge, radar_time, cmp=None, state=None):
+        alerts.nc_steady(state, res, radar_time)
+        if res["stage"] in ("early", "imminent") and not alerts.qualifies(res):
+            b = real(dict(res, min_score=3, watch=None), None, None, radar_time, None, state)
+            if alerts.qualifies(b) and b["boost"] == "nowcast":
+                res.update(min_score=b["min_score"], boost="nowcast")
+        return res
+    return apply
+
+
+def replay(tree, rows, status, start="", end="9", messages=(), limits=False):
     sys.path.insert(0, tree)
     import os
     # LOG_ROWS: מ-5.4 השורה המלאה מודפסת רק כשמבקשים
@@ -155,7 +169,8 @@ def replay(tree, rows, status, start="", end="9", messages=()):
     main.analyze = lambda *a, **k: result_from_row(cur["row"], peaks)
     main.render_png = lambda *a, **k: b""
     learn.apply = keep
-    timing.apply_age = alerts.apply_sources = alerts.indication_candidate = keep
+    alerts.apply_sources = own_limits(alerts) if limits else keep
+    timing.apply_age = alerts.indication_candidate = keep
     stability.track = lambda *a, **k: None
     confidence.assess = lambda res, *a, **k: res.get("conf")
     forecast.get_forecast = lambda *a, **k: None
@@ -213,9 +228,11 @@ def main_cli():
     ap.add_argument("start", nargs="?", default="")
     ap.add_argument("end", nargs="?", default="9")
     ap.add_argument("--messages")
+    ap.add_argument("--limits", action="store_true",
+                    help="הספים של הגרסה הזו על כל הימים (בלי זה: כל שורה עוברת או נעצרת כמו בזמנו)")
     a = ap.parse_args()
     msgs = load(a.messages)["messages"] if a.messages else []
-    res = replay(a.tree, load(a.rows), load(a.status), a.start, a.end, msgs)
+    res = replay(a.tree, load(a.rows), load(a.status), a.start, a.end, msgs, a.limits)
     with open(a.out, "w") as f:
         json.dump(res, f, ensure_ascii=False)
     print(res["version"], len(res["messages"]), "הודעות")
