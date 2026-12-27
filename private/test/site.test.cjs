@@ -24,6 +24,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     p.setDefaultTimeout(10000);
     await p.addInitScript(e => { window.EMULATOR = e; }, {project: PROJECT, firestore: FS, auth: AUTH});
     await p.route(u => /^http/.test(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort());      // הקוד של חלון הכניסה של Google: לא צריך אותו כאן
+    await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1}}));
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text())) && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push(m.text()); });
     p.end = async name => { ok(`${name}: בלי שגיאות`, !errs.length, errs.slice(0, 3).join(' | ')); await c.close(); };
@@ -125,8 +126,8 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   await p.keyboard.press('Escape');
 
   // --- שאר הדפים, מצב כהה, יציאה
-  const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'],
-    activity: ['בדיקות של הבוט', 'מאישור טלגרם עד האתר הזה', 'לא ענה (ConnectTimeout). הבוט עבר לגיבוי', 'איחרה. הבוט עבר לגיבוי', 'לא ענה (ConnectTimeout). הבוט השתמש בתמונות ששמר']};
+  const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה', 'חישב לפני 25 דק׳ · 10 מודלים ותחזית השירות המטאורולוגי'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'],
+    activity: ['בדיקות של הבוט', 'מאישור טלגרם עד האתר הזה', 'לא ענה (ConnectTimeout). הבוט עבר לגיבוי', 'איחרה. הבוט עבר לגיבוי', 'לא ענה (ConnectTimeout). הבוט השתמש בתמונות ששמר', 'כלי בקרה', 'להריץ את הבוט עכשיו']};
   for (const [k, words] of Object.entries(PAGES)) {
     await p.click(`.top [data-tab=${k}]`);
     await p.waitForFunction(x => !document.getElementById('v-' + x).hidden && !document.getElementById('v-' + x).innerText.includes('טוען'), k);
@@ -136,6 +137,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   }
   const src = await p.$$eval('#v-activity details[data-o=checks]', x => [...x[0].parentElement.querySelectorAll('tbody tr')].slice(0, 3).map(r => r.children[3].textContent));
   ok('פעילות: מקור המכ״ם בכל בדיקה', src.join() === 'ראשי,גיבוי,גיבוי', src.join());
+  ok('פעילות: מנוע תחזית שנעצר מופיע כתקלה', await p.evaluate(async () => { const V = await import('/views.js'), D = window.privateData, x = h => V.activity({...D, engine: {made: Date.now() - h * 3600e3, models: 10}}).includes('מנוע התחזית לא חישב'); return x(7) && !x(5); }));
 
   // --- היסטוריה: כל ההודעות והדיווחים, רק ימים שלמים, ומה שנפתח נשאר פתוח כשמגיעה הודעה
   await p.click('.top [data-tab=history]');
