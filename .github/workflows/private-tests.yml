@@ -1,9 +1,15 @@
 name: Private site tests
 
-# מי יכול לקרוא את האתר הפרטי: אותם כללים שמתפרסמים, מול מסד בדיקה מקומי. בלי סודות
+# האתר הפרטי, מול מסד וכניסה מקומיים ובלי סודות: מי יכול לקרוא (אותם כללים שמתפרסמים), והאתר עצמו בדפדפן עם נתונים שהקוד של הבוט כתב
 on:
   pull_request:
-    paths: ['private/**', '.github/workflows/private-tests.yml']
+    paths:
+      - 'private/**'
+      - 'rainbot/mirror.py'
+      - 'rainbot/private_store.py'
+      - 'rainbot/storage.py'
+      - 'scripts/private_*.py'
+      - '.github/workflows/private-tests.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +18,7 @@ permissions:
 jobs:
   rules:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,5 +28,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - working-directory: private/test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q -r requirements.txt
+      - name: Who can read the data
+        working-directory: private/test
         run: npm install --no-audit --no-fund --silent && npm test
+      - name: The site in a real browser
+        working-directory: private/test
+        run: npx playwright install --with-deps chromium && npm run site

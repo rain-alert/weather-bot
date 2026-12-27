@@ -4,7 +4,7 @@ name: Forecast engine
 # לא קשור לבוט ולהתראות. אם ריצה נכשלת, האתר ממשיך להציג את התחזית הקודמת עם השעה שלה
 on:
   schedule:
-    - cron: '13,43 * * * *'      # GitHub מדלג לפעמים על הפעלות. כשאין ריצות חדשות זה נגמר תוך כמה שניות
+    - cron: '13,43 * * * *'      # רק גיבוי: GitHub מפעיל אותו פעם בכמה שעות. הבוט מפעיל את המנוע כל חצי שעה (scripts/start_forecast.sh)
   workflow_dispatch:
     inputs:
       verify_days:

@@ -1,13 +1,15 @@
 {
-  "name": "private-rules-test",
+  "name": "private-site-tests",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-rain --config ../firebase.json \"node --test rules.test.mjs\""
+    "test": "firebase emulators:exec --only firestore --project demo-rain --config ../firebase.json \"node --test rules.test.mjs\"",
+    "site": "firebase emulators:exec --only firestore,auth --project demo-rain --config ../firebase.json \"node site.test.cjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
     "firebase": "^13.5.1",
-    "firebase-tools": "^16.0.1"
+    "firebase-tools": "^16.0.1",
+    "playwright": "^1.50.0"
   }
 }

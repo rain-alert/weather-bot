@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import numpy as np
@@ -235,6 +235,29 @@ class PublishScriptTests(unittest.TestCase):
         self.assertEqual((run.returncode, run.stdout), (0, ""), run.stderr)
         files = subprocess.run(["git", "--git-dir", remote, "ls-tree", "--name-only", "status"], capture_output=True, text=True, check=True)
         self.assertEqual(files.stdout.split(), ["public.json", "radar_100.png", "radar_400.png"])
+
+
+class StartForecastTests(unittest.TestCase):
+    """מנוע התחזית מופעל כל חצי שעה מתוך ריצות הבוט, כי ה-cron של GitHub מופעל רק פעם בכמה שעות"""
+
+    def run_script(self, minutes_ago):
+        d = tempfile.mkdtemp()
+        last = (datetime.now(TZ) - timedelta(minutes=minutes_ago)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if minutes_ago else ""
+        with open(os.path.join(d, "gh"), "w") as f:       # gh מדומה: עונה מתי הייתה ההפעלה הקודמת, ורושם הפעלות חדשות
+            f.write(f'#!/bin/sh\ncase "$*" in *dispatches*) echo "$*" >> {d}/sent;; *) echo "{last or "2000-01-01T00:00:00Z"}";; esac\n')
+        os.chmod(os.path.join(d, "gh"), 0o755)
+        subprocess.run(["bash", os.path.join(ROOT, "scripts", "start_forecast.sh")], check=True, stdout=subprocess.DEVNULL,
+                       env={**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x"})
+        try:
+            with open(os.path.join(d, "sent")) as f:
+                return f.read().strip()
+        except FileNotFoundError:
+            return None
+
+    def test_every_half_hour(self):
+        self.assertEqual(self.run_script(29), "api -X POST repos/o/r/actions/workflows/forecast.yml/dispatches -f ref=main")
+        self.assertIsNone(self.run_script(26))
+        self.assertIsNotNone(self.run_script(None))        # עוד לא רץ אף פעם
 
 
 if __name__ == "__main__":
