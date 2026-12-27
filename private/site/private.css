@@ -126,7 +126,7 @@ table.acc td{padding:8px;border-bottom:1px solid var(--line)}
 .chat{position:relative;flex:1;min-height:0;width:100%;display:flex;flex-direction:column}
 .chat-body{flex:1;min-height:0;max-height:none;overflow-anchor:none}
 @media (max-width:859px){
-  #v-messages:not([hidden]){height:calc(100dvh - 61px - 82px - env(safe-area-inset-bottom));margin:-18px -18px 0}
+  #v-messages:not([hidden]){height:calc(100dvh - 128px - env(safe-area-inset-bottom));margin:-18px}
   .tgbar{margin:0;border-radius:0;border-width:0 0 1px;box-shadow:none;padding:9px 12px;width:100%;max-width:none}
   .chat{border-radius:0;border:0;max-width:none}
   .chat-head,.chat-foot{display:none}
@@ -134,6 +134,7 @@ table.acc td{padding:8px;border-bottom:1px solid var(--line)}
   .find{display:none}.find.open{display:flex}
   .priv{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
   .priv:has(#v-messages:not([hidden])) footer{display:none}
+  .priv:has(#v-messages:not([hidden])){padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 }
 .msg{padding-top:9px}
 .msg .mh{display:flex;gap:6px;align-items:center;margin-bottom:5px}

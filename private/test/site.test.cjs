@@ -172,6 +172,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   for (const k of ['messages', 'state', 'history', 'stats', 'forecast', 'activity']) {
     await p.evaluate(x => { location.hash = x; }, k); await p.waitForTimeout(250);
     ok(`טלפון, ${k}: בלי גלישה לרוחב`, await wide(p));
+    if (k === 'messages') ok('טלפון: רק ההודעות נגללות, לא הדף', await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
   }
 
   // --- החיבור נפל, ובינתיים נשלחו יותר הודעות ממה שנטען בבת אחת: הכול מופיע, בלי חור באמצע
