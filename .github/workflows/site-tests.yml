@@ -8,6 +8,8 @@ on:
       - 'outlook/**'
       - 'tests/test_outlook.py'
       - 'tests/test_rain_js.py'
+      - 'tests/test_site.py'
+      - 'tests/site/**'
       - 'requirements-outlook.txt'
       - '.github/workflows/forecast.yml'
       - '.github/workflows/site-tests.yml'
@@ -29,6 +31,19 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -q -r requirements.txt -r requirements-outlook.txt
       - name: Unit tests, and the browser against the engine
-        run: python -m unittest -v tests.test_outlook tests.test_rain_js
+        run: python -m unittest -v tests.test_outlook tests.test_rain_js tests.test_site
       - name: Build from the real model runs
         run: python -m outlook.build out && ls -la out | head && test "$(ls out/p | wc -l)" -ge 150
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the browser
+        run: npm i --no-save --no-audit --no-fund playwright@1 && npx playwright install --with-deps chromium
+      - name: Every page, every alert state, phone and desktop
+        run: node tests/site/check.cjs

@@ -1,14 +1,14 @@
 {
   "name": "גשם בגבעת שמואל",
   "short_name": "גשם בגבעה",
-  "description": "התראה לפני שהגשם מגיע לגבעת שמואל",
+  "description": "מכ״ם גשם חי, התראה לפני שהגשם מגיע, ותחזית גשם לכל יישוב בישראל",
   "lang": "he",
   "dir": "rtl",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eef3fa",
-  "theme_color": "#1e3a8a",
+  "background_color": "#0f4b95",
+  "theme_color": "#0f4b95",
   "icons": [
     {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
     {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
