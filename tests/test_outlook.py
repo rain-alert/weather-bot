@@ -1,5 +1,6 @@
 """מנוע התחזית (outlook/): הנוסחה, מיזוג הריצות, הקבצים לאתר והאימות. בלי רשת"""
 import datetime as dt
+import gzip
 import json
 import os
 import shutil
@@ -360,6 +361,41 @@ class VerifyTest(unittest.TestCase):
             with mock.patch.object(verify.requests, "get", lambda url, **kw: get(url, answers=99)):
                 self.assertIsNone(verify.rain(day, 24, quiet))
             self.assertEqual(max(calls.count(u) for u in calls), 3)
+
+    def test_official_forecast_is_kept_once_every_evening(self):
+        class Store:
+            def __init__(self):
+                self.docs = {}
+
+            def get(self, path):
+                return self.docs.get(path)
+
+            def write(self, path, data):
+                return path, data
+
+            def commit(self, writes, timeout=None):
+                self.docs.update(writes)
+
+        def ims(at, places=("84", "1", "31")):
+            p = {"d": [["2026-12-27", 9, 18, 1560, 3]], "h0": 5, "code": [1560], "pop": [40], "mm": [.4], "t": [12]}
+            with open(path, "w") as f:
+                json.dump({"at": int(at.timestamp()), "places": {k: p for k in places}, "text": {}}, f)
+        with tempfile.TemporaryDirectory() as d:
+            path, s, day = os.path.join(d, "ims.json"), Store(), utc(2026, 12, 27)
+            keep = lambda now: verify.keep_official(s, path, now, log=quiet)
+            self.assertFalse(keep(day.replace(hour=17)))                             # אין קובץ
+            ims(day.replace(hour=15))
+            self.assertFalse(keep(day.replace(hour=15, minute=30)))                  # 17:30, עוד לא ערב
+            self.assertFalse(keep(day.replace(hour=16, minute=30)))                  # ערב, אבל הקריאה מ-17:00
+            ims(day.replace(hour=16, minute=20))
+            self.assertTrue(keep(day.replace(hour=16, minute=30)))
+            self.assertFalse(keep(day.replace(hour=18)))                             # כבר נרשם היום
+        self.assertEqual(list(s.docs), ["official/2026-12-27"])
+        got = json.loads(gzip.decompress(s.docs["official/2026-12-27"]["gz"]))
+        self.assertEqual(set(got), set(verify.STATIONS))
+        self.assertEqual({k: got["23"][k] for k in ("of", "code", "pop", "mm", "h0")}, {"of": 1, "code": [1560], "pop": [40], "mm": [.4], "h0": 5})     # ירושלים
+        self.assertLess(got["23"]["km"], 10)
+        self.assertEqual(got["178"]["of"], 84)                                      # חוף תל אביב
 
     def test_rows_follow_the_model_list(self):
         old = ["gone"] + list(MODELS)[1:]

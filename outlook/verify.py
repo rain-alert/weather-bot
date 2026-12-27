@@ -6,7 +6,9 @@
 יום שפוספס נבדק אחר כך בלי לאבד כלום. הפירוט נשמר במסד הפרטי (state/verify), והאתר הציבורי מקבל רק סיכום קצר (proof.json)"""
 import argparse
 import datetime as dt
+import gzip
 import json
+import math
 import os
 import sys
 import time
@@ -15,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import requests
 
-from .build import TZ, write_json
+from .build import TZ, read_json, write_json
 from .calib import Calib
 from .config import MODELS, UA, load
 from .source import UTC, Source, hour_of
@@ -107,6 +109,25 @@ def said(src, idx, date, lead, keys):
         return m, A if used else None
     with ThreadPoolExecutor(len(MODELS)) as ex:
         return {m: A for m, A in ex.map(one, MODELS) if A is not None}
+
+
+def keep_official(store, path, now, log=print):
+    """רושם פעם ביום, מ-18:00, את התחזית הרשמית ליישוב הקרוב לכל תחנה. ריצות של מודלים אפשר לקרוא גם אחר כך, אבל תחזית רשמית ישנה
+    לא נשמרת בשום מקום. בלי הרישום הזה אי אפשר יהיה לבדוק מי צדק כשהיא והאתר חלוקים"""
+    ims, t = read_json(path), now.astimezone(TZ)
+    evening = dt.datetime.combine(t.date(), dt.time(18), TZ).timestamp()
+    if not ims or t.hour < 18 or ims['at'] < evening or store.get(doc := f'official/{t.date()}'):
+        return False
+    grid, out = load('grid.json'), {}
+    known = [x for x in grid['places'] if str(x[0]) in ims['places']]
+    for sid, _, lat, lon in grid['stations']:
+        if str(sid) in STATIONS:
+            km, lid = min((math.hypot((x[2] - lat) * 111, (x[3] - lon) * 94), x[0]) for x in known)
+            p = ims['places'][str(lid)]
+            out[str(sid)] = {'of': lid, 'km': r1(km), 'd': p['d'], 'h0': p['h0'], **{k: p[k] for k in ('code', 'pop', 'mm')}}
+    store.commit([store.write(doc, {'gz': gzip.compress(json.dumps(out, separators=(',', ':')).encode()), 'at': dt.datetime.fromtimestamp(ims['at'], UTC)})], timeout=30)
+    log(f'התחזית הרשמית של {t.date()} נרשמה ליד {len(out)} תחנות')
+    return True
 
 
 def r1(x):
@@ -233,6 +254,7 @@ def main():
     ap.add_argument('out')
     ap.add_argument('--days', type=int, default=4)
     ap.add_argument('--minutes', type=float, default=4)
+    ap.add_argument('--last', default='last', help='התיקייה של מה שפורסם בפעם הקודמת')
     a = ap.parse_args()
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
     from rainbot import private_store
@@ -241,6 +263,10 @@ def main():
         print('אין מפתח למסד הפרטי, האימות לא רץ')
         return
     now = dt.datetime.now(UTC)
+    try:
+        keep_official(store, os.path.join(a.last, 'ims.json'), now)
+    except Exception as e:   # noqa: BLE001 - רישום לעתיד, לא עוצר את הבדיקה של היום
+        print(f'התחזית הרשמית לא נרשמה: {type(e).__name__} {str(e)[:100]}')
     d = json.loads((store.get('state/verify') or {}).get('json') or '{}')
     cal = Calib().id
     old = reorder(d.get('rows', []), d.get('order', [])) if d.get('cal') == cal else []        # הנוסחה השתנתה: בודקים הכול מחדש

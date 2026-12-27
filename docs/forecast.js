@@ -341,10 +341,11 @@ const opened = new Set();
 SHOW.forecast = () => drawForecast();
 function dayMax(p, name, a, b) { let m = null; for (let h = a; h < b; h++) { const v = hourly(p, name, h); if (v != null && (m == null || v > m)) m = v; } return m; }
 function dayDetail(p, d) {
-  const r = d.r, hrs = r.p == null ? null : spanText(r, d.from, d.b), gust = dayMax(p, 'gust', d.from, d.b), li = [];
+  const r = d.r, hrs = r.p == null ? null : spanText(r, d.from, d.b), gust = dayMax(p, 'gust', d.from, d.b), o = official(p, d.key), li = [];
   if (r.p != null && r.answer !== 'no') li.push(['השעות הסבירות', hrs || 'עוד לא ברורות']);
   if (r.p != null) li.push(['מודלים שמראים גשם', `${r.agree.wet} מתוך ${r.agree.n}`], ['אי-ודאות', DOUBT[r.doubt]]);
   if (gust != null) li.push(['משבי רוח', `עד ${gust} קמ״ש`]);
+  if (o && CODE[o[3]]) li.push(['התחזית הרשמית', CODE[o[3]][1]]);
   return `${hoursStrip(p, d.from, d.b)}<dl class="dfacts">${li.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><a class="btn wide" href="${askHref(p, d.key)}">לתשובה המלאה: כמה, מתי ומה אומר כל מודל</a>`;
 }
 function drawForecast() {
@@ -354,10 +355,10 @@ function drawForecast() {
   // טווח הטמפרטורות של כל יום על סולם אחד לכל השבוע
   const ts = w.map(d => official(p, d.key)).filter(o => o && o[2] != null), lo = Math.min(...ts.map(o => o[1])), hi = Math.max(...ts.map(o => o[2])), at = v => (v - lo) / Math.max(1, hi - lo) * 100;
   const rows = w.map(d => {
-    const o = official(p, d.key), r = d.r, l = r.p == null ? null : look(o && o[3], r.answer), on = opened.has(d.key), has = o && o[2] != null, left = has ? 100 - at(o[2]) : 0, width = has ? Math.max(6, at(o[2]) - at(o[1])) : 0;
+    const o = official(p, d.key), r = d.r, l = r.p == null ? null : look(o && o[3], r.answer), on = opened.has(d.key), has = o && o[2] != null, odd = o && d.b - d.from >= 12 ? clash(o[3], r.answer) : null, left = has ? 100 - at(o[2]) : 0, width = has ? Math.max(6, at(o[2]) - at(o[1])) : 0;
     return `<div class="day" data-open="${on}"><button type="button" data-day="${d.key}" aria-expanded="${on}"><span class="dn"><b>${esc(d.name)}</b><small>${esc(d.short)}</small></span><span class="ic">${l ? WX[l[0]] : ''}<small>${l ? esc(l[1]) : ''}</small></span>` +
       `<span class="rng">${has ? `<span>${bdi(o[1] + '°')}</span><i aria-hidden="true"><u style="left:${left.toFixed(0)}%;width:${width.toFixed(0)}%;background-size:${(1e4 / width).toFixed(0)}% 100%;background-position:${width >= 99 ? 0 : (left / (100 - width) * 100).toFixed(0)}% 0"></u></i><b>${bdi(o[2] + '°')}</b>` : ''}</span>` +
-      `<span class="rainbar"><span class="rb1">${r.answer ? chipOf(r.answer) : 'אין מספיק מודלים'}<b>${r.p == null ? '' : pc(r.p)}</b></span><span class="track"><span class="fill" style="width:${Math.round((r.p || 0) * 100)}%"></span></span>${r.p != null && r.answer !== 'no' ? `<small>${r.answer === 'maybe' ? 'אם יירד: ' : ''}${Rain.range(r.q)}</small>` : ''}</span>${CHEV}</button>` +
+      `<span class="rainbar"><span class="rb1">${r.answer ? chipOf(r.answer) : 'אין מספיק מודלים'}<b>${r.p == null ? '' : pc(r.p)}</b></span><span class="track"><span class="fill" style="width:${Math.round((r.p || 0) * 100)}%"></span></span>${r.p != null && r.answer !== 'no' ? `<small>${r.answer === 'maybe' ? 'אם יירד: ' : ''}${Rain.range(r.q)}</small>` : ''}${odd ? `<small>התחזית הרשמית: ${esc(odd)}</small>` : ''}</span>${CHEV}</button>` +
       `<div class="detail"${on ? '' : ' hidden'}>${on ? dayDetail(p, d) : ''}</div></div>`;
   }).join('');
   const wetDays = w.filter(d => d.r.answer === 'yes'), unsure = w.filter(d => d.r.answer === 'maybe'), and = l => l.map(inDay).join(', ').replace(/, ([^,]*)$/, ' ו$1');
