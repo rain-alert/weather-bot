@@ -1,5 +1,6 @@
 // דפי האתר האישי: מצב, היסטוריה, דיוק ולמידה, תחזית מול מציאות, פעילות ותקלות. כל דף הוא פונקציה: הנתונים -> HTML
 import {esc, bdi, hm, hms, short, dayKey, dayName, ago, store, median, pctl, tgHtml, plainText, chip} from './util.js';
+import {REPO} from './config.js';
 
 export const SHORT = {early: 'בדרך', imminent: 'קרוב', now: 'עכשיו'};
 const wait = t => `<div class="card"><p class="none">${t}</p></div>`;
@@ -49,7 +50,7 @@ export function state(D) {
     (cur >= 0 ? `<ol class="steps">${['שקט', 'בדרך', 'קרוב', 'עכשיו'].map((x, i) => `<li class="${i === cur ? 'on' : cur > 0 && i > 0 && i < cur ? 'past' : ''}"${i === cur ? ' aria-current="step"' : ''}>${x}</li>`).join('')}</ol>` : '') +
     `<dl class="facts">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl><p class="meta">נבדק ב-${bdi(at(s.updated))} (${ago(age)})${s.radar ? ` · המכ״ם נמדד ב-${bdi(at(s.radar))}` : ''}${last && !s.stage ? ` · ${esc(holdText(last.hold))}` : ''}</p></section>`;
   h += `<section class="card"><h2>כמה קרוב הגשם <span class="sub">שעתיים אחרונות</span></h2>${trend(s.trend || [])}</section></div><div class="grid">`;
-  h += `<section class="card"><h2>מקורות המידע</h2><ul class="slist">${sources(s)}</ul></section>`;
+  h += `<section class="card"><h2>מקורות המידע</h2><ul class="slist">${sources(s, D.engine)}</ul></section>`;
   h += `<section class="card info"><h2>שלבי ההתראה</h2><dl>
     <div><dt>${chip('זיהוי מוקדם')}</dt><dd>מערכת גדולה, 45 עד 90 דקות מהבית. נשלחת רק אחרי יובש ארוך.</dd></div>
     <div><dt>${chip('בדרך', 'early')}</dt><dd>הגעה בעוד 20 עד 45 דקות.</dd></div>
@@ -57,16 +58,20 @@ export function state(D) {
     <div><dt>${chip('עכשיו', 'now')}</dt><dd>גשם מעל הבית או עד 2.5 ק״מ ממנו.</dd></div></dl></section></div></div>`;
   return h;
 }
-function sources(s) {
+const LATE = 6;                  // מנוע התחזית מתעדכן כשיש ריצה חדשה של מודל, בדרך כלל כל 1 עד 3 שעות. מעבר לזה: תקלה
+const hours = e => e && e.made ? (Date.now() - e.made) / 3600e3 : null;
+function sources(s, engine) {
   const src = s.sources || {}, st = s.src_stats || {};
   const li = (ok, name, v) => `<li><span class="${ok == null ? 'off' : ok ? 'ok' : 'bad'}"></span><b>${esc(name)}</b><span class="v">${v}</span></li>`;
   const r = src.radar, f = src.forecast, g = src.ims;
   let h = li(r && r.ok, 'מכ״ם שנותח עכשיו', `${esc(SRC(s.radar_src))}${r && r.age_min != null ? ` · ${esc(ago(Math.round(r.age_min)))}` : ''}`);
-  if (st.ims) h += li(st.ims.ok > .9, 'מכ״ם השירות המטאורולוגי', `ראשי · ענה ב-${esc(pct(st.ims.ok))}${st.ims.lag != null ? ` · מגיע ~${esc(Math.round(st.ims.lag))} דק׳ אחרי המדידה` : ''}`);
+  if (st.ims) h += li(st.ims.ok > .9, 'מכ״ם השירות המטאורולוגי', `ראשי · ענה ב-${esc(pct(st.ims.ok))}${st.ims.lag != null ? ` · התמונה בת ~${esc(Math.round(st.ims.lag))} דק׳ בממוצע` : ''}`);
   if (st.rainviewer) h += li(st.rainviewer.ok > .9, 'RainViewer', `גיבוי · ענה ב-${esc(pct(st.rainviewer.ok))}`);
   if (f) h += li(f.ok, 'תחזית המודלים, 3 שעות', f.ok ? `${esc(f.prob)}% · ${esc(f.mm_3h ?? 0)} מ״מ` : 'לא זמינה');
   for (const [name, x] of Object.entries((g && g.gauges) || {})) h += li(g.ok, `מד גשם ${name}`, `${esc(x.mm_h)} מ״מ בשעה, עד ${esc(x.t.slice(11, 16))}`);
   if (s.ims_down_since) h += li(false, 'המכ״ם הישראלי', `לא עונה מאז ${esc(at(s.ims_down_since))}`);
+  const old = hours(engine);
+  h += li(old == null ? null : old < LATE, 'מנוע התחזית של האתר הציבורי', old == null ? (engine ? 'לא הצלחתי לבדוק' : 'בודק…') : `חישב ${esc(ago(Math.round(old * 60)))} · ${esc(engine.models)} מודלים${engine.ims ? ' ותחזית השירות המטאורולוגי' : ''}`);
   return h;
 }
 function trend(tr) {
@@ -268,14 +273,25 @@ export function activity(D) {
   const faults = [], kinds = new Map();
   day.forEach(r => { const w = fault(r); if (w) faults.push({what: w[0], cls: w[1], from: T(r), to: T(r)}); });
   gaps.forEach(g => faults.push({what: 'הבוט לא רץ יותר מ-11 דק׳', cls: 'bad', from: g[0], to: g[1]}));
+  if (hours(D.engine) >= LATE) faults.push({what: `מנוע התחזית לא חישב תחזית חדשה יותר מ-${LATE} שעות`, cls: 'bad', from: D.engine.made, to: Date.now()});
   faults.sort((a, b) => b.to - a.to).forEach(f => { const k = kinds.get(f.what) || {...f, n: 0}; k.n++; kinds.set(f.what, k); });
   const when = f => `${esc(dayName(new Date(f.from)))} ${bdi(hm(new Date(f.from)))}${f.to > f.from ? '–' + bdi(hm(new Date(f.to))) : ''}`;
   h += '<section class="card"><h2>תקלות <span class="sub">24 השעות האחרונות</span></h2>' + (faults.length ? table('כל סוג תקלה: כמה פעמים קרה ומתי בפעם האחרונה', ['מה קרה', 'כמה פעמים', 'לאחרונה'], [...kinds.values()].map(k => `<tr><td class="${k.cls}">${esc(k.what)}</td><td>${bdi(k.n)}</td><td>${when(k)}</td></tr>`)) +
     `<details class="older" data-o="faults"><summary>כל המקרים</summary>${table('כל תקלה: מתי ומה קרה', ['מתי', 'מה קרה'], faults.map(f => `<tr><td>${when(f)}</td><td class="${f.cls}">${esc(f.what)}</td></tr>`))}</details>` : '<p class="none">לא היו תקלות.</p>') + '</section>';
   h += '<section class="card"><h2>הבדיקות האחרונות</h2>' + fold('checks', R.slice(-60).reverse(), 15, 'בדיקות', rs => table('כל בדיקה: שעה, תמונת המכ״ם, מה נמצא ומה הוחלט', ['שעה', 'מכ״ם', 'גיל', 'מקור', 'הגשם הקרוב', 'שלב', 'החלטה'], rs.map(r => `<tr><td>${bdi(hms(new Date(r.t)))}</td>` + (r.radar_err ? `<td colspan="6" class="bad">${esc(r.radar_err)}</td>` :
-    `<td>${r.radar ? bdi(at(r.radar)) : '-'}</td><td>${r.radar ? esc(mins(age(r))) : '-'}</td><td${backup(r) ? ' class="mid"' : ''}>${!r.radar ? '-' : backup(r) ? 'גיבוי' : 'ראשי'}</td><td>${r.nearest15_km == null ? '-' : bdi(r.nearest15_km + ' ק״מ')}</td><td>${r.stage ? chip(SHORT[r.stage] || r.stage, r.stage) : '-'}</td><td>${r.sent ? '<b class="good">נשלחה התראה</b>' : r.live && !['pending', 'wait'].includes(r.live) ? 'נשלח עדכון' : esc(holdText(r.hold))}</td>`) + '</tr>'))) + '</section></div>';
+    `<td>${r.radar ? bdi(at(r.radar)) : '-'}</td><td>${r.radar ? esc(mins(age(r))) : '-'}</td><td${backup(r) ? ' class="mid"' : ''}>${!r.radar ? '-' : backup(r) ? 'גיבוי' : 'ראשי'}</td><td>${r.nearest15_km == null ? '-' : bdi(r.nearest15_km + ' ק״מ')}</td><td>${r.stage ? chip(SHORT[r.stage] || r.stage, r.stage) : '-'}</td><td>${r.sent ? '<b class="good">נשלחה התראה</b>' : r.live && !['pending', 'wait'].includes(r.live) ? 'נשלח עדכון' : esc(holdText(r.hold))}</td>`) + '</tr>'))) + '</section>';
+  h += `<section class="card"><h2>כלי בקרה</h2><ul class="tools">${TOOLS.map(([u, name, why]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span>${esc(why)}</span></li>`).join('')}</ul></section></div>`;
   return h;
 }
+// הפעולות עצמן נעשות בשירותים שמפעילים את המערכת, ודורשות כניסה לחשבון שלך שם. לאתר הזה אין מפתחות להפעיל אותן
+const TOOLS = [
+  [REPO + '/actions/workflows/weather.yml', 'להריץ את הבוט עכשיו', 'בדף שנפתח לוחצים Run workflow, ואז על הכפתור הירוק. לרוב אין צורך: הוא רץ לבד כל 5 דקות. כדי לשלוח גם הודעת בדיקה לטלגרם, מסמנים את התיבה לפני הכפתור הירוק.'],
+  [REPO + '/actions/workflows/forecast.yml', 'לחשב את התחזית מחדש', 'אותו כפתור, בדף של מנוע התחזית. גם הוא רץ לבד, כל חצי שעה.'],
+  [REPO + '/actions', 'כל הריצות והשגיאות', 'היומן המלא של כל ריצה. סימן אדום: ריצה שנכשלה.'],
+  ['https://console.cron-job.org/jobs', 'המתזמן של הבוט', 'אם הבוט לא רץ, מתחילים כאן: האם המשימה פעילה, ומה הייתה התשובה האחרונה.'],
+  ['https://console.firebase.google.com/project/rain-private/firestore/databases/-default-/usage', 'המסד הפרטי', 'כמה נוצל מהמכסה היומית החינמית.'],
+  [REPO + '/blob/main/notes/ARCHITECTURE.md', 'איך המערכת בנויה', 'כל החלקים, מה קורה כשמשהו נופל, ואיך חוזרים לגרסה קודמת.']
+];
 function strip(day, gaps, from) {
   const W = 720, H = 120, L = 30, now = Date.now(), x = t => L + (t - from) / (now - from) * (W - L - 6), y = m => 10 + Math.min(m, 30) / 30 * 78;
   let g = [0, 10, 20, 30].map(m => `<line x1="${L}" x2="${W - 6}" y1="${y(m)}" y2="${y(m)}" stroke="var(--line)"/><text class="ax" x="${L - 5}" y="${y(m) + 4}" text-anchor="end">${m}</text>`).join('');

@@ -20,7 +20,7 @@ SEEDS = ("season_seed", "memory_seed")      # ההיסטוריה עד 26.12, מ-
 HOST = "https://firebasehosting.googleapis.com/v1beta1"
 # הדפדפן מריץ רק קוד מהאתר עצמו ומדבר רק עם Google. הדף לא מופיע במנועי חיפוש ולא נפתח בתוך אתר אחר
 CSP = ("default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-       "img-src 'self' blob: data:; connect-src 'self' https://*.googleapis.com; "
+       "img-src 'self' blob: data:; connect-src 'self' https://*.googleapis.com https://raw.githubusercontent.com; "
        "frame-src https://{p}.firebaseapp.com https://accounts.google.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 OK = True
 

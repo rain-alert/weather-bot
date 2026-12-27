@@ -4,11 +4,11 @@ import {initializeApp} from './vendor/firebase-app.js';
 import {getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator} from './vendor/firebase-auth.js';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, collection, query, where, orderBy, limit,
   startAfter, onSnapshot, doc, getDoc, getDocFromCache, getDocs, terminate, clearIndexedDbPersistence, connectFirestoreEmulator} from './vendor/firebase-firestore.js';
-import {FIREBASE, PUBLIC_SITE} from './config.js';
+import {FIREBASE, PUBLIC_SITE, FORECAST} from './config.js';
 import {$, esc, bdi, hm, hms, dayKey, dayName, dayStart, ago, store, median, tgHtml, plainText, chip} from './util.js';
 import * as Views from './views.js';
 
-const EMU = window.EMULATOR || null;            // רק בבדיקות מקומיות (scripts/private_preview.py)
+const EMU = window.EMULATOR || null;            // רק בבדיקות מקומיות (private/test)
 const app = initializeApp(EMU ? {...FIREBASE, projectId: EMU.project} : FIREBASE);
 let db;
 try { db = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})}); }
@@ -90,7 +90,7 @@ async function check() {
 }
 
 // ------------------------------------------------------------------ הנתונים החיים
-export const D = {msgs: new Map(), status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
+export const D = {msgs: new Map(), status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, engine: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
 const json = s => { try { return JSON.parse(s.data().json); } catch (e) { return null; } };
 const failed = what => e => { console.error(what, e.code || e); if (e.code === 'permission-denied') check(); };
 let first = true;
@@ -130,6 +130,14 @@ function listen() {
       .sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
     if (TAB === 'activity') draw('activity');
   }, failed('rows')));
+  const t = setInterval(engine, 10 * 60000); stops.push(() => clearInterval(t)); engine();
+}
+// מתי התחזית הציבורית חושבה, ומכמה מודלים. זו הקריאה היחידה מחוץ למסד, והיא רק של קובץ ציבורי
+async function engine() {
+  if (D.engine && document.hidden) return;
+  try { const x = await (await fetch(FORECAST, {cache: 'no-cache'})).json(); D.engine = {made: x.made * 1000, models: x.models.length, ims: !!x.ims_at}; }
+  catch (e) { D.engine = D.engine || {}; }
+  if (TAB === 'state' || TAB === 'activity') draw(TAB);
 }
 function read(d) {
   const x = d.data(), at = x.at.toDate();
