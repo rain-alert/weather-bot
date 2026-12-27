@@ -62,10 +62,15 @@ def fill(m, now):
     m.push({"t": moved(sent[0]["t"]), "kind": "alert", "id": 999, "text":
             '<b>מודגש</b> <img src=x onerror="window.HACKED=1"><script>window.HACKED=1</script><a href="javascript:window.HACKED=1">קישור</a>'})
     rows = [r for r in load(os.path.join(DATA, "live_rows.json.gz")) if "2026-12-16T20" < r["t"] < TO]
+    rows = [{**r, **{k: moved(r[k]) for k in ("t", "radar") if r.get(k)}} for r in rows]
+    # המקרים שבהם המכ"ם הישראלי מאכזב: לא ענה, איחר, ולא ענה אבל היו תמונות שמורות
+    base = {k: v for k, v in rows[-1].items() if k not in ("radar_src", "radar_err", "sent")}
+    for i, ims in enumerate(({"err": "הורדה נכשלה (ConnectTimeout)"}, {"age": 21.0}, {"age": 14.0, "stored": "הורדה נכשלה (ConnectTimeout)"})):
+        t = datetime.fromisoformat(rows[-1]["t"]) + timedelta(minutes=5)
+        rows.append({**base, "t": t.isoformat(), "radar": (t - timedelta(minutes=6)).isoformat(), "hold": "no_rain", "ims_cmp": {"ims": ims}, **({"radar_src": "ims"} if i == 2 else {})})
     path = os.path.join(config.STATE_DIR, "rows.jsonl")
     with open(path, "w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps({**r, **{k: moved(r[k]) for k in ("t", "radar") if r.get(k)}}, ensure_ascii=False) + "\n")
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     m.rows(path)
     state = {"tg_log": log, "alerts": [{"t": log[-1]["t"], "stage": "early"}], "_frames_pub": None,
              "learn": load(os.path.join(DATA, "live_learning.json.gz"))["learning"],

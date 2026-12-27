@@ -90,7 +90,7 @@ async function check() {
 }
 
 // ------------------------------------------------------------------ הנתונים החיים
-export const D = {msgs: new Map(), status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, rows: [], online: false, done: false, last: null};
+export const D = {msgs: new Map(), status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
 const json = s => { try { return JSON.parse(s.data().json); } catch (e) { return null; } };
 const failed = what => e => { console.error(what, e.code || e); if (e.code === 'permission-denied') check(); };
 let first = true;
@@ -99,16 +99,23 @@ function listen() {
   stops.push(onSnapshot(query(collection(db, 'messages'), orderBy('at', 'desc'), limit(80)), late, s => {
     D.online = !s.metadata.fromCache; liveLine();
     let fresh = 0;
+    // יותר מ-80 הודעות מאז החיבור הקודם: מה שכבר נטען לא מתחבר לחדשות. מתחילים מהחדשות, והגלילה משלימה בלי חור באמצע
+    const oldest = s.docs[s.docs.length - 1], gap = !s.metadata.fromCache && s.docs.length === 80 && D.msgs.size && !D.msgs.has(oldest.id);
+    if (gap) {
+      if (!first) fresh = s.docs.filter(d => !D.msgs.has(d.id)).length;
+      D.msgs.clear(); D.last = oldest; D.done = false;
+      s.docs.forEach(d => D.msgs.set(d.id, read(d)));
+    }
     s.docChanges().forEach(c => {
       if (c.type === 'removed') return;             // נדחקה מ-80 האחרונות, לא נמחקה
       const m = read(c.doc);
       if (!first && !D.msgs.has(m.key) && c.type === 'added') fresh++;
       D.msgs.set(m.key, m);
     });
-    if (s.docs.length) D.last = D.last || s.docs[s.docs.length - 1];
+    D.last = D.last || oldest || null;
     if (s.docs.length < 80 && !s.metadata.fromCache) D.done = true;
     if (!s.metadata.fromCache) first = false;
-    if (s.docChanges().length) { Messages.changed(fresh); if (TAB === 'history') draw('history'); }
+    if (gap || s.docChanges().length) { Messages.changed(fresh); if (TAB === 'history') draw('history'); }
   }, failed('messages')));
   const one = (name, key, tabs) => stops.push(onSnapshot(doc(db, 'state', name), s => {
     if (s.exists()) { D[key] = json(s); if (name === 'status') liveLine(); if (tabs.includes(TAB)) draw(TAB); }
@@ -139,7 +146,9 @@ setInterval(liveLine, 20000);
 
 function draw(tab) {
   if (tab === 'messages') return Messages.draw();
-  $('v-' + tab).innerHTML = Views[tab](D);
+  const v = $('v-' + tab), was = new Map([...v.querySelectorAll('details[data-o]')].map(x => [x.dataset.o, x.open]));
+  v.innerHTML = Views[tab](D);
+  v.querySelectorAll('details[data-o]').forEach(x => { if (was.has(x.dataset.o)) x.open = was.get(x.dataset.o); });      // מה שנפתח נשאר פתוח כשהנתונים מתעדכנים
   if (Views.after[tab]) Views.after[tab](D, () => draw(tab));
 }
 
@@ -150,8 +159,23 @@ const TYPE = {
 };
 const PHOTO_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg>';
 const photos = new Map();        // מזהה הודעה -> כתובת מקומית של התמונה, או null כשאין
+const PICS_FROM = '2026-12-13', NO_PIC = PHOTO_IC + 'נשלחה עם תמונת מכ״ם (לא נשמרה)';      // להודעות מהיומן, מלפני התאריך הזה, אין תמונות במסד
+// רק מה שהשתנה נכתב מחדש. כך תמונות לא מהבהבות, פרטים פתוחים לא נסגרים, ולחיצה לא הולכת לאיבוד כשנכנסת הודעה. parts: מפתח -> HTML
+function patch(box, parts) {
+  const old = new Map([...box.children].map(x => [x.dataset.k, x]));
+  old.forEach((x, k) => { if (!parts.has(k)) x.remove(); });
+  let at = box.firstElementChild;
+  parts.forEach((h, k) => {
+    const x = old.get(k);
+    if (x && x.from === h) { if (x === at) at = at.nextElementSibling; else box.insertBefore(x, at); return; }
+    const t = document.createElement('template'); t.innerHTML = h;
+    const y = t.content.firstElementChild; y.dataset.k = k; y.from = h;
+    if (x) { if (x.querySelector('details[open]')) y.querySelector('details').open = true; if (x === at) at = at.nextElementSibling; x.remove(); }
+    box.insertBefore(y, at);
+  });
+}
 const Messages = {
-  type: 'all', q: '', day: '', unseen: 0, loading: false, built: false,
+  type: 'all', q: '', day: '', found: new Map(), unseen: 0, loading: false, built: false, asked: new Set(),
   seen: store.get('seenMsg', 0), mark: null,
   build() {
     if (this.built) return; this.built = true;
@@ -189,11 +213,13 @@ const Messages = {
       const r = e.target.closest('[data-to]'); if (r) { const t2 = document.getElementById('m' + r.dataset.to); if (t2) { t2.scrollIntoView({block: 'center', behavior: 'smooth'}); t2.classList.add('hit'); setTimeout(() => t2.classList.remove('hit'), 1600); } }
       if (e.target.closest('#more')) this.older();
     };
+    // התמונות נטענות רק כשהן נכנסות למסך
+    this.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { this.io.unobserve(e.target); this.photo(e.target.dataset.load); } }), {root: $('chat'), rootMargin: '300px'});
   },
   filtering() { return this.type !== 'all' || this.q || this.day; },
   bottom() { const c = $('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 60; },
   list() {
-    let l = [...D.msgs.values()].sort((a, b) => a.ms - b.ms || (a.id || 0) - (b.id || 0));
+    let l = [...(this.day ? new Map([...D.msgs, ...this.found]) : D.msgs).values()].sort((a, b) => a.ms - b.ms || (a.id || 0) - (b.id || 0));
     if (this.day) l = l.filter(m => dayKey(m.at) === this.day);
     if (this.type !== 'all') l = l.filter(m => m.type === this.type);
     if (this.q) { const w = this.q.toLowerCase(); l = l.filter(m => plainText(m.text).toLowerCase().includes(w)); }
@@ -204,7 +230,7 @@ const Messages = {
     this.draw(true);
     if (this.day) {
       const a = dayStart(this.day), b = new Date(a.getTime() + 26 * 3600e3);
-      try { (await getDocs(query(collection(db, 'messages'), where('at', '>=', a), where('at', '<', b), orderBy('at', 'desc'), limit(300)))).forEach(d => { const m = read(d); D.msgs.set(m.key, m); }); } catch (e) { failed('day')(e); }
+      try { (await getDocs(query(collection(db, 'messages'), where('at', '>=', a), where('at', '<', b), orderBy('at', 'desc'), limit(300)))).forEach(d => this.found.set(d.id, read(d))); } catch (e) { failed('day')(e); }
       this.draw(true);
     } else if (this.type !== 'all' || this.q) {
       const key = this.type + '|' + this.q;
@@ -212,18 +238,18 @@ const Messages = {
       this.draw(true);
     }
   },
+  // ההודעות הקודמות, מהחדשה לישנה. גם דף ההיסטוריה טוען מכאן
   async older(n = 100) {
     if (this.loading || D.done || !D.last) return;
     this.loading = true;
-    const c = $('chat'), h = c.scrollHeight;
-    try {
-      const s = await getDocs(query(collection(db, 'messages'), orderBy('at', 'desc'), startAfter(D.last), limit(n)));
-      s.forEach(d => { const m = read(d); D.msgs.set(m.key, m); });
-      if (s.docs.length) D.last = s.docs[s.docs.length - 1];
-      if (s.docs.length < n) D.done = true;
-      this.draw(); c.scrollTop += c.scrollHeight - h;
-    } catch (e) { failed('older')(e); }
+    let s = null;
+    try { s = await getDocs(query(collection(db, 'messages'), orderBy('at', 'desc'), startAfter(D.last), limit(n))); } catch (e) { failed('older')(e); }
     this.loading = false;
+    if (!s) { const b = $('histMore'); if (b) { b.disabled = false; b.textContent = 'לא נטען. לנסות שוב'; } return; }
+    s.forEach(d => { const m = read(d); D.msgs.set(m.key, m); });
+    if (s.docs.length) D.last = s.docs[s.docs.length - 1];
+    if (s.docs.length < n) D.done = true;
+    if (TAB === 'history' || TAB === 'messages') draw(TAB);
   },
   changed(fresh) {
     const away = TAB !== 'messages' || document.hidden;
@@ -238,9 +264,8 @@ const Messages = {
   },
   bubble(m) {
     if (m.me) return `<div class="msg ${m.family ? 'fam' : 'me'}"><span class="who">${m.family ? 'משפחה' : 'אתה'}</span>${esc(m.family ? '☔ יורד גשם (כפתור המשפחה)' : m.kind === 'rain' ? 'גשם' : 'יבש')}<time>${bdi(hm(m.at))}</time></div>`;
-    const [name, cls] = TYPE[m.type] || TYPE.system, isNew = this.mark && m.ms > this.mark, up = m.reply_to && D.msgs.get(String(m.reply_to));
-    const url = photos.get(m.key);
-    const pic = !m.photo ? '' : url ? `<img class="pic" data-p src="${url}" alt="תמונת מכ״ם שנשלחה עם ההודעה">` : url === null ? `<span class="photo">${PHOTO_IC}נשלחה עם תמונת מכ״ם</span>` : `<span class="photo" data-load="${esc(m.key)}">${PHOTO_IC}טוען תמונה…</span>`;
+    const [name, cls] = TYPE[m.type] || TYPE.system, isNew = this.mark && m.ms > this.mark, up = m.reply_to && (D.msgs.get(String(m.reply_to)) || this.found.get(String(m.reply_to)));
+    const pic = !m.photo ? '' : m.confirmed === 'log' && dayKey(m.at) < PICS_FROM ? `<div class="photo">${NO_PIC}</div>` : `<div class="shot" data-load="${esc(m.key)}">${PHOTO_IC}טוען תמונה…</div>`;
     const quote = m.reply_to || m.kind === 'update' ? `<button type="button" class="reply" ${up ? `data-to="${esc(up.key)}"` : 'disabled'}>${up ? 'בתשובה ל: ' + esc(plainText(up.text).split('\n')[0].slice(0, 60)) : 'עדכון להתראה הקודמת'}</button>` : '';
     const ok = m.confirmed === 'yes', lag = m.storedAt && ok ? (m.storedAt - m.at) / 1000 : null, t = [];
     if (m.radar) t.push(['תמונת המכ״ם נמדדה', hm(new Date(m.radar))]);
@@ -257,7 +282,7 @@ const Messages = {
   },
   draw(reset) {
     this.build();
-    const l = this.list(), n = {}, box = $('chat'), stick = reset || !box.dataset.key || this.bottom();
+    const l = this.list(), n = {}, box = $('chat'), stick = reset || !box.childElementCount || this.bottom();
     D.msgs.forEach(m => { n[m.type] = (n[m.type] || 0) + 1; });
     $('types').innerHTML = [['all', 'הכל'], ...Object.keys(TYPE).filter(k => n[k]).map(k => [k, TYPE[k][0]])].map(([k, x]) => `<button type="button" data-k="${k}" aria-pressed="${k === this.type}">${esc(x)}</button>`).join('');
     $('mclear').hidden = !this.filtering();
@@ -270,48 +295,53 @@ const Messages = {
     }
     const all = l.concat(rep).sort((a, b) => a.ms - b.ms);
     $('mcount').textContent = this.filtering() ? (l.length ? `${l.length} הודעות מתאימות${D.done || this.day ? '' : ', טוען עוד…'}` : D.done || this.day ? 'אין הודעות שמתאימות לסינון.' : 'מחפש…') : '';
-    const key = all.map(m => m.key || m.ms).join() + this.mark + [...photos.keys()].length;
-    if (box.dataset.key !== key || reset) {
-      let h = D.done || this.filtering() ? '' : '<button type="button" class="chip morebtn" id="more">הודעות קודמות</button>', cur = null, line = false;
-      if (!all.length && !this.filtering()) h += '<p class="chat-note">עוד אין הודעות.</p>';
-      all.forEach(m => {
-        const k = dayKey(m.at);
-        if (k !== cur) { h += `<div class="chat-day">${esc(dayName(m.at))}</div>`; cur = k; }
-        if (!line && this.mark && m.ms > this.mark && !m.me && !this.filtering()) { h += '<div class="newline"><span>הודעות חדשות</span></div>'; line = true; }
-        h += this.bubble(m);
-      });
-      box.innerHTML = h; box.dataset.key = key;
-      if (stick) box.scrollTop = box.scrollHeight;
-      this.lazy();
-    }
+    const parts = new Map(), add = (k, h) => { while (parts.has(k)) k += '+'; parts.set(k, h); };
+    let cur = null, line = false;
+    if (!D.done && !this.filtering()) add('more', '<button type="button" class="chip morebtn" id="more">הודעות קודמות</button>');
+    if (!all.length && !this.filtering()) add('none', '<p class="chat-note">עוד אין הודעות.</p>');
+    all.forEach(m => {
+      const k = dayKey(m.at);
+      if (k !== cur) { add('d' + k, `<div class="chat-day">${esc(dayName(m.at))}</div>`); cur = k; }
+      if (!line && this.mark && m.ms > this.mark && !m.me && !this.filtering()) { add('line', '<div class="newline"><span>הודעות חדשות</span></div>'); line = true; }
+      add(m.me ? `r${m.ms}${m.kind}` : 'm' + m.key, this.bubble(m));
+    });
+    this.keep(() => patch(box, parts), stick);
+    this.lazy();
     const last = this.latest();
     $('tgSub').textContent = last ? `הודעה אחרונה ${ago(Math.round((Date.now() - last.ms) / 60000))}` : '';
     this.jump(); this.saw();
   },
   latest() { let b = null; D.msgs.forEach(m => { if (!b || m.ms > b.ms) b = m; }); return b; },
   saw() { const m = this.latest(); if (m && TAB === 'messages' && !document.hidden) { this.seen = m.ms; store.set('seenMsg', m.ms); if (!this.mark) this.mark = m.ms; } },
-  // התמונות נטענות רק כשהן נכנסות למסך
-  lazy() {
-    if (this.io) this.io.disconnect();
-    this.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { this.io.unobserve(e.target); this.photo(e.target); } }), {root: $('chat'), rootMargin: '300px'});
-    $('chat').querySelectorAll('[data-load]').forEach(x => this.io.observe(x));
+  // מי שקורא הודעות ישנות: מה שעל המסך נשאר במקום גם כשנוספות הודעות מעליו או מתחתיו. מי שבסוף נשאר בסוף
+  keep(change, stick = this.bottom()) {
+    const box = $('chat'), y = x => x.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const seen = stick ? null : [...box.querySelectorAll('article.msg')].find(x => y(x) + x.offsetHeight > 0), was = seen && y(seen);
+    change();
+    const same = seen && document.getElementById(seen.id);
+    if (stick) box.scrollTop = box.scrollHeight; else if (same) box.scrollTop += y(same) - was;
   },
-  async photo(el) {
-    const id = el.dataset.load, ref = doc(db, 'photos', id);
-    let s = null;
+  lazy() { $('chat').querySelectorAll('[data-load]').forEach(x => photos.has(x.dataset.load) ? this.show(x) : this.io.observe(x)); },
+  async photo(id) {
+    if (!id || this.asked.has(id)) return;
+    this.asked.add(id);
+    const ref = doc(db, 'photos', id), m = D.msgs.get(id);
+    let s = null, wait = 0;
     try { s = await getDocFromCache(ref); } catch (e) {}
-    if (!s || !s.exists()) try { s = await getDoc(ref); } catch (e) { return; }
-    if (!s.exists()) {
-      const m = D.msgs.get(id);
-      if (m && Date.now() - m.ms < 120000) { setTimeout(() => this.photo(el), 1500); return; }      // התמונה נכתבת רגע אחרי הטקסט
-      photos.set(id, null); el.lastChild.textContent = 'נשלחה עם תמונת מכ״ם'; return;
-    }
-    const x = s.data(), url = URL.createObjectURL(new Blob([x.data.toUint8Array()], {type: x.mime || 'image/png'}));
-    photos.set(id, url);
-    const stick = this.bottom(), im = new Image();
+    if (!s || !s.exists()) try { s = await getDoc(ref); } catch (e) { wait = 8000; }                  // אין חיבור: ננסה שוב
+    if (!wait && !s.exists() && m && Date.now() - m.ms < 120000) wait = 1500;                          // התמונה נכתבת רגע אחרי הטקסט
+    if (!wait) { const x = s.data(); photos.set(id, x ? URL.createObjectURL(new Blob([x.data.toUint8Array()], {type: x.mime || 'image/png'})) : null); }
+    this.asked.delete(id);
+    if (wait) setTimeout(() => this.lazy(), wait); else this.lazy();
+  },
+  // המקום של התמונה שמור מראש, ולכן שום דבר לא זז כשהיא נטענת
+  show(el) {
+    const url = photos.get(el.dataset.load);
+    el.removeAttribute('data-load');
+    if (!url) { this.keep(() => { el.className = 'photo'; el.innerHTML = NO_PIC; }); return; }
+    const im = new Image();
     im.className = 'pic'; im.dataset.p = ''; im.alt = 'תמונת מכ״ם שנשלחה עם ההודעה'; im.src = url;
-    im.onload = () => { if (stick) $('chat').scrollTop = $('chat').scrollHeight; };
-    if (el.isConnected) el.replaceWith(im); else this.draw();
+    el.replaceChildren(im);
   }
 };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && TAB === 'messages' && Messages.built) { if (Messages.bottom()) Messages.unseen = 0; Messages.changed(0); } });
