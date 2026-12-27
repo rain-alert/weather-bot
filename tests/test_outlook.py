@@ -197,6 +197,14 @@ class BuildTest(unittest.TestCase):
         later = self.now + dt.timedelta(minutes=20)
         self.assertTrue(B.build(self.out("b"), last=self.out(), now=later, source=s, log=quiet) is None)
         self.assertFalse(os.path.exists(self.out("b")))
+        path = os.path.join(self.out(), "index.json")               # הנוסחה השתנתה: בונים שוב גם בלי ריצות חדשות
+        with open(path, encoding="utf-8") as f:
+            ix = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(ix, formula="אחרת"), f)
+        self.assertEqual(B.build(self.out("f"), last=self.out(), now=later, source=s, log=quiet)["formula"], ix["formula"])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(ix, f)
         s.newest = utc(2026, 12, 26, 18)
         self.assertIsNotNone(B.build(self.out("c"), last=self.out(), now=later, source=s, log=quiet))
         s.newest = utc(2026, 12, 26, 12)                            # אחרי חצות בונים מחדש גם בלי ריצה חדשה

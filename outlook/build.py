@@ -92,11 +92,11 @@ def official(x, days):
     return [by.get(date) for date, _, _ in days]
 
 
-def unchanged(source, last, days, now, places):
-    """אותו יום, אותם מקומות, אותן ריצות של המודלים, והתחזית הרשמית עוד טרייה: אין מה לבנות מחדש"""
+def unchanged(source, last, days, now, places, formula):
+    """אותו יום, אותם מקומות, אותה נוסחה, אותן ריצות של המודלים, והתחזית הרשמית עוד טרייה: אין מה לבנות מחדש"""
     old = read_json(os.path.join(last, 'index.json')) if last else None
     if not old or old['days'] != [list(x) for x in days] or [p[0] for p in old['places']] != [p[0] for p in places] \
-            or now.timestamp() - (old.get('ims_at') or 0) > IMS_EVERY_H * 3600:
+            or old.get('formula') != formula or now.timestamp() - (old.get('ims_at') or 0) > IMS_EVERY_H * 3600:
         return False
 
     def same(m):
@@ -113,7 +113,7 @@ def build(out, last=None, now=None, source=None, log=print):
     grid, cal, source = load('grid.json'), Calib(), source or Source(log=log)
     days, t0 = day_edges(now)
     warn, warn_new = warnings_now(last, now, log)
-    if unchanged(source, last, days, now, grid['places']):
+    if unchanged(source, last, days, now, grid['places'], cal.id):
         if warn_new:
             fresh_proof = os.path.exists(os.path.join(out, 'proof.json'))
             shutil.copytree(last, out, dirs_exist_ok=True, ignore=lambda d, names: ['proof.json'] if fresh_proof else [])
@@ -146,7 +146,7 @@ def build(out, last=None, now=None, source=None, log=print):
     proof = read_json(os.path.join(out, 'proof.json')) or (last and read_json(os.path.join(last, 'proof.json'))) or load('proof.json')
     write_json(os.path.join(out, 'proof.json'), proof)
     index = {'v': 2, 'made': int(now.timestamp()), 't0': t0, 'hours': HOURS, 'days': [list(x) for x in days], 'models': models,
-             'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'proof': proof, 'places': places}
+             'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'proof': proof, 'formula': cal.id, 'places': places}
     index['cal'] = load('cal_old.json')     # רק לדפים שנפתחו לפני 27.12 ולא נטענו מאז. הדף של היום לא קורא את זה. אפשר למחוק מאמצע ינואר
     write_json(os.path.join(out, 'index.json'), index)
     log(f'נבנו {len(places)} מקומות מ-{len(names)} מודלים, השירות המטאורולוגי: {"כן" if ims else "אין"}')
