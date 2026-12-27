@@ -63,9 +63,15 @@ def rain(t0, hours, log=print):
     a, b = t0, t0 + dt.timedelta(hours=hours)
 
     def one(part):
-        r = requests.get(GAUGES % ('&'.join(part), f'{a:%Y%m%d%H%M}', f'{b:%Y%m%d%H%M}'), headers=UA, timeout=(8, 60))
-        r.raise_for_status()
-        return r.json()['data']['records']
+        for wait in (3, 10, None):              # השירות מפספס לפעמים פנייה אחת, ובלי ניסיון נוסף כל שאר הימים היו נדחים
+            try:
+                r = requests.get(GAUGES % ('&'.join(part), f'{a:%Y%m%d%H%M}', f'{b:%Y%m%d%H%M}'), headers=UA, timeout=(8, 60))
+                r.raise_for_status()
+                return r.json()['data']['records']
+            except (requests.RequestException, ValueError):
+                if wait is None:
+                    raise
+                time.sleep(wait)
     parts = [STATIONS[i:i + 7] for i in range(0, len(STATIONS), 7)]
     try:
         with ThreadPoolExecutor(3) as ex:

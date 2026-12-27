@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -330,6 +331,35 @@ class VerifyTest(unittest.TestCase):
         k = verify.summary(rows, "ab")
         self.assertEqual(k["formula"], "ab")
         self.assertEqual((k["from"], k["to"], k["no"]), ("2026-12-23", "2026-12-25", [3 * 3 * 4 * len(verify.STATIONS)] * 2))
+
+    def test_measurements_survive_a_service_that_misses_a_call(self):
+        calls, waits, day = [], [], utc(2026, 12, 25)
+
+        class Reply:
+            def __init__(self, ids):
+                self.ids = ids
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"data": {"records": [{"sid": s, "date": f"{day + dt.timedelta(minutes=10 * k):%d/%m/%Y %H:%M}", "Rain": 0.1 if k < 6 else 0}
+                                             for s in self.ids for k in range(144)]}}
+
+        def get(url, answers=3, **kw):
+            calls.append(url)
+            if calls.count(url) < answers:
+                raise verify.requests.ConnectionError("לא עונה")
+            return Reply(url.split("time_range/")[1].split("/")[0].split("&"))
+        with mock.patch.object(verify.time, "sleep", waits.append):
+            with mock.patch.object(verify.requests, "get", get):
+                mm = verify.rain(day, 24, quiet)
+            self.assertEqual((set(mm), {round(v[0], 2) for v in mm.values()}, {v[1:].sum() for v in mm.values()}), (set(verify.STATIONS), {.6}, {0}))
+            self.assertEqual(sorted(waits), [3] * 5 + [10] * 5)
+            calls.clear()
+            with mock.patch.object(verify.requests, "get", lambda url, **kw: get(url, answers=99)):
+                self.assertIsNone(verify.rain(day, 24, quiet))
+            self.assertEqual(max(calls.count(u) for u in calls), 3)
 
     def test_rows_follow_the_model_list(self):
         old = ["gone"] + list(MODELS)[1:]
