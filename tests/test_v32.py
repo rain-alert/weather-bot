@@ -357,9 +357,9 @@ class RunWatchTests(unittest.TestCase):
         st = storage.load_state()
         self.assertIn("last_watch", st)
         self.assertNotIn("last_alert", st)          # מעקב לא נחשב התראה ולא משפיע על ההשתקה
-        with open(os.path.join(config.STATUS_DIR, "status.json")) as f:
+        with open(os.path.join(config.STATUS_DIR, "public.json")) as f:
             status = json.load(f)
-        self.assertIsNone(status["stage"])
+        self.assertEqual(status["now"]["state"], "watch")
         # 3.2: זמני ההגעה עוברים כיול לפי הלמידה (learn.apply), גם במעקב
         expected = bot.analyze(far_system(), TIMES, spread=learn.params({})["system"]["spread"])
         learn.apply(expected, {})

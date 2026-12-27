@@ -184,8 +184,8 @@ function renderNow(s) {
   }
   $('facts').innerHTML = f.map(([k, v, more]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}${more ? ` <small>${esc(more)}</small>` : ''}</dd></div>`).join('');
   $('facts').hidden = !f.length;
-  $('warn').hidden = stale || !s.ims_down_since || st === 'blind';
-  $('warn').textContent = 'המכ״ם הראשי לא זמין כרגע. הזיהוי ממשיך עם מקור גיבוי, וזמני ההגעה פחות מדויקים.';
+  $('warn').hidden = stale || st === 'blind' || !(s.radar_src === 'rainviewer' || s.ims_down_since);
+  $('warn').textContent = `המכ״ם הראשי לא מתעדכן כרגע. הזיהוי ממשיך עם מכ״ם גיבוי${ETA ? ', וזמני ההגעה פחות מדויקים' : ''}.`;
   $('foot').innerHTML = `נבדק ב-${bdi(at(s.updated))}${s.radar ? ` · תמונת מכ״ם מ-${bdi(at(s.radar))} (${esc(ago(minutesSince(Date.parse(s.radar))))})` : ''}`;
   drawEta();
   drawSky();

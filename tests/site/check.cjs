@@ -46,7 +46,8 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
           ok(`${name}: כותרת`, await text(p, '#stateTitle') === title, await text(p, '#stateTitle'));
           must.forEach(x => ok(`${name}: כתוב "${x}"`, hero.includes(x), hero));
           never.forEach(x => ok(`${name}: לא כתוב "${x}"`, !hero.includes(x), hero));
-          ok(`${name}: מפה`, await p.$eval('#mapMsg', x => x.hidden) !== ['blind', 'backup'].includes(name));
+          ok(`${name}: מפה`, await p.$eval('#mapMsg', x => x.hidden) !== ['blind', 'down'].includes(name));
+          ok(`${name}: "חי" רק כשהתמונה חדשה`, (await text(p, '#h-map')).endsWith('חי') !== ['blind', 'backup', 'down'].includes(name), await text(p, '#h-map') + await text(p, '#frameAge'));
           await p.end(name);
         }
       }));

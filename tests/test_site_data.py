@@ -105,14 +105,15 @@ class FilesTests(unittest.TestCase):
             out = storage.write_status(None, {}, st, None, T0)
         self.assertEqual(out["learning"]["applied"]["system"]["m"], 1.16)
         self.assertNotIn("samples", out["learning"])
-        self.assertLess(os.path.getsize(os.path.join(d, "status.json")), 15000)
+        self.assertLess(len(json.dumps(out)), 15000)
+        self.assertEqual(os.listdir(d), ["public.json"])
         new = {}
-        self.assertTrue(learn.restore_from_status(new, os.path.join(d, "learning.json")))
+        self.assertTrue(learn.restore(new, storage.backup(st, T0)))
         self.assertEqual(len(new["learn"]["samples"]), 200)
         self.assertEqual(new["season"], st["season"])
 
     def test_season_file_for_the_site(self):
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "season.json")) as f:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rainbot", "data", "season_seed.json")) as f:
             s = json.load(f)
         self.assertEqual(s["until"], season.SINCE)
         self.assertEqual(sum(e["waves"] for e in s["eras"]), len(s["cards"]))

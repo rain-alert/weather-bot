@@ -93,7 +93,8 @@ def _clock(hhmm, near):
 def replay(tree, rows, status, start="", end="9", messages=()):
     sys.path.insert(0, tree)
     import os
-    os.environ.update(STATE_DIR=tempfile.mkdtemp(), STATUS_DIR=tempfile.mkdtemp(), OUT_DIR=tempfile.mkdtemp(),
+    # LOG_ROWS: מ-5.4 השורה המלאה מודפסת רק כשמבקשים
+    os.environ.update(LOG_ROWS="1", STATE_DIR=tempfile.mkdtemp(), STATUS_DIR=tempfile.mkdtemp(), OUT_DIR=tempfile.mkdtemp(),
                       TELEGRAM_BOT_TOKEN="x", TELEGRAM_CHAT_ID="1", RADAR_PRIMARY="ims")
     import numpy as np
     from rainbot import (alerts, confidence, config, family, feedback, forecast, ims, learn, main, stability, storage,
@@ -171,7 +172,7 @@ def replay(tree, rows, status, start="", end="9", messages=()):
     storage.write_status = storage.save_snapshot = lambda *a, **k: None
     storage.write_overlays = lambda *a, **k: {}         # עד 5.2
     if hasattr(main, "radar_pics"):
-        main.radar_pics.publish = lambda: None          # מ-5.3
+        main.radar_pics.publish = lambda *a: None       # מ-5.3
     if hasattr(alerts, "run_gap"):
         alerts.run_gap = lambda *a, **k: False      # 19-24.12 נשמרה רק כל ריצה שמינית: הפערים לא אמיתיים
     import builtins

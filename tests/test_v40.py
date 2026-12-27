@@ -177,7 +177,7 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(out["radar_src"], "ims")
             self.assertEqual(out["accuracy"]["events"][0]["lead"], 7)
             self.assertEqual(len(out["frames"]["list"]), 4)
-            json.loads(open(os.path.join(d, "status.json")).read())
+            json.loads(open(os.path.join(d, "public.json")).read())
 
 
 class HeavySoonTests(unittest.TestCase):

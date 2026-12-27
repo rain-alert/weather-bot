@@ -65,9 +65,12 @@ def update(originals):
             os.remove(os.path.join(path, f"radar_{t}.png"))
 
 
-def publish():
-    """מעתיק את התמונות לתיקיית הפרסום. מחזיר מה האתר צריך כדי להציג אותן, או None"""
+def publish(now):
+    """מעתיק את התמונות לתיקיית הפרסום. מחזיר מה האתר צריך כדי להציג אותן, או None. גם כשהבוט עבר לגיבוי התמונות
+    האחרונות של השירות נשארות, והאתר כותב מתי הן נמדדו. אחרי MAX_FRAME_AGE_MIN הן יורדות"""
     times = _times(folder())
+    if times and now.timestamp() - times[-1] > config.MAX_FRAME_AGE_MIN * 60:
+        times = []
     os.makedirs(config.STATUS_DIR, exist_ok=True)
     for t in set(_times(config.STATUS_DIR)) - set(times):
         os.remove(os.path.join(config.STATUS_DIR, f"radar_{t}.png"))

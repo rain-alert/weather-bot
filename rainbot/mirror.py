@@ -3,7 +3,9 @@
 הכתיבה נעשית בחוט נפרד, אחרי שההודעה כבר נשלחה, והיא מוגבלת בזמן. כל כשל נבלע: ההתראות לא מחכות למראה אף פעם.
 מה שלא נכתב (רשת, תקלה אצל Google) נשלח שוב בריצה הבאה, בלי כפילויות: מספר ההודעה בטלגרם הוא שם המסמך.
 
-המסמכים: messages/{id} הודעה, photos/{id} התמונה שלה, state/{שם} המצב הנוכחי, rows/{שעה} שורה לכל ניתוח"""
+המסמכים: messages/{id} הודעה, photos/{id} התמונה שלה, state/{שם} המצב הנוכחי והגיבוי של הלמידה, rows/{שעה} שורה לכל
+ניתוח, frames/{משבצת} נתוני המכ"ם של התראות מהשבועיים האחרונים"""
+import gzip
 import html
 import json
 import os
@@ -20,6 +22,7 @@ BATCH = 40          # כמה הודעות ישנות משלימים בריצה �
 ROWS_BACK = 400
 GIVE_UP = 3         # אחרי כמה כשלים ברצף מפסיקים לנסות בריצה הזו (חוץ מהודעות חדשות)
 KEEP_DONE = 600     # יותר מאורך יומן ההודעות של הבוט (storage.TG_KEEP)
+FRAME_SLOTS = 14 * 288      # שבועיים, משבצת לכל 5 דקות
 
 # סוג ההודעה לתצוגה ולסינון, לפי שורת הכותרת שלה. הסדר קובע
 TYPES = [
@@ -176,10 +179,27 @@ class Mirror:
 
     # --- מצב ושורות ---
 
-    def snapshot(self, name, data, now):
-        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
-        if len(text.encode()) < private_store.MAX_DOC:
-            self.put([self.store.write(f"state/{name}", {"json": text, "at": now})], None, name)
+    def restore(self):
+        """הגיבוי האחרון, או None. נקרא רק אחרי שה-cache של GitHub נמחק"""
+        doc = self.store.get("state/backup")
+        return json.loads(gzip.decompress(doc["gz"])) if doc else None
+
+    def frames(self, name, t, path):
+        """נתוני המכ"ם של התראה או של חשד לפספוס, להרצה חוזרת. כל משבצת של 5 דקות נדרסת אחרי שבועיים"""
+        slot = int(t.timestamp() // 300) % FRAME_SLOTS
+        with open(path, "rb") as f:
+            self.put([self.store.write(f"frames/{slot:04d}", {"name": name, "at": t, "data": f.read()})], None, "נתוני מכ\"ם")
+
+    def state(self, docs, saved, now):
+        """מה שהאתר האישי מציג עכשיו, ובאותה כתיבה הגיבוי של כל מה שנלמד. הגיבוי דחוס: עם הזמן הוא גדול ממסמך אחד"""
+        writes = []
+        for name, data in docs.items():
+            text = json.dumps(data, ensure_ascii=False)
+            if len(text.encode()) < private_store.MAX_DOC:
+                writes.append(self.store.write(f"state/{name}", {"json": text, "at": now}))
+        if saved:
+            writes.append(self.store.write("state/backup", {"gz": gzip.compress(json.dumps(saved, ensure_ascii=False).encode()), "at": now}))
+        self.put(writes, None, "המצב")
 
     def rows(self, path):
         """השורות מיומן הריצות שעוד לא נכתבו, מסמך לכל שעה. שורה זהה לא נכתבת פעמיים"""

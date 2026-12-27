@@ -1,12 +1,11 @@
-"""5.0: הגיבוי מלא. מה שמתפרסם ב-status.json מספיק כדי לשחזר את כל מה שנלמד"""
-import json
+"""5.0: הגיבוי מלא: מספיק כדי לשחזר את כל מה שנלמד. 5.4: הוא נשמר רק במסד הפרטי"""
 import os
 import sys
-import tempfile
 import unittest
+from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from rainbot import learn, thresholds  # noqa: E402
+from rainbot import learn, storage, thresholds  # noqa: E402
 
 
 def full_state():
@@ -25,12 +24,8 @@ def full_state():
 
 class Backup(unittest.TestCase):
     def restore(self, learning):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "status.json")
-            with open(path, "w") as f:
-                json.dump({"learning": learning}, f)
-            st = {}
-            self.assertTrue(learn.restore_from_status(st, path))
+        st = {}
+        self.assertTrue(learn.restore(st, {"learning": learning}))
         return st
 
     def test_round_trip_keeps_everything(self):
@@ -50,6 +45,13 @@ class Backup(unittest.TestCase):
 
     def test_nothing_learned(self):
         self.assertIsNone(learn.public({}))
+        self.assertIsNone(storage.backup({}, datetime(2026, 12, 28)))     # מצב ריק לא דורס גיבוי קיים
+
+    def test_never_overwrites_what_was_learned(self):
+        st = full_state()
+        self.assertFalse(learn.restore(st, {"learning": {"params": {"system": {}}}}))
+        for bad in (None, {}, {"learning": None}, {"learning": {}}, []):
+            self.assertFalse(learn.restore({}, bad))
 
 
 if __name__ == "__main__":

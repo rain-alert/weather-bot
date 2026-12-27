@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write   # לפרסום status.json לענף status
+  contents: write   # לפרסום public.json לענף status
 
 jobs:
   run-weather-bot:
@@ -45,13 +45,6 @@ jobs:
           key: rain-state-${{ github.run_id }}
           restore-keys: rain-state-
 
-      # 3.2: גיבוי הלמידה שפורסם (אם ה-cache נמחק, הבוט משחזר ממנו את מה שלמד). 5.0: learning.json, ואם עוד אין
-      # כזה: status.json של 4.2
-      - name: Restore learning backup
-        run: |
-          mkdir -p state
-          git fetch -q --depth=1 origin status && (git show FETCH_HEAD:learning.json || git show FETCH_HEAD:status.json) > state/published_status.json || true
-
       - name: Run bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -59,29 +52,20 @@ jobs:
           IMS_TOKEN: ${{ secrets.IMS_TOKEN }}   # אופציונלי: מד הגשם בבית דגן. בלי הסוד הבוט עובד כרגיל
           FAMILY_CSV_URL: ${{ secrets.FAMILY_CSV_URL }}   # אופציונלי: דיווחי המשפחה (docs/report.html)
           FAMILY_CODES: ${{ secrets.FAMILY_CODES }}
-          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}   # אופציונלי: האתר האישי (rainbot/mirror.py)
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}   # האתר האישי, והגיבוי של מה שנלמד (rainbot/mirror.py)
           STATE_DIR: state
           PYTHONUNBUFFERED: '1'   # 3.3: הלוג מופיע מיד, לא רק בסוף הריצה
-          STATUS_PUBLISH: '1'   # במצב סערה: עדכון הדשבורד אחרי כל פריים
+          STATUS_PUBLISH: '1'   # במצב סערה: עדכון האתר הציבורי אחרי כל פריים
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python bot.py ${{ inputs.test_telegram && '--test-telegram' || '--storm 4' }}
 
-      # פרסום המצב לדשבורד: ענף status עם commit יחיד שנדרס בכל ריצה (בלי היסטוריה מתנפחת)
+      # מה שהאתר הציבורי מציג: ענף status עם commit יחיד שנדרס בכל ריצה (בלי היסטוריה מתנפחת)
       - name: Publish status
-        if: ${{ always() && hashFiles('status/status.json') != '' }}
+        if: ${{ always() && hashFiles('status/public.json') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish_status.sh
-
-      # תמונות ונתוני מכ"ם (npz, להרצה חוזרת) של התראות ושל חשד לפספוס. נשמרים 14 יום
-      - name: Upload radar images
-        if: ${{ always() && hashFiles('out/*') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: radar-${{ github.run_id }}
-          path: out/*
-          retention-days: 14
 
       - name: Save state
         if: always()

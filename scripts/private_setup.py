@@ -16,7 +16,7 @@ from private_bundle import bundle  # noqa: E402
 from rainbot.private_store import Store  # noqa: E402
 
 RULES = os.path.join(HERE, "..", "private", "firestore.rules")
-SEEDS = {"season_seed": "docs/season.json", "memory_seed": "docs/memory_seed.json"}      # ההיסטוריה עד 26.12
+SEEDS = ("season_seed", "memory_seed")      # ההיסטוריה עד 26.12, מ-rainbot/data
 HOST = "https://firebasehosting.googleapis.com/v1beta1"
 # הדפדפן מריץ רק קוד מהאתר עצמו ומדבר רק עם Google. הדף לא מופיע במנועי חיפוש ולא נפתח בתוך אתר אחר
 CSP = ("default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; "
@@ -125,31 +125,9 @@ def deploy_site(s):
 def upload_seeds(s):
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
-    s.commit([s.write(f"state/{k}", {"json": open(os.path.join(HERE, "..", p), encoding="utf-8").read(), "at": now})
-              for k, p in SEEDS.items()], timeout=30)
+    s.commit([s.write(f"state/{k}", {"json": open(os.path.join(HERE, "..", "rainbot", "data", k + ".json"), encoding="utf-8").read(), "at": now})
+              for k in SEEDS], timeout=30)
     say(True, "ההיסטוריה עד 26.12 במסד הפרטי")
-
-
-def import_public(s):
-    """חד פעמי, עד שהבוט כותב בעצמו: ההודעות והמצב שכבר פורסמו בענף status עוברים למסד הפרטי"""
-    from datetime import datetime, timezone
-
-    from rainbot.mirror import Mirror
-    if s.get("state/imported"):
-        return
-    base, now = "https://raw.githubusercontent.com/rain-alert/weather-bot/status/", datetime.now(timezone.utc)
-    got = {n: requests.get(base + n + ".json", timeout=20).json() for n in ("status", "messages", "memory")}
-    m, n = Mirror(s), 0
-    m.snapshot("status", got["status"], now)
-    m.snapshot("memory", got["memory"], now)
-    while True:
-        k = m.catch_up(got["messages"]["messages"])
-        if not k or not m.flush(60) or m.fails:
-            break
-        n += k
-    if not m.fails:
-        s.commit([s.write("state/imported", {"messages": n, "at": now})])
-    say(not m.fails, f"יובאו {n} הודעות שנשלחו בטלגרם עד היום")
 
 
 def main():
@@ -193,7 +171,6 @@ def main():
         s.commit([s.drop(probe)])
         check_access(s, uid)
         upload_seeds(s)
-        import_public(s)
         deploy_site(s)
     except Exception as e:   # noqa: BLE001
         say(False, f"{type(e).__name__} {str(e)[:200]}")

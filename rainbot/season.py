@@ -1,6 +1,6 @@
 """5.0: הסטטיסטיקה של האתר, מהמדד הרשמי (scorecard.py) ולא מספירה נפרדת.
 
-עד 26.12 (כולל) הגלים חושבו מהלוגים ונשמרו ב-docs/season.json. מאז, בכל ריצה המדד רץ על היומיים האחרונים של
+עד 26.12 (כולל) הגלים חושבו מהלוגים ונשמרו ב-rainbot/data/season_seed.json. מאז, בכל ריצה המדד רץ על היומיים האחרונים של
 history.jsonl, והתוצאות נצברות ב-state["season"]. אותן הגדרות בדיוק כמו בדוח של בטא 5.
 
 state["season"] = {"cards": [כרטיס לכל גל], "alerts" / "false" / "repeats" / "cancels" / "wrong" / "messages": [שעות]}
@@ -54,7 +54,7 @@ def update(state, now, rows=None):
 
 
 def public(state):
-    """לאתר: המספרים מאז SINCE, והגלים האחרונים. הגלים שלפני כן ב-docs/season.json"""
+    """לאתר: המספרים מאז SINCE, והגלים האחרונים. הגלים שלפני כן ב-rainbot/data/season_seed.json"""
     sea = state.get("season") or {}
     return {"since": SINCE, "cards": (sea.get("cards") or [])[-40:], "waves": len(sea.get("cards") or []),
             **{k: len(sea.get(k) or []) for k in LISTS}}

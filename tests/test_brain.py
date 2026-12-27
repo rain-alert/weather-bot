@@ -3,7 +3,6 @@ import copy
 import json
 import os
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -87,12 +86,8 @@ class MemoryTests(unittest.TestCase):
 
     def test_restored_from_the_backup(self):
         st = run(rows())
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "learning.json")
-            with open(path, "w") as f:
-                json.dump({"learning": {"params": {"system": {}}}, "mem": st["mem"]}, f)
-            new = {}
-            self.assertTrue(learn.restore_from_status(new, path))
+        new = {}
+        self.assertTrue(learn.restore(new, json.loads(json.dumps({"learning": {"params": {"system": {}}}, "mem": st["mem"]}))))
         self.assertEqual(new["mem"]["events"], json.loads(json.dumps(st["mem"]["events"])))
 
     def test_failure_does_not_stop_the_bot(self):

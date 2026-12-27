@@ -15,7 +15,7 @@ MAX_RETRY_AFTER_S = 15
 LAST = {}
 
 # 4.1: ההודעות שנשלחו בפועל לצ'אט (ok / maybe), כדי שהאתר יציג בדיוק את מה שכתוב בטלגרם.
-# storage.merge_tg_log מעביר אותן ל-state["tg_log"] ול-messages.json. לא משפיע על השליחה עצמה
+# storage.merge_tg_log מעביר אותן ל-state["tg_log"]. לא משפיע על השליחה עצמה
 LOG = []
 LOG_MAX = 300
 

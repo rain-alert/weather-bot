@@ -1,8 +1,6 @@
 """בדיקות למערכת הלמידה (3.2-beta). בלי רשת"""
-import json
 import os
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta
 
@@ -107,19 +105,15 @@ class LearnTests(unittest.TestCase):
         learn.mark_reported(st)
         self.assertEqual(learn.summary_lines(st), [])
 
-    def test_restore_from_status(self):
+    def test_restore(self):
         st = {}
         for d in range(6):
             run_event(st, T + timedelta(days=d), 50, 70)
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "s.json")
-            with open(path, "w") as f:
-                json.dump({"learning": learn.public(st)}, f)
-            fresh = {}
-            self.assertTrue(learn.restore_from_status(fresh, path))
-            self.assertEqual(learn.params(fresh), learn.params(st))
-            self.assertFalse(learn.restore_from_status(fresh, path))   # כבר יש: לא דורסים
-            self.assertFalse(learn.restore_from_status({}, os.path.join(d, "missing.json")))
+        saved, fresh = {"learning": learn.public(st)}, {}
+        self.assertTrue(learn.restore(fresh, saved))
+        self.assertEqual(learn.params(fresh), learn.params(st))
+        self.assertFalse(learn.restore(fresh, saved))   # כבר יש: לא דורסים
+        self.assertFalse(learn.restore({}, None))
 
 
 if __name__ == "__main__":

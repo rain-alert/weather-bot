@@ -82,6 +82,8 @@ const Maps = (() => {
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 
   let frames = [], layers = [], now = 0, timer = null, shown = '';
+  // "חי" רק כשהתמונה האחרונה באמת חדשה. כשהשירות מפסיק לפרסם, האחרונות נשארות עם השעה שלהן
+  const live = on => { $('h-map').dataset.live = on; $('h-map').lastChild.textContent = on ? 'מכ״ם גשם חי' : 'מכ״ם גשם'; };
   function show(i) {
     if (!frames.length) return;
     now = i;
@@ -91,12 +93,13 @@ const Maps = (() => {
     $('sl').setAttribute('aria-valuetext', `תמונה ${i + 1} מתוך ${frames.length}, שעה ${t}`);
     $('mt').innerHTML = bdi(t);
     $('frameAge').textContent = `${i === frames.length - 1 ? 'נמדד ' + t + ' · ' : ''}${ago(minutesSince(d))}`;
+    live(minutesSince(frames[frames.length - 1].t * 1000) <= 25);
   }
-  function clear() { layers.forEach(l => map.removeLayer(l)); frames = []; layers = []; shown = ''; $('frameAge').textContent = ''; $('mt').innerHTML = bdi('--:--'); }
-  // תמונות המכ"ם שהבוט ניתח, עם שעת המדידה של כל אחת
+  function clear() { layers.forEach(l => map.removeLayer(l)); frames = []; layers = []; shown = ''; $('frameAge').textContent = ''; $('mt').innerHTML = bdi('--:--'); live(false); }
+  // תמונות השירות המטאורולוגי, עם שעת המדידה של כל אחת
   window.drawRadar = s => {
     const f = s.frames, blind = s.now && s.now.state === 'blind';
-    if (!f || !Array.isArray(f.list) || !f.list.length || !f.bounds || s.radar_src === 'rainviewer' || blind) {
+    if (!f || !Array.isArray(f.list) || !f.list.length || !f.bounds || blind) {
       clear();
       message('תמונת המכ״ם של השירות המטאורולוגי לא זמינה כרגע. המפה תחזור לבד.');
       return;

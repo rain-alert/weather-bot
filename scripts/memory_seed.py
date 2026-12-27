@@ -1,4 +1,4 @@
-"""5.1: יוצר את הזיכרון של מה שהיה לפני 5.1 (docs/memory_seed.json ו-rainbot/data/examples.json), ובודק את הלמידה
+"""5.1: יוצר את הזיכרון של מה שהיה לפני 5.1 (rainbot/data/memory_seed.json ו-rainbot/data/examples.json), ובודק את הלמידה
 על ההיסטוריה לפי סדר הזמן: בכל רגע היא יודעת רק מה שכבר קרה.
 
     python scripts/memory_seed.py            יוצר את הקבצים
@@ -50,7 +50,7 @@ def main():
         return
     events, groups = memory.build(rows, reports, end, start)
     print(len(events), "אירועים", Counter(e["c"] for e in events), len(groups), "קבוצות", sum(len(g["ex"]) for g in groups), "דוגמאות")
-    dump(os.path.join(HERE, "..", "docs", "memory_seed.json"), {"until": SINCE, "events": events})
+    dump(os.path.join(HERE, "..", "rainbot", "data", "memory_seed.json"), {"until": SINCE, "events": events})
     dump(memory.SEED_EXAMPLES, {"until": SINCE, "groups": [g["ex"] for g in groups]})
 
 

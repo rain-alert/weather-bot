@@ -14,8 +14,8 @@ import requests
 from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror,
                radar_pics, season, shadow, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
-from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
-                     STALE_ALERT_MIN, STATE_DIR, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
+from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, LOG_ROWS, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
+                     STALE_ALERT_MIN, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
                      STORM_POLL_S, STORM_RADIUS_KM, STORM_TAIL_MIN, SUSPICIOUS_MIN_CELLS, TZ, VERSION)
 from .radar import XX, YY, fetch_frames_index, load_fields
 from .render import render_png
@@ -119,8 +119,8 @@ def run(dry_run=False, png=None, save_frames=None):
 
     now = datetime.now(TZ)
     state = storage.load_state()
-    if learn.restore_from_status(state, os.path.join(STATE_DIR, "published_status.json")):
-        print("הלמידה שוחזרה מ-status.json")
+    if not dry_run and learn.missing(state) and learn.restore(state, mirror.safe("restore")):
+        print("הלמידה שוחזרה מהמסד הפרטי")
     mirror.safe("catch_up", state.get("tg_log", []))
     fb = None if dry_run else read_reports(state, now)
     d = collect(state, now, dry_run)
@@ -138,7 +138,7 @@ def run(dry_run=False, png=None, save_frames=None):
         # 4.1.1: המכ"ם החזיר פריים ישן מזה שכבר נותח (7.12 13:32: 13:15 אחרי 13:20). לא מנתחים אחורה בזמן
         summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar": radar_iso, "hold": "old_frame",
                    "last": state.get("last_radar")}
-        print(json.dumps(summary, ensure_ascii=False))
+        log_row(summary, dry_run)
         if not dry_run:
             storage.save_state(state)
             storage.append_history(summary)
@@ -163,21 +163,26 @@ def run(dry_run=False, png=None, save_frames=None):
     extra_messages(state, res, d, now, act["sent"], out)
     save_pictures(res, d, act, png, save_frames, dry_run)
     summary = summary_row(state, res, d, now, act, live_act, learned, fb, out)
-    print(json.dumps(summary, ensure_ascii=False))
+    log_row(summary, dry_run)
     if not dry_run:
         publish(state, res, d, now, act, summary)
     return 0
 
 
+def log_row(row, full):
+    """5.4: השורה המלאה של כל ניתוח נשמרת במצב ובמסד הפרטי. הלוג של GitHub פתוח לכל אחד, ולכן בו רק שהריצה עברה"""
+    if full or LOG_ROWS:
+        print(json.dumps(row, ensure_ascii=False))
+    else:
+        print(f"{row['v']} {row['t'][11:16]}: " + (f"נבדקה תמונת מכ\"ם מ-{row['radar'][11:16]}" if row.get("radar") else "אין מכ\"ם"))
+
+
 def read_reports(state, now):
-    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ולחיצות המשפחה (30.11). בלוג רק התוצאות, בלי קודים"""
+    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ולחיצות המשפחה (30.11), בלי קודים"""
     alert_times = lambda: [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
     fb = feedback.poll(state, now, alert_times())
-    if fb:
-        print(f"דיווחים מטלגרם: {fb}")
     fam = family.poll(state, now, alert_times())
     if fam:
-        print(f"דיווחי משפחה: {fam}")
         fb = (fb or []) + [("family", x) for x in fam]
     if fb:
         # 2.12: דיווח "גשם" שהגיע באיחור מוחק מקרה "התראת שווא" של אותו זמן מלמידת הספים
@@ -216,18 +221,18 @@ def no_radar(state, now, d, out, health, dry_run):
         alerts.mark_health(state, "down", sent in DELIVERED)
     summary = {"v": VERSION, "t": now.isoformat(timespec="seconds"), "radar_err": d["err"],
                "fc_prob": (d["fsum"] or {}).get("prob"), "ims_mm": (d["gauge"] or {}).get("mm"), "extra": out.sent}
-    print(json.dumps(summary, ensure_ascii=False))
+    log_row(summary, dry_run)
     if not dry_run:
         storage.save_state(state)
         storage.append_history(summary)
-        to_private(storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
-                                        sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges"))), now)
+        to_private(state, storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
+                                               sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges"))), now)
     return 0
 
 
-def to_private(status, now):
-    """5.2: המצב המלא והשורה של הניתוח, לאתר הפרטי"""
-    mirror.safe("snapshot", "status", status, now)
+def to_private(state, status, now):
+    """5.2: המצב המלא והשורה של הניתוח, לאתר הפרטי. 5.4: גם מה שנלמד, והגיבוי שממנו משחזרים"""
+    mirror.safe("state", {"status": status, "memory": memory.public(state, now)}, storage.backup(state, now), now)
     mirror.safe("rows", HISTORY_FILE)
 
 
@@ -360,7 +365,9 @@ def save_pictures(res, d, act, png, save_frames, dry_run):
         base = f"{'alert' if sent else 'suspicious'}_{d['time']:%Y%m%d_%H%M}"
         with open(os.path.join(OUT_DIR, base + ".png"), "wb") as f:
             f.write(act["png"] or render_png(raw, res, d["time"]))
-        storage.save_snapshot(os.path.join(OUT_DIR, base + ".npz"), d["fields"], d["times"], meta)
+        path = os.path.join(OUT_DIR, base + ".npz")
+        storage.save_snapshot(path, d["fields"], d["times"], meta)
+        mirror.safe("frames", base, d["time"], path)
 
 
 def summary_row(state, res, d, now, act, live_act, learned, fb, out):
@@ -432,11 +439,10 @@ def summary_row(state, res, d, now, act, live_act, learned, fb, out):
 def publish(state, res, d, now, act, summary):
     """שומר את המצב, הלוג, ומה שהאתר מציג"""
     radar_time, radar_iso = d["time"], d["iso"]
-    try:      # 5.3: תמונות המכ"ם לאתר. רק של השירות המטאורולוגי, ורק כשהניתוח באמת נעשה עליהן
+    try:      # 5.3: תמונות המכ"ם לאתר. רק של השירות המטאורולוגי, גם כשהניתוח נעשה על הגיבוי (5.4)
         state["_frames_pub"] = None
         radar_pics.update(ims_radar.ORIGINALS)
-        if RADAR_INFO.get("src") == "ims":
-            state["_frames_pub"] = radar_pics.publish()
+        state["_frames_pub"] = radar_pics.publish(now)
     except (OSError, ValueError) as e:
         print(f"תמונות המכ\"ם לאתר לא נשמרו: {type(e).__name__}")
     virtual = act["hold"] if act["hold"] in ("user_rain", "same_wave") else False
@@ -458,9 +464,9 @@ def publish(state, res, d, now, act, summary):
     for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
         telegram.send_telegram(messages.learned_message(what, kind))
     storage.save_state(state)
-    to_private(storage.write_status(res, summary, state, radar_time, now,
-                                    sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")),
-                                    alerts.qualifies(res)), now)
+    to_private(state, storage.write_status(res, summary, state, radar_time, now,
+                                           sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")),
+                                           alerts.qualifies(res)), now)
 
 
 def system_notices(state, out, now, radar_ok):

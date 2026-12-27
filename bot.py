@@ -12,7 +12,7 @@
   messages.py  נוסחי ההודעות
   telegram.py  שליחה לטלגרם
   render.py    תמונת המכ"ם
-  storage.py   מצב, לוג, status.json, שמירת נתוני מכ"ם
+  storage.py   מצב, לוג, הקובץ לאתר הציבורי, שמירת נתוני מכ"ם
   replay.py    הרצה חוזרת על אירועים שמורים
   main.py      ריצה אחת מקצה לקצה
 

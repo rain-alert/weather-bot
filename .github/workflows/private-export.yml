@@ -1,0 +1,42 @@
+name: Private data export
+
+# נתונים מהמסד הפרטי לניתוח, מוצפנים למפתח של מי שביקש (scripts/private_export.py). אחרי שמורידים, מוחקים את הענף export
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: 'המפתח הציבורי של מי שמבקש (private_export.py key)'
+        required: true
+      start:
+        description: 'מתאריך (2026-12-28)'
+        required: true
+      end:
+        description: 'עד תאריך, כולל'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q -r requirements.txt -r requirements-private.txt
+      - env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+          EXPORT_KEY: ${{ inputs.key }}
+          FROM: ${{ inputs.start }}
+          TO: ${{ inputs.end }}
+        run: python scripts/private_export.py pack "$FROM" "$TO"
+      - name: Publish the encrypted file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd export && git init -q -b export && git add data.bin
+          git -c user.name=rain-bot -c user.email=rain-bot@users.noreply.github.com commit -q -m "encrypted export"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" export

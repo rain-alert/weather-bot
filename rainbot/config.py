@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "5.3-beta"
+VERSION = "5.4-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -12,7 +12,7 @@ TZ = ZoneInfo("Asia/Jerusalem")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 STATE_DIR = os.environ.get("STATE_DIR", "state")
-STATUS_DIR = os.environ.get("STATUS_DIR", "status")   # status.json לדשבורד
+STATUS_DIR = os.environ.get("STATUS_DIR", "status")   # מה שמתפרסם לאתר הציבורי
 OUT_DIR = os.environ.get("OUT_DIR", "out")   # תמונות ונתוני מכ"ם של התראה / חשד לפספוס (artifact)
 STATE_FILE = os.path.join(STATE_DIR, "state.json")
 HISTORY_FILE = os.path.join(STATE_DIR, "history.jsonl")
@@ -224,6 +224,7 @@ STORM_POLL_S = 45
 STORM_MIN_RUN_GAP_S = 90     # לא יותר מניתוח אחד כל 90 שניות (גם כשהפריים החדש לא נטען)
 STORM_TAIL_MIN = 0.75        # 3.3: לא מתחילים ניתוח חדש פחות מ-45 שניות לפני סוף התקציב (תקציב 4 דקות)
 STATUS_PUBLISH = os.environ.get("STATUS_PUBLISH") == "1"   # פרסום הדשבורד אחרי כל פריים (ב-workflow)
+LOG_ROWS = os.environ.get("LOG_ROWS") == "1"   # 5.4: השורה המלאה של כל ניתוח בלוג (הרצה חוזרת). בבוט החי היא נשמרת רק במסד הפרטי
 
 # 3.2: הודעה חיה. אחרי התראה מוקדמת / מיידית, אותה הודעה מתעדכנת בכל פריים חדש (בלי צלצול).
 # מגיע הגשם -> התראת "כעת" רגילה (עם צלצול). שני פריימים ברצף בלי גשם בדרך -> ההודעה מתעדכנת
