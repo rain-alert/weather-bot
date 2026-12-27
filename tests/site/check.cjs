@@ -141,8 +141,11 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
     async forecastView() {
       const p = await open('#forecast', {phone: false});
       ok('7 ימים', (await p.$$('.day')).length === 7);
+      const odd = await p.$$eval('.day', x => x.map(y => (y.textContent.match(/התחזית הרשמית: (.*)/) || [])[1] || ''));
+      ok('כשהתחזית הרשמית אומרת אחרת זה כתוב, ורק אז', odd.join('|') === '||||גשם קל||', odd.join('|'));
       await p.click('.day:nth-child(2) > button');
       ok('יום נפתח', (await p.$$('.day[data-open=true] .hours .h')).length === 24 && (await text(p, '.day[data-open=true]')).includes('06:00 עד 18:00'));
+      ok('התחזית הרשמית בפירוט היום', /התחזית הרשמית\s*גשום/.test(await text(p, '.day[data-open=true] .dfacts')), await text(p, '.day[data-open=true] .dfacts'));
       const cells = await p.$$eval('#fcOut .cmp tbody tr', x => x.map(r => [...r.cells].slice(1).map(c => c.textContent)));
       ok('טבלת המודלים', cells.length === 10 && cells.every(r => +r[1] > 0) && cells[0][2] === '0' && +cells[1][2] === 3, JSON.stringify(cells.slice(0, 2)));
       ok('מודל שלא מגיע רחוק', cells[1][6] === '-' && cells[0][6] === '0');
