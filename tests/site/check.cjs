@@ -87,6 +87,9 @@ const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim())
       const url = p.url(), said = await text(p, '.verdict');
       await p.reload(); await p.waitForSelector('.verdict');
       ok('הכתובת שומרת את השאלה', p.url() === url && await text(p, '.verdict') === said, p.url());
+      await p.click('#askDays .pick:nth-child(4)'); await p.click('[data-h=all]');
+      ok('טפטוף אצל שלושה מודלים: לא צפוי', await text(p, '.vt') === 'לא צפוי גשם' && /הסכמה בין המודלים\s*נמוכה\s*אי-ודאות בתשובה\s*נמוכה/.test(await text(p, '.verdict .facts')), await text(p, '.verdict .facts'));
+      ok('ומוסבר למה', (await text(p, '.trust')).includes('3 מתוך 10 מראים גשם, פחות ממ״מ אחד.') && (await text(p, '.trust')).includes('כמעט תמיד נשאר יבש'), await text(p, '.trust'));
       await p.click('#askDays .pick:nth-child(5)'); await p.click('[data-h=all]');
       ok('יום יבש', await text(p, '.vt') === 'לא צפוי גשם');
       await p.click('#v-ask [data-place]'); await p.fill('#placeQ', 'תל אביב'); await p.click('#placeRes button');

@@ -236,13 +236,14 @@ def main():
         return
     now = dt.datetime.now(UTC)
     d = json.loads((store.get('state/verify') or {}).get('json') or '{}')
-    old = reorder(d.get('rows', []), d.get('order', []))
-    rows = run(old, a.days, now, minutes=a.minutes)
+    cal = Calib().id
+    old = reorder(d.get('rows', []), d.get('order', [])) if d.get('cal') == cal else []        # הנוסחה השתנתה: בודקים הכול מחדש
+    rows = run(old, a.days if len(old) >= 60 else 95, now, minutes=a.minutes)                     # חסר הרבה: משלימים את העונה, 4 דקות בכל ריצה
     if rows and rows != old:
         d = {'made': int(now.timestamp()), 'order': list(MODELS), 'names': [x['name'] for x in MODELS.values()], 'about': [x['about'] for x in MODELS.values()],
-             'learned': LEARNED, 'bins': BINS, 'rows': rows}
+             'learned': LEARNED, 'cal': cal, 'bins': BINS, 'rows': rows}
         store.commit([store.write('state/verify', {'json': json.dumps(d, ensure_ascii=False, separators=(',', ':')), 'at': now})], timeout=30)
-    if rows:
+    if len(rows) >= 30:                     # סיכום של כמה ימים בודדים מטעה. עד אז נשאר הסיכום הקודם
         write_json(os.path.join(a.out, 'proof.json'), summary(rows[-92:]))
 
 

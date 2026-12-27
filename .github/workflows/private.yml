@@ -24,3 +24,8 @@ jobs:
         env:
           FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
         run: python scripts/private_setup.py
+      - name: The real site opens in a browser, and shows nothing before sign-in
+        run: |
+          npm i --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+          node private/test/live.cjs

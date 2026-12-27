@@ -197,6 +197,14 @@ class BuildTest(unittest.TestCase):
         later = self.now + dt.timedelta(minutes=20)
         self.assertTrue(B.build(self.out("b"), last=self.out(), now=later, source=s, log=quiet) is None)
         self.assertFalse(os.path.exists(self.out("b")))
+        path = os.path.join(self.out(), "index.json")               # הנוסחה השתנתה: בונים שוב גם בלי ריצות חדשות
+        with open(path, encoding="utf-8") as f:
+            ix = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(ix, formula="אחרת"), f)
+        self.assertEqual(B.build(self.out("f"), last=self.out(), now=later, source=s, log=quiet)["formula"], ix["formula"])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(ix, f)
         s.newest = utc(2026, 12, 26, 18)
         self.assertIsNotNone(B.build(self.out("c"), last=self.out(), now=later, source=s, log=quiet))
         s.newest = utc(2026, 12, 26, 12)                            # אחרי חצות בונים מחדש גם בלי ריצה חדשה
@@ -282,7 +290,7 @@ class VerifyTest(unittest.TestCase):
         r, n = rows[0], len(verify.STATIONS)
         self.assertEqual((r["d"], r["mm"]), ("2026-12-25", [12, 12, 12, 3]))
         self.assertEqual(r["site"]["1"]["ans"][0], n)               # "צפוי" בבוקר, וירד
-        self.assertEqual(r["site"]["1"]["ans"][5], n)               # "לא צפוי" בערב, ויבש
+        self.assertEqual(r["site"]["1"]["ans"][5], 3 * n)           # "לא צפוי" בשאר היום, ויבש
         self.assertEqual(sum(r["site"]["1"]["ans"]), 4 * n)
         self.assertEqual(r["models"]["3"][0], [n, 0, 0, 3 * n, 12.0 * n, 12.0 * n, 0])
         self.assertEqual(sum(x[0][0] for x in r["area"].values()), n)

@@ -34,10 +34,12 @@ https://rain-private.web.app. אתר נפרד מהאתר הציבורי, לבע�
 
 1. `python scripts/private_export.py key` יוצר מפתח במחשב שלכם ומדפיס את החלק הציבורי שלו.
 2. מפעילים את [Private data export](../.github/workflows/private-export.yml) עם החלק הציבורי ועם התאריכים.
-3. מורידים את `data.bin` מהענף `export`, מוחקים את הענף, ופותחים: `python scripts/private_export.py open data.bin out.json`.
+3. מורידים את `data.bin` מהענף `export` ופותחים: `python scripts/private_export.py open data.bin out.json`. ההפעלה הבאה דורסת את הקובץ, ואפשר גם למחוק את הענף.
 
 ## העלאה והרשאות
 
-[private.yml](../.github/workflows/private.yml) מריץ את `scripts/private_setup.py`: מפרסם את הכללים, בודק שבלי כניסה קריאה וכתיבה נחסמות (403), ומעלה את האתר. בדיקה מקומית עם אמולטור: הכללים מוחלפים בקוד בדיקה, והדף מקבל `window.EMULATOR`.
+[private.yml](../.github/workflows/private.yml) מריץ את `scripts/private_setup.py`: מפרסם את הכללים, בודק שבלי כניסה קריאה וכתיבה נחסמות (403), ומעלה את האתר. אחר כך `private/test/live.cjs` פותח את האתר האמיתי בדפדפן, ומוודא שמי שלא נכנס רואה רק את דף הכניסה ושהכפתור מגיע ל-Google.
+
+לפני כל שינוי: `private/test` מריץ את הכללים ואת האתר עצמו בדפדפן מול אמולטור מקומי, עם הודעות שהקוד של הבוט כתב ([private-tests.yml](../.github/workflows/private-tests.yml)).
 
 חזרה לאחור: מוחקים את הסוד `FIREBASE_KEY`. הבוט ממשיך לעבוד בלי האתר האישי.
