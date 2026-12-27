@@ -14,6 +14,7 @@ const server = http.createServer((q, r) => {
 });
 
 let bad = 0, good = 0;
+const ASKED = new Set();                                    // כל שרת חיצוני שהדף פנה אליו, בכל הבדיקות יחד
 const ok = (name, v, info = '') => { if (v) good++; else { bad++; console.log('✗', name, info); } };
 const text = (p, s) => p.textContent(s).then(t => t.replace(/\s+/g, ' ').trim());
 const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim());          // רק מה שמוצג
@@ -30,7 +31,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
     p.data = DATA[key];
     await p.clock.install({time: now});
     await p.addInitScript(`window.DATA_BASE = '/data/${key}/'`);
-    await p.route(u => !u.href.startsWith(base) && !u.href.startsWith('data:') && !u.href.startsWith('blob:'), r => meteo && r.request().url().includes('open-meteo.com') ? r.fulfill({json: meteo(new URL(r.request().url()))}) : r.abort());
+    await p.route(u => !u.href.startsWith(base) && !u.href.startsWith('data:') && !u.href.startsWith('blob:'), r => { const u = new URL(r.request().url()); ASKED.add(u.host); return meteo && u.host === 'api.open-meteo.com' ? r.fulfill({json: meteo(u)}) : r.abort(); });
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && (m.location().url || base).startsWith(base) && !(missing && m.text().includes('404'))) errs.push(m.text()); });
     await p.goto(base + hash);
@@ -225,12 +226,28 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
         ok(`${h}: עד ${most} מילים`, n <= most, n);
         ok(`${h}: בלי אזהרות, בלי מרחק הגשם ובלי הסברים`, !/אזהר|כמה קרוב|איך זה עובד|ק״מ/.test(await p.textContent('main')), t.slice(0, 200));
       }
+      await p.end('מעט מילים');
+    },
+    // מה שהרישיונות דורשים, וההבהרה שתחזית יכולה לטעות. הפירוט: notes/ARCHITECTURE.md, "מה חייב להישאר כתוב"
+    async credits() {
+      const p = await open(''), foot = await seen(p, 'footer');
+      ok('תחתית: המקורות, והשירות אינו אחראי ואינו צד לפרסום', /השירות המטאורולוגי הישראלי \(אינו אחראי למידע ואינו צד לפרסומו\).*Open-Meteo/.test(foot), foot);
+      ok('תחתית: ייתכנו טעויות', foot.includes('לא רשמי. ייתכנו טעויות, והשימוש באחריותך'), foot);
       await p.click('#about');
-      ok('אודות: המקורות', /השירות המטאורולוגי הישראלי.*Open-Meteo.*OpenStreetMap/.test(await seen(p, '#aboutDlg')), await seen(p, '#aboutDlg'));
+      const t = await seen(p, '#aboutDlg'), links = await p.$$eval('#aboutDlg a', x => x.map(a => a.href));
+      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'לא אוסף מידע', 'כתובת IP', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
+      for (const x of ['https://ims.gov.il', 'https://www.oref.org.il', 'https://www.rainviewer.com', 'https://open-meteo.com', 'licenses/by/4.0', 'licenses/by-sa/4.0', 'https://openfreemap.org', 'https://openmaptiles.org', 'https://www.openstreetmap.org/copyright', 'pikud-haoref-api', 'LICENSE']) ok(`אודות: קישור ל-${x}`, links.some(l => l.includes(x)), links.join(' '));
+      ok('אודות: קובץ הרישיון קיים', (await p.request.get(links.find(l => l.endsWith('.LICENSE')))).ok());
       await p.click('#aboutDlg [data-close]');
       ok('אודות: נסגר', !(await p.isVisible('#aboutDlg')));
-      ok('תחתית: מקור ואחריות', /השירות המטאורולוגי אינו אחראי/.test(await seen(p, 'footer')));
-      await p.end('מעט מילים');
+      for (const f of ['index.html', 'map.js']) ok(`המפה: הקרדיט המלא ב-${f}`, /openmaptiles\.org" rel="noopener">© OpenMapTiles<\/a> <a href="https:\/\/www\.openstreetmap\.org\/copyright" rel="noopener">© OpenStreetMap/.test(fs.readFileSync(path.join(DOCS, f), 'utf8')));
+      // בלי שרת המפות: קו החוף של האתר עצמו, ובשום מקרה לא מפה של חברה אחרת
+      await p.waitForSelector('.cityname');
+      ok('מפת הגיבוי: יבשה, ערים ומכ״ם', (await p.$$('#map .leaflet-land-pane path')).length === 1 && (await p.$$('#map .cityname')).length === 6 && (await p.$$('.radarimg')).length === 13);
+      ok('מפת הגיבוי: הקרדיט שלה', /השירות המטאורולוגי · Natural Earth/.test(await seen(p, '#mapSrc')), await seen(p, '#mapSrc'));
+      await p.evaluate(() => { location.hash = 'cities'; }); await p.waitForSelector('#cityMap .cityname');
+      ok('ערים: הקרדיט של מפת הגיבוי', (await seen(p, '#citySrc')) === 'Natural Earth' && (await p.$$('#cityMap .cdot')).length === 4, await seen(p, '#citySrc'));
+      await p.end('קרדיטים');
     },
     async oldForecast() {                                    // המנוע לא התעדכן: עוברים לקריאה ישירה, ואם גם היא נכשלת אומרים שהתחזית ישנה
       const now = Date.now(), old = {status: {'public.json': states(now).quiet[0]}, forecast: forecast(now, {ageH: 20})}, f = forecast(now), mine = f['p/58.json'];
@@ -288,6 +305,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
   };
   const only = process.argv.slice(2), t0 = Date.now();
   await Promise.all(Object.entries(tests).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => f().catch(e => { bad++; console.log('✗', k, e.message.split('\n').slice(0, 24).join(' | ')); })));
+  ok('הדף פונה רק לחברות שכתובות ב"פרטיות"', [...ASKED].every(h => ['tiles.openfreemap.org', 'api.open-meteo.com'].includes(h)), [...ASKED].join());
   console.log(`${good} בדיקות עברו, ${bad} נכשלו, ${Math.round((Date.now() - t0) / 1000)} שניות`);
   await browser.close(); server.close();
   process.exit(bad ? 1 : 0);

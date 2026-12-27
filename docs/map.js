@@ -30,19 +30,25 @@ const Maps = (() => {
     // רקע מתחת לגשם, ושמות מעליו
     return {ground: {...st, layers: st.layers.filter(l => l.type !== 'symbol')}, names: {...st, layers: st.layers.filter(l => l.type === 'symbol')}};
   }
-  const E = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_';
-  function plain(map) {              // אם המפה הווקטורית לא נטענה: רקע אפור פשוט
-    const url = k => `${E}${isDark() ? 'Dark' : 'Light'}_Gray_${k}/MapServer/tile/{z}/{y}/{x}`;
-    const a = L.tileLayer(url('Base'), {maxZoom: 19, maxNativeZoom: 16}).addTo(map);
-    addEventListener('themechange', () => a.setUrl(url('Base')));
-    return '© Esri';
+  // הקרדיט שהרישיון של המפה מחייב, עם הקישורים. הוא מוצג מתחת לכל מפה
+  let credit = '<a href="https://openmaptiles.org" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a>';
+  // המפה לא נטענה: קו החוף וכמה ערים מקובץ של האתר עצמו (scripts/land.py), בלי לפנות לשרת מפות אחר
+  async function plain(map) {
+    const {land, cities} = await (await fetch('land.json')).json();
+    map.createPane('land').style.zIndex = 210;                                  // מתחת לתמונות המכ"ם
+    const ground = L.polygon(land.map(x => [x]), {pane: 'land', stroke: false, fillOpacity: 1, interactive: false}).addTo(map);
+    const paint = () => { map.getContainer().style.background = isDark() ? '#0c1420' : '#bfd3f7'; ground.setStyle({fillColor: isDark() ? '#30435c' : '#f6f2ec'}); };
+    cities.forEach(([name, lat, lon, sea]) => L.marker([lat, lon], {pane: 'names', interactive: false, keyboard: false, icon: L.divIcon({className: `cityname${sea ? ' sea' : ''}`, iconSize: null, html: esc(name)})}).addTo(map));
+    paint();
+    addEventListener('themechange', paint);
+    credit = 'Natural Earth';
   }
 
   function create(id, view, zoom, opts) {
     const map = L.map(id, {zoomControl: false, attributionControl: false, minZoom: 6, maxZoom: 11, zoomSnap: .25, keyboard: true, ...opts}).setView(view, zoom);
     L.control.zoom({position: 'topleft', zoomInTitle: 'התקרבות', zoomOutTitle: 'התרחקות', zoomInText: '+', zoomOutText: '−'}).addTo(map);
     map.createPane('names'); map.getPane('names').style.zIndex = 450; map.getPane('names').style.pointerEvents = 'none';
-    map.credit = vector().then(st => {
+    map.ready = vector().then(st => {
       const g = L.maplibreGL({style: st.ground, interactive: false}).addTo(map), n = L.maplibreGL({style: st.names, interactive: false, pane: 'names'}).addTo(map);
       [g, n].forEach(x => { x.getContainer().classList.add('basemap'); x.getContainer().setAttribute('aria-hidden', 'true'); });     // ציור רקע. לקורא מסך יש את התיאור של המפה עצמה
       // בלילה הסגנון הופך את הצבעים. היבשה והים מקבלים צבעים שההיפוך שלהם הוא כחול-לילה, והים כהה מהיבשה: כך רואים היטב את הגשם
@@ -50,11 +56,10 @@ const Maps = (() => {
       const paint = () => { if (back) ml.setPaintProperty(back, 'background-color', isDark() ? '#b4dcff' : '#f8f4f0'); if (sea) ml.setPaintProperty(sea, 'fill-color', isDark() ? '#eef6ff' : 'rgb(158,189,255)'); };
       if (ml.isStyleLoaded()) paint(); else ml.once('styledata', paint);
       addEventListener('themechange', paint);
-      return 'OpenFreeMap © OpenStreetMap';
-    }).catch(e => { console.warn('מפת הרקע לא נטענה', e); return plain(map) + ' © OpenStreetMap'; });
+    }).catch(e => { console.warn('מפת הרקע לא נטענה', e); return plain(map); });
     return map;
   }
-  return {create};
+  return {create, credit: () => credit};
 })();
 
 // ------------------------------------------------------------------ מפת המכ"ם
@@ -76,7 +81,7 @@ const Maps = (() => {
   };
   wide.addTo(map);
   L.marker(at, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
-  map.credit.then(c => { $('mapSrc').innerHTML = `השירות המטאורולוגי · <span lang="en">${c}</span>`; });
+  map.ready.then(() => { $('mapSrc').innerHTML = `<a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> · <span lang="en" dir="ltr">${Maps.credit()}</span>`; });
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 
   let frames = [], layers = [], now = 0, timer = null, shown = '';

@@ -15,7 +15,7 @@
 
 `outlook/` קורא 10 מודלי מזג אוויר, משווה ביניהם ומחשב סיכוי, כמות ושעות של גשם ל-207 מקומות בישראל. הנוסחה נלמדה מתחנות מדידה ונבדקת מולן בכל יום. הוא נפרד לגמרי מהבוט ומההתראות. הפרטים: [notes/FORECAST.md](notes/FORECAST.md).
 
-## האתר הציבורי 7.0
+## האתר הציבורי 7.1
 
 בנוי כמו אפליקציית מזג אוויר בטלפון, עם מעט מאוד מלל. ארבעה עמודים, בסדר הזה: עכשיו, תחזית, ירד גשם?, ערים.
 
@@ -23,6 +23,7 @@
 - הצבע של כל עמוד הוא צבע השמיים ברגע הזה. המפות בהירות ביום וכהות בלילה.
 - המכ"ם קודם לתחזית: כשגשם יורד או מתקרב לגבעת שמואל, זה כתוב גם על התשובה ב"ירד גשם?".
 - הבדיקה בדפדפן (`tests/site/check.cjs`) שומרת על סדר העמודים ועל מספר המילים בכל עמוד.
+- הקרדיטים, תנאי השימוש והפרטיות נמצאים בתחתית ובחלון "אודות". הם תנאי של הרישיונות, והבדיקה שומרת גם עליהם. הרשימה: [notes/ARCHITECTURE.md](notes/ARCHITECTURE.md), "מה חייב להישאר כתוב".
 
 ## מה חדש ב-5.5
 
@@ -151,4 +152,4 @@ python -m unittest discover -s tests -v   # בדיקות, בלי רשת
 
 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (חובה בריצה רגילה), `STATE_DIR`, `STATUS_DIR`, `OUT_DIR`, `IMS_TOKEN`, `IMS_STATION` (אופציונליים), `FORECAST=0` (כיבוי התחזית), `RADAR_PRIMARY` (`rainviewer` / `ims`), `IMS_RADAR=0` (כיבוי המכ"ם הישראלי), `STATUS_PUBLISH=1` (פרסום האתר אחרי כל פריים במצב סערה), `FAMILY_CSV_URL`, `FAMILY_CODES` (דיווחי משפחה, אופציונליים), `FIREBASE_KEY` (האתר האישי והגיבוי), `LOG_ROWS=1` (השורה המלאה של כל ניתוח בלוג).
 
-Weather data by Rain Viewer and the Israel Meteorological Service radar. Forecast by [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
+Radar, observations and official forecast: [Israel Meteorological Service](https://ims.gov.il), which is not responsible for the information here or for its use and is not a party to its publication. Backup radar: [RainViewer](https://www.rainviewer.com). Models: [Open-Meteo](https://open-meteo.com) (CC BY 4.0), including UK Met Office data (© Crown copyright, CC BY-SA 4.0). The computed forecast is available under CC BY-SA 4.0. Map: OpenFreeMap © OpenMapTiles © OpenStreetMap. This is a private, unofficial project: the information may be wrong or late, and any use of it is at your own risk.

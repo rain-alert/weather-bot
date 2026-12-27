@@ -162,6 +162,8 @@ body[data-s=now] .state{font-size:2.2rem;line-height:1.1;padding-block:8px}
 .scale .bar{width:64px;height:7px;border-radius:4px;background:linear-gradient(90deg,#a21caf,#dc2626,#f97316,#facc15,#22c55e,#2f8cff,#9be7ff)}
 .home{background:#e5243b;border:3.5px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(229,36,59,.35),0 4px 10px rgba(4,20,44,.35)}
 .leaflet-container{font-family:inherit}
+.cityname{width:max-content;translate:-50% -50%;font-size:.8rem;font-weight:600;color:var(--pink);text-shadow:0 0 3px var(--paper),0 0 3px var(--paper)}      /* רק במפת הגיבוי */
+.cityname.sea{translate:calc(-100% - 12px) -50%}
 .leaflet-touch .leaflet-bar,.leaflet-bar{border:0;border-radius:14px;overflow:hidden;box-shadow:0 4px 14px -4px rgba(4,20,44,.4)}
 .leaflet-bar a,.leaflet-touch .leaflet-bar a{width:38px;height:38px;line-height:36px;font-size:20px;background:var(--paper);color:var(--pink);border-color:rgba(120,140,165,.3)}
 .leaflet-bar a:hover,.leaflet-bar a:focus{background:var(--paper);color:var(--sea)}
