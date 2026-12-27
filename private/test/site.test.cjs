@@ -10,6 +10,10 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   body: JSON.stringify({rules: {files: [{name: 'firestore.rules', content: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8').replaceAll('__OWNER_UID__', uid)}]}})}).then(r => { if (!r.ok) throw Error('rules ' + r.status); });
 
 (async () => {
+  // כל סיבה שהבוט כותב כשהוא לא שולח מופיעה באתר במילים, ולא בשם שלה בקוד
+  const source = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), said = source('private/site/views.js').match(/HOLD = \{([\s\S]*?)\n\};/)[1];
+  const holds = new Set(['main', 'alerts'].flatMap(f => [...source(`rainbot/${f}.py`).matchAll(/(?:False, |"hold"\] = |"hold": |else \(None, )"([a-z_]+)"(?!:)/g)].map(m => m[1])));
+  ok('לכל סיבה יש מילים', holds.size >= 12 && [...holds].every(k => new RegExp(`\\b${k}: '`).test(said)), [...holds].filter(k => !new RegExp(`\\b${k}: '`).test(said)).join(' ') || holds.size);
   await rules('none');
   const seed = JSON.parse(py('private/test/seed.py', 'fill')), dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'site-')), 'site');
   py('scripts/private_bundle.py', dir);
