@@ -56,7 +56,7 @@ export function state(D) {
     <div><dt>${chip('זיהוי מוקדם')}</dt><dd>מערכת גדולה, 45 עד 90 דקות מהבית. נשלחת רק אחרי יובש ארוך.</dd></div>
     <div><dt>${chip('בדרך', 'early')}</dt><dd>הגעה בעוד 20 עד 45 דקות.</dd></div>
     <div><dt>${chip('קרוב', 'imminent')}</dt><dd>הגעה בעוד פחות מ-20 דקות.</dd></div>
-    <div><dt>${chip('עכשיו', 'now')}</dt><dd>גשם מעל הבית או עד 2.5 ק״מ ממנו.</dd></div></dl></section></div></div>`;
+    <div><dt>${chip('עכשיו', 'now')}</dt><dd>גשם מעל הבית או עד 2.5 ק״מ ממנו.</dd></div></dl></section>${how(D.engine)}</div></div>`;
   return h;
 }
 const LATE = 6;                  // מנוע התחזית מתעדכן כשיש ריצה חדשה של מודל, בדרך כלל כל 1 עד 3 שעות. מעבר לזה: תקלה
@@ -75,16 +75,34 @@ function sources(s, engine) {
   h += li(old == null ? null : old < LATE, 'מנוע התחזית של האתר הציבורי', old == null ? (engine ? 'לא הצלחתי לבדוק' : 'בודק…') : `חישב ${esc(ago(Math.round(old * 60)))} · ${esc(engine.models)} מודלים${engine.ims ? ' ותחזית השירות המטאורולוגי' : ''}`);
   return h;
 }
+// המרחק של הגשם הקרוב ביותר מגבעת שמואל. הזמן מימין לשמאל
 function trend(tr) {
-  const pts = tr.map((p, i) => ({...p, i})).filter(p => p.n15 != null);
+  const pts = tr.map((p, i) => ({i, t: Date.parse(p.t), v: p.n15})).filter(p => p.v != null);
   if (pts.length < 2) return '<p class="none">אין גשם קרוב בשעתיים האחרונות.</p>';
-  const W = 420, H = 150, L = 34, max = Math.ceil(Math.max(40, ...pts.map(p => p.n15)) / 20) * 20, x = i => L + i / (tr.length - 1) * (W - L - 6), y = v => 8 + v / max * (H - 30);
-  const grid = [0, max / 2, max].map(v => `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
-  let d = '', prev = -9;
-  pts.forEach(p => { d += `${p.i === prev + 1 ? 'L' : 'M'}${x(p.i).toFixed(1)} ${y(p.n15).toFixed(1)} `; prev = p.i; });
-  const last = pts[pts.length - 1];
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="מרחק הגשם הקרוב, כעת ${Math.round(last.n15)} קילומטר" style="direction:ltr">${grid}<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5"/><circle cx="${x(last.i)}" cy="${y(last.n15)}" r="4" fill="var(--accent)"/>` +
-    [0, Math.floor(tr.length / 2), tr.length - 1].map(i => `<text class="ax" x="${x(i)}" y="${H - 4}" text-anchor="middle">${esc(at(tr[i].t))}</text>`).join('') + '</svg></div><p class="fc-note">ק״מ מהבית. למעלה = קרוב.</p>';
+  const W = innerWidth < 700 ? 340 : 480, H = innerWidth < 700 ? 200 : 230, R = W - 50, top = Math.ceil(Math.max(40, ...pts.map(p => p.v)) / 20) * 20, t0 = Date.parse(tr[0].t), t1 = Math.max(t0 + 1, Date.parse(tr[tr.length - 1].t));
+  const x = t => +(R - 8 - (t - t0) / (t1 - t0) * (R - 16)).toFixed(1), y = v => +(H - 28 - v / top * (H - 48)).toFixed(1), runs = [], first = pts[0], last = pts[pts.length - 1];
+  const under = pts[Math.max(0, pts.length - 4)].v > last.v && y(last.v) < H - 58;      // כשהגשם מתקרב הקו עובר מעל הנקודה, אז המספר יורד מתחתיה
+  pts.forEach((p, k) => { if (k && pts[k - 1].i === p.i - 1) runs[runs.length - 1].push(p); else runs.push([p]); });
+  const grid = [0, top / 2, top].map(v => `<line x1="0" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text class="ax rt" x="${R + 8}" y="${y(v) + 4}">${v}${v ? '' : ' ק״מ'}</text>`).join('');
+  const times = [t0, (t0 + t1) / 2, t1].map((t, i) => `<text class="ax" x="${x(t)}" y="${H - 6}" text-anchor="${['end', 'middle', 'start'][i]}">${esc(at(t))}</text>`).join(''), curve = r => r.map(p => `${x(p.t)} ${y(p.v)}`).join('L');
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`הגשם הקרוב היה במרחק ${Math.round(first.v)} ק״מ ב-${at(first.t)}, ובמרחק ${Math.round(last.v)} ק״מ ב-${at(last.t)}`)}" style="direction:ltr">${grid}${times}` +
+    runs.map(r => `<path d="M${x(r[0].t)} ${y(0)}L${curve(r)}L${x(r[r.length - 1].t)} ${y(0)}Z" fill="var(--accent)" opacity=".14"/><path d="M${curve(r)}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`).join('') +
+    `<circle cx="${x(last.t)}" cy="${y(last.v)}" r="6.5" fill="var(--accent)" stroke="var(--card)" stroke-width="3"/><text class="rt last" x="${x(last.t) + (under ? 4 : 13)}" y="${y(last.v) + (under ? 26 : -12)}">${Math.round(last.v)} ק״מ</text>` +
+    pts.map(p => `<rect x="${x(p.t) - 10}" y="0" width="20" height="${H - 24}" fill="transparent"><title>${esc(at(p.t))}: ${Math.round(p.v)} ק״מ</title></rect>`).join('') + '</svg></div><p class="fc-note">המרחק של הגשם הקרוב ביותר מגבעת שמואל. ככל שהקו יורד, הגשם מתקרב.</p>';
+}
+// עבר לכאן מהאתר הציבורי ב-27.12, יחד עם גרף המרחק
+function how(engine) {
+  const pr = engine && engine.proof, link = (u, t) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`, share = (a, b) => bdi(Math.round(a / b * 100) + '%'), day = t => bdi(short(new Date(t + 'T12:00:00')));
+  const proof = pr && pr.yes && pr.yes[0] > 100 ? `<p>בבדיקה מ-${day(pr.from)} עד ${day(pr.to)}, בחלונות של 6 שעות ועד 3 ימים מראש: אחרי ״צפוי גשם״ ירד גשם ב-${share(pr.yes[1], pr.yes[0])} מהמקרים, ואחרי ״לא צפוי״ נשאר יבש ב-${share(pr.no[1], pr.no[0])}. ב-${share(pr.maybe[0], pr.yes[0] + pr.maybe[0] + pr.no[0])} מהמקרים התשובה הייתה ״אי-ודאות״.</p>` : '';
+  return `<section class="card info"><h2>איך זה עובד</h2>
+    <details data-o="how-radar"><summary>ההתראה והמכ״ם</summary>
+      <p>כל 5 דקות נבדקת תמונת המכ״ם של השירות המטאורולוגי. כשגשם מתקדם לכיוון גבעת שמואל, יוצאת התראה עם שעת הגעה משוערת.</p>
+      <p>תמונת מכ״ם מתפרסמת כמה דקות אחרי שנמדדה, והחישוב מתחשב בזה. מכ״ם יכול להראות גשם שמתאדה לפני שהוא מגיע לקרקע.</p></details>
+    <details data-o="how-answer"><summary>איך עונים על ״ירד גשם?״</summary>
+      <p>האתר קורא 10 מודלים של מזג אוויר, ובודק מה קרה בעבר כשהם אמרו דבר דומה. הסיכוי מגיע מהשוואה למדידות של 35 תחנות בארץ, ולא מספירה של מודלים: גם כש-8 מתוך 10 מודלים מראים גשם, הוא יורד רק בערך בחצי מהפעמים.</p>${proof}</details>
+    <details data-o="how-data"><summary>מאיפה הנתונים, ומה חשוב לדעת</summary>
+      <p>המכ״ם, הטמפרטורות והתחזית הרשמית: ${link('https://ims.gov.il', 'השירות המטאורולוגי הישראלי')}. המודלים: ${link('https://open-meteo.com', 'Open-Meteo')}. המפה: OpenFreeMap, © OpenStreetMap. שמות היישובים: ${link('https://github.com/eladnava/pikud-haoref-api', 'pikud-haoref-api')}.</p>
+      <p>האתר הוא פרטי, והשירות המטאורולוגי אינו אחראי לחישובים ולתשובות שמופיעים בו. במזג אוויר מסוכן פועלים לפי ההנחיות הרשמיות.</p></details></section>`;
 }
 
 // ------------------------------------------------------------------ היסטוריה: כל יום, עם ההודעות שנשלחו והדיווחים

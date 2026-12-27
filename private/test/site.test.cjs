@@ -28,7 +28,8 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     p.setDefaultTimeout(10000);
     await p.addInitScript(e => { window.EMULATOR = e; }, {project: PROJECT, firestore: FS, auth: AUTH});
     await p.route(u => /^http/.test(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort());      // הקוד של חלון הכניסה של Google: לא צריך אותו כאן
-    await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1}}));
+    await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1,
+      proof: {from: '2026-10-13', to: '2026-12-26', yes: [200, 170], maybe: [100, 40], no: [700, 693]}}}));
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text())) && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push(m.text()); });
     p.end = async name => { ok(`${name}: בלי שגיאות`, !errs.length, errs.slice(0, 3).join(' | ')); await c.close(); };
@@ -130,7 +131,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   await p.keyboard.press('Escape');
 
   // --- שאר הדפים, מצב כהה, יציאה
-  const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה', 'חישב לפני 25 דק׳ · 10 מודלים ותחזית השירות המטאורולוגי'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'],
+  const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה', 'כמה קרוב הגשם', 'איך זה עובד', 'חישב לפני 25 דק׳ · 10 מודלים ותחזית השירות המטאורולוגי'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'],
     activity: ['בדיקות של הבוט', 'מאישור טלגרם עד האתר הזה', 'לא ענה (ConnectTimeout). הבוט עבר לגיבוי', 'איחרה. הבוט עבר לגיבוי', 'לא ענה (ConnectTimeout). הבוט השתמש בתמונות ששמר', 'כלי בקרה', 'להריץ את הבוט עכשיו']};
   for (const [k, words] of Object.entries(PAGES)) {
     await p.click(`.top [data-tab=${k}]`);
@@ -139,6 +140,10 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     words.forEach(w => ok(`${k}: כתוב "${w}"`, t.includes(w), t.slice(0, 300)));
     ok(`${k}: בלי NaN או undefined`, !/NaN|undefined|null|Invalid/.test(t), (t.match(/.{30}(NaN|undefined|null|Invalid).{20}/) || [])[0]);
   }
+  // גרף המרחק וההסברים, שעברו לכאן מהאתר הציבורי
+  const G = await p.$eval('#v-state .chart svg', x => ({name: x.getAttribute('aria-label'), lines: x.querySelectorAll('path[fill=none]').length, dots: x.querySelectorAll('title').length, last: x.querySelector('.last').textContent}));
+  ok('מצב: גרף המרחק, עם הפסקה במקום שלא נמדד', /^הגשם הקרוב היה במרחק 63 ק״מ ב-\d\d:\d\d, ובמרחק 17 ק״מ ב-\d\d:\d\d$/.test(G.name) && G.lines === 2 && G.dots === 22 && G.last === '17 ק״מ', JSON.stringify(G));
+  ok('מצב: איך זה עובד, עם תוצאות הבדיקה', await p.$$eval('#v-state .info details', x => x.length === 3 && !x.some(d => d.open) && /ירד גשם ב-85% מהמקרים.*נשאר יבש ב-99%.*ב-10% מהמקרים/s.test(x[1].textContent)));
   const src = await p.$$eval('#v-activity details[data-o=checks]', x => [...x[0].parentElement.querySelectorAll('tbody tr')].slice(0, 3).map(r => r.children[3].textContent));
   ok('פעילות: מקור המכ״ם בכל בדיקה', src.join() === 'ראשי,גיבוי,גיבוי', src.join());
   ok('פעילות: מנוע תחזית שנעצר מופיע כתקלה', await p.evaluate(async () => { const V = await import('/views.js'), D = window.privateData, x = h => V.activity({...D, engine: {made: Date.now() - h * 3600e3, models: 10}}).includes('מנוע התחזית לא חישב'); return x(7) && !x(5); }));

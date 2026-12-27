@@ -78,6 +78,9 @@ def fill(m, now):
     res = {"stage": "early", "src": "cells", "eta": [20, 40], "eta_mid": 30, "score": 7, "peak_dbz": 41.0, "front_km": 16.8,
            "motion_used": {"speed": 42.0, "vx": 40.0, "vy": 8.0}, "trend": "up", "forecast_agree": True, "boost": 1.1,
            "nowcast": {"p": 0.85, "eta": [20, 40], "dur": 45, "blocks": []}, "conf": {"level": "high", "why": []}}
+    # גשם שמתקרב בשעתיים האחרונות, עם שתי בדיקות בלי מדידה באמצע
+    for i in range(24):
+        storage.append_history({"t": (now - timedelta(minutes=5 * (23 - i))).isoformat(timespec="seconds"), "nearest15_km": None if i in (9, 10) else round(63 - 2 * i, 1)})
     status = storage.write_status(res, {"nearest15_km": 17.0}, state, now - timedelta(minutes=8), now,
                                   {"radar": {"ok": True, "age_min": 8.0}, "forecast": {"ok": True, "prob": 60, "mm_3h": 1.2}, "ims": None}, True)
     docs = {"status": status, "memory": memory.public(state, now)}
