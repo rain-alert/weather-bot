@@ -17,6 +17,7 @@ concurrency:
 
 permissions:
   contents: write   # לפרסום public.json לענף status
+  actions: write    # להפעלת מנוע התחזית
 
 jobs:
   run-weather-bot:
@@ -73,3 +74,11 @@ jobs:
         with:
           path: state
           key: rain-state-${{ github.run_id }}
+
+      # אחרי הכול, כדי שההתראות לא יחכו לו. תקלה כאן לא מכשילה את הריצה
+      - name: Start the forecast engine every half hour
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/start_forecast.sh

@@ -243,7 +243,7 @@ export function activity(D) {
   const age = r => (T(r) - Date.parse(r.radar)) / 60000, gaps = [];
   for (let i = 1; i < day.length; i++) { const g = (T(day[i]) - T(day[i - 1])) / 60000; if (g > 11) gaps.push([T(day[i - 1]), T(day[i]), g]); }
   const sent = [...D.msgs.values()].filter(m => m.confirmed === 'yes' && m.storedAt), lag = sent.map(m => Math.max(0, (m.storedAt - m.at) / 1000)).filter(x => x < 3600);
-  const proc = sent.filter(m => m.seenAt).map(m => (m.ms - m.seenAt) / 1000).filter(x => x >= -1 && x < 600), bad = day.filter(r => r.radar_err), back = an.filter(r => r.radar_src !== 'ims');
+  const proc = sent.filter(m => m.seenAt).map(m => (m.ms - m.seenAt) / 1000).filter(x => x >= -1 && x < 600).map(x => Math.max(0, x)), bad = day.filter(r => r.radar_err), back = an.filter(r => r.radar_src !== 'ims');
   let h = '<div class="grid"><section class="card"><h2>24 השעות האחרונות</h2><div class="kpis">' + kpi(day.length, 'בדיקות של הבוט') + kpi(pct(day.length ? 1 - bad.length / day.length : null), 'בדיקות עם תמונת מכ״ם', bad.length ? 'mid' : 'good') +
     kpi(mins(median(an.map(age))), 'גיל תמונת המכ״ם בזמן הניתוח (חציון)') + kpi(gaps.length, 'הפסקות של יותר מ-11 דק׳', gaps.length ? 'bad' : 'good') + kpi(back.length, 'בדיקות על מכ״ם הגיבוי', back.length ? 'mid' : 'good') +
     kpi(proc.length ? Math.round(median(proc)) + ' שנ׳' : '-', 'מתחילת הבדיקה עד אישור טלגרם (חציון)') + kpi(lag.length ? (median(lag) < 2 ? 'פחות מ-2 שנ׳' : Math.round(median(lag)) + ' שנ׳') : '-', 'מאישור טלגרם עד האתר הזה (חציון)') + '</div>' + strip(day, gaps, from) + '</section>';

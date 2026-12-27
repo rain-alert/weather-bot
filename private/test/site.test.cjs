@@ -1,0 +1,144 @@
+// האתר האישי בדפדפן אמיתי, מול מסד וכניסה מקומיים (האמולטורים של Firebase), עם אותם כללים ואותן כותרות אבטחה כמו באתר האמיתי.
+// הנתונים נכתבים דרך הקוד של הבוט (seed.py). רץ מתוך: npm run site
+const {chromium, devices} = require('playwright'), {execFileSync, spawn} = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..'), FS = 8080, AUTH = 9099, PROJECT = 'demo-rain', py = (...a) => execFileSync('python3', a, {cwd: ROOT, encoding: 'utf8', env: {...process.env, FIRESTORE_EMULATOR_HOST: `127.0.0.1:${FS}`, FIREBASE_PROJECT: PROJECT}});
+const TYPE = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2'};
+let bad = 0, good = 0;
+const ok = (name, v, info = '') => { if (v) good++; else { bad++; console.log('✗', name, info); } };
+const text = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim());
+const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJECT}:securityRules`, {method: 'PUT', headers: {'content-type': 'application/json'},
+  body: JSON.stringify({rules: {files: [{name: 'firestore.rules', content: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8').replaceAll('__OWNER_UID__', uid)}]}})}).then(r => { if (!r.ok) throw Error('rules ' + r.status); });
+
+(async () => {
+  await rules('none');
+  const seed = JSON.parse(py('private/test/seed.py', 'fill')), dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'site-')), 'site');
+  py('scripts/private_bundle.py', dir);
+  const csp = py('-c', "import sys; sys.path[:0] = ['scripts']; import private_setup; print(private_setup.CSP.format(p='demo-rain'))").trim().replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:*");
+  const server = http.createServer((q, r) => fs.readFile(path.join(dir, q.url.split('?')[0] === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0])), (e, b) => {
+    r.writeHead(e ? 404 : 200, {'content-type': TYPE[path.extname(q.url.split('?')[0])] || 'text/html', 'content-security-policy': csp}); r.end(e ? '' : b);
+  }));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {});
+  async function open(sub, opt = {}) {
+    const c = await browser.newContext({...(opt.phone ? devices['iPhone 13'] : {viewport: {width: 1200, height: 900}}), locale: 'he-IL', timezoneId: 'Asia/Jerusalem', colorScheme: opt.dark ? 'dark' : 'light'}), p = await c.newPage(), errs = [];
+    p.setDefaultTimeout(10000);
+    await p.addInitScript(e => { window.EMULATOR = e; }, {project: PROJECT, firestore: FS, auth: AUTH});
+    await p.route(u => /^http/.test(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort());      // הקוד של חלון הכניסה של Google: לא צריך אותו כאן
+    p.on('pageerror', e => errs.push(e.message));
+    p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text()))) errs.push(m.text()); });
+    p.end = async name => { ok(`${name}: בלי שגיאות`, !errs.length, errs.slice(0, 3).join(' | ')); await c.close(); };
+    p.uid = null;
+    await p.goto(url + (opt.hash || ''));
+    await p.waitForSelector('#login:not([hidden])');
+    ok('לפני כניסה: רק כפתור כניסה', await p.isHidden('#app') && !(await p.innerHTML('#app')).includes('msg'));
+    // כניסה עם Google מול האמולטור, במקום החלון של Google
+    if (sub) p.uid = await p.evaluate(async s => {
+      const A = await import('/vendor/firebase-auth.js'), F = await import('/vendor/firebase-app.js');
+      return (await A.signInWithCredential(A.getAuth(F.getApp()), A.GoogleAuthProvider.credential(JSON.stringify({sub: s, email: s + '@example.com', email_verified: true})))).user.uid;
+    }, sub);
+    return p;
+  }
+  const inside = p => p.waitForSelector('#app:not([hidden])', {timeout: 20000});
+  const bubbles = p => p.$$eval('#chat .msg', x => x.length);
+  const wide = p => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+  // --- הרשאות: חשבון שלא אושר לא רואה כלום, והדף נפתח לבד כשהבעלים נקבע
+  let p = await open('owner', {stranger: true});
+  await p.waitForFunction(() => document.getElementById('gateTxt').innerText.includes('אין הרשאה'));
+  ok('לפני שנקבע בעלים: נעול', await p.isHidden('#app') && !(await p.content()).includes('גבעת שמואל'));
+  await rules(p.uid);
+  await inside(p);
+  ok('אחרי שנקבע: נפתח לבד', true);
+  await p.end('כניסה ראשונה');
+  p = await open('someone-else', {stranger: true});
+  await p.waitForFunction(() => document.getElementById('gateTxt').innerText.includes('אין הרשאה'));
+  ok('חשבון אחר: לא רואה כלום', await p.isHidden('#app') && !(await p.content()).includes('גבעת שמואל'));
+  await p.end('חשבון אחר');
+
+  // --- ההודעות
+  p = await open('owner'); await inside(p);
+  await p.waitForFunction(() => document.querySelectorAll('#chat .msg').length >= 80);
+  ok('80 ההודעות האחרונות', await p.$$eval('#chat article.msg', x => x.length) === 80, await bubbles(p));
+  ok('נגלל להודעה האחרונה', await p.$eval('#chat', c => c.scrollHeight - c.scrollTop - c.clientHeight < 60));
+  const times = await p.$$eval('#chat article.msg time', x => x.map(t => Date.parse(t.getAttribute('datetime'))));
+  ok('סדר כרונולוגי', times.every((t, i) => !i || t >= times[i - 1]));
+  ok('פרטי ההודעה', (await p.$eval('#chat article.msg:last-child', x => x.querySelector('dl').textContent)).includes('טלגרם אישר'));
+  await p.waitForFunction(() => document.querySelectorAll('#chat img.pic').length > 0);
+  await p.$$eval('#chat img.pic', x => x[x.length - 1].scrollIntoView({block: 'center'}));
+  await p.locator('#chat img.pic').last().click();
+  ok('הגדלת תמונה', await p.$eval('#zoom', d => d.open && d.querySelector('img').naturalWidth === 900));
+  await p.keyboard.press('Escape');
+  ok('סגירת התמונה', !await p.$eval('#zoom', d => d.open));
+  ok('עדכון מקושר להתראה', await p.$$eval('#chat .reply[data-to]', x => x.length) > 0);
+  await p.$eval('#chat', c => { c.scrollTop = 0; });
+  await p.waitForFunction(n => document.querySelectorAll('#chat article.msg').length === n, seed.messages);
+  ok('גלילה למעלה טוענת את כל הישנות', !await p.$('#more'));
+  const code = await p.$eval('#m999', x => x.innerHTML);
+  ok('קוד בתוך הודעה לא רץ', code.includes('<b>מודגש</b>') && !/onerror|<script|javascript:/i.test(code) && !await p.evaluate(() => window.HACKED), code.slice(0, 200));
+
+  // --- סינון וחיפוש
+  await p.click('#types [data-k=cancel]');
+  await p.waitForFunction(() => /הודעות מתאימות$/.test(document.getElementById('mcount').textContent));
+  ok('סינון לפי סוג', await bubbles(p) > 0 && await p.$$eval('#chat .mh .badge', x => x.every(b => b.textContent === 'בוטל')));
+  await p.click('#mclear');
+  await p.fill('#mq', 'מודגש');
+  await p.waitForFunction(() => document.querySelectorAll('#chat .msg').length === 1);
+  ok('חיפוש', (await text(p, '#mcount')).startsWith('1 '));
+  await p.fill('#mq', 'אין מילה כזאת');
+  await p.waitForFunction(() => document.getElementById('mcount').textContent === 'אין הודעות שמתאימות לסינון.');
+  await p.click('#mclear');
+  const day = seed.last.slice(0, 10);
+  await p.fill('#md', day);
+  await p.waitForFunction(() => /הודעות מתאימות$/.test(document.getElementById('mcount').textContent));
+  ok('סינון לפי תאריך', await p.$$eval('#chat article.msg time', (x, d) => x.length > 0 && x.every(t => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Jerusalem'}).format(new Date(t.getAttribute('datetime'))) === d), day));
+  await p.click('#mclear');
+  await p.waitForFunction(n => document.querySelectorAll('#chat article.msg').length === n, seed.messages);
+
+  // --- הודעה חדשה, בזמן שהדף פתוח
+  const live = () => { const c = spawn('python3', ['private/test/seed.py', 'send'], {cwd: ROOT, env: {...process.env, FIRESTORE_EMULATOR_HOST: `127.0.0.1:${FS}`, FIREBASE_PROJECT: PROJECT}}); return new Promise(done => c.stdout.once('data', d => done(+d))); };
+  await p.evaluate(() => { new MutationObserver(() => { if (document.getElementById('m5001') && !window.CAME) window.CAME = Date.now(); }).observe(document.getElementById('chat'), {childList: true, subtree: true}); });
+  const sent = await live();
+  await p.waitForSelector('#m5002');
+  const took = await p.evaluate(() => window.CAME) - sent;
+  ok('הודעה חדשה מופיעה תוך פחות משנייה', took < 1000, took + ' ms');
+  ok('מסומנת כחדשה, מתחת לקו', await p.$eval('#m5001', x => x.classList.contains('new') && !!x.querySelector('.tagnew')) && !!await p.$('.newline'));
+  ok('העדכון מקושר אליה', await p.$eval('#m5002 .reply', x => x.dataset.to === '5001'));
+  await p.waitForFunction(() => document.querySelector('#m5001 img.pic'));
+  ok('הדף נגלל אליה', await p.$eval('#chat', c => c.scrollHeight - c.scrollTop - c.clientHeight < 60));
+  console.log(`הודעה חדשה הופיעה בדף ${took} אלפיות שנייה אחרי שטלגרם אישר`);
+
+  // --- שאר הדפים, מצב כהה, יציאה
+  const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'], activity: ['בדיקות של הבוט', 'מאישור טלגרם עד האתר הזה']};
+  for (const [k, words] of Object.entries(PAGES)) {
+    await p.click(`.top [data-tab=${k}]`);
+    await p.waitForFunction(x => !document.getElementById('v-' + x).hidden && !document.getElementById('v-' + x).innerText.includes('טוען'), k);
+    const t = await text(p, '#v-' + k);
+    words.forEach(w => ok(`${k}: כתוב "${w}"`, t.includes(w), t.slice(0, 300)));
+    ok(`${k}: בלי NaN או undefined`, !/NaN|undefined|null|Invalid/.test(t), (t.match(/.{30}(NaN|undefined|null|Invalid).{20}/) || [])[0]);
+  }
+  await p.click('.top [data-tab=stats]'); await p.click('#statsSeg [data-p=learn]');
+  ok('מה למדתי', (await text(p, '#v-stats')).length > 200);
+  await p.click('#theme');
+  ok('מצב כהה', await p.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await p.evaluate(() => { const c = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number); return c[0] + c[1] + c[2] < 200; }));
+  await Promise.all([p.waitForEvent('load'), p.click('#logout')]); await p.waitForSelector('#login:not([hidden])');
+  ok('אחרי יציאה: לא נשאר מידע במכשיר', await p.isHidden('#app') && !(await p.content()).includes('גבעת שמואל') &&
+    await p.evaluate(async () => !(await indexedDB.databases()).some(d => /firestore/.test(d.name))), await p.evaluate(async () => JSON.stringify(await indexedDB.databases())));
+  await p.end('הדף הראשי');
+
+  // --- טלפון: הודעה שמגיעה כשנמצאים בדף אחר, ושום דבר לא גולש לרוחב
+  p = await open('owner', {phone: true, dark: true, hash: '#state'}); await inside(p);
+  await p.waitForFunction(() => !document.getElementById('v-state').innerText.includes('טוען'));
+  await p.waitForFunction(() => window.privateData.msgs.size >= 80 && window.privateData.online);
+  await rules(p.uid);
+  py('-c', `import sys; sys.path[:0] = ['.', 'private/test']; import seed; from datetime import datetime; m = seed.mirror.start(); m.push({'t': datetime.now(seed.config.TZ).isoformat(), 'kind': 'alert', 'id': 6001, 'text': '☔ <b>יורד גשם עכשיו</b>'}); m.flush()`);
+  await p.waitForFunction(() => { const c = document.querySelector('.bottom [data-tab=messages] .cnt'); return c && !c.hidden && c.textContent === '1'; });
+  ok('כותרת הדף סופרת הודעות חדשות', (await p.title()).startsWith('(1)'));
+  for (const k of ['messages', 'state', 'history', 'stats', 'forecast', 'activity']) {
+    await p.evaluate(x => { location.hash = x; }, k); await p.waitForTimeout(250);
+    ok(`טלפון, ${k}: בלי גלישה לרוחב`, await wide(p));
+  }
+  await p.end('טלפון');
+  await browser.close(); server.close();
+  console.log(`${good} בדיקות עברו, ${bad} נכשלו`);
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('✗ הבדיקה נעצרה:', e.message.split('\n').slice(0, 6).join('\n')); process.exit(1); });
