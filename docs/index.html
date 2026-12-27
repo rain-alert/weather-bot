@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <link rel="stylesheet" href="vendor/fonts/rubik.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="site.css?v=7.0">
+<link rel="stylesheet" href="site.css?v=7.1">
 </head>
 <body data-s="load">
 <a class="skip" href="#main">דלג לתוכן הראשי</a>
@@ -74,7 +74,7 @@
         </div>
         <div class="mapfoot">
           <span class="scale" aria-hidden="true">קל <span class="bar"></span> חזק</span>
-          <span id="mapSrc">השירות המטאורולוגי · <span lang="en">© OpenStreetMap</span></span>
+          <span id="mapSrc"><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> · <span lang="en" dir="ltr"><a href="https://openmaptiles.org" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></span></span>
         </div>
       </section>
     </div>
@@ -155,29 +155,31 @@
 </dialog>
 
 <dialog class="dlg" id="aboutDlg" aria-labelledby="abT">
-  <div class="dlghead"><h2 id="abT">אודות</h2>
+  <div class="dlghead"><h2 id="abT">אודות ותנאי שימוש</h2>
     <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <!-- הקרדיטים וההבהרות כאן ובתחתית הם תנאי של הרישיונות. לפני שמשנים אותם: notes/ARCHITECTURE.md, "מה חייב להישאר כתוב" -->
   <dl class="about">
-    <div><dt>מכ״ם, טמפרטורות ותחזית רשמית</dt><dd><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a></dd></div>
-    <div><dt>מודלים</dt><dd><a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.he" rel="noopener" lang="en">CC BY 4.0</a>)</dd></div>
-    <div><dt>מפה</dt><dd lang="en"><a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></dd></div>
-    <div><dt>שמות היישובים</dt><dd><a href="https://github.com/eladnava/pikud-haoref-api" rel="noopener" lang="en">pikud-haoref-api</a></dd></div>
-    <div><dt>פרטיות</dt><dd>האתר לא אוסף מידע. המיקום שלך נשאר במכשיר.</dd></div>
-    <div><dt>במזג אוויר מסוכן</dt><dd>פועלים לפי ההנחיות הרשמיות.</dd></div>
+    <div><dt>תנאי שימוש</dt><dd>אתר פרטי, ולא שירות רשמי. המידע ניתן כמו שהוא, והוא עלול להיות שגוי, חסר או מאוחר. לא מסתמכים עליו כשיש סכנה לאדם או לרכוש. השימוש באחריותך בלבד, ומפעיל האתר לא אחראי לנזק שייגרם ממנו.</dd></div>
+    <div><dt>במזג אוויר מסוכן</dt><dd>פועלים לפי <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> ו<a href="https://www.oref.org.il" rel="noopener">פיקוד העורף</a>.</dd></div>
+    <div><dt>פרטיות</dt><dd>האתר לא אוסף מידע ואין בו עוגיות. המיקום שלך נשאר במכשיר, והמקומות שבחרת נשמרים רק בדפדפן. החברות שמהן נטענים הדף, המפה והתחזית רואות כתובת IP, כמו בכל אתר: <bdi lang="en">GitHub</bdi>, <bdi lang="en">OpenFreeMap</bdi>, <bdi lang="en">Open-Meteo</bdi>.</dd></div>
+    <div><dt>מכ״ם, טמפרטורות ותחזית רשמית</dt><dd><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a>. השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו. מכ״ם גיבוי: <a href="https://www.rainviewer.com" rel="noopener" lang="en">RainViewer</a>.</dd></div>
+    <div><dt>מודלים</dt><dd><a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.he" rel="noopener" lang="en">CC BY 4.0</a>), מהנתונים של <span lang="en" dir="ltr">ECMWF, DWD, NOAA, Météo-France, ECCC, CMA</span> ושל <span lang="en" dir="ltr">Met Office, © Crown copyright</span> (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.he" rel="noopener" lang="en">CC BY-SA 4.0</a>). הסיכוי, הכמויות והשעות הם חישוב של האתר מהנתונים האלה, ומותר להשתמש בהם ברישיון CC BY-SA 4.0.</dd></div>
+    <div><dt>מפה</dt><dd><span lang="en" dir="ltr"><a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">© OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></span></dd></div>
+    <div><dt>שמות היישובים</dt><dd>מעובד מ-<a href="https://github.com/eladnava/pikud-haoref-api" rel="noopener" lang="en">pikud-haoref-api</a> (<a href="vendor/pikud-haoref-api.LICENSE" lang="en">Apache 2.0</a>)</dd></div>
   </dl>
 </dialog>
 
 <nav class="bottom" aria-label="ניווט ראשי (טלפון)"><div class="tabs" data-nav></div></nav>
 <footer>
-  <p>נתונים: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a> · <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a></p>
-  <p>אתר פרטי. השירות המטאורולוגי אינו אחראי לחישובים. <button type="button" id="about">אודות</button></p>
+  <p>נתונים: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a> (אינו אחראי למידע ואינו צד לפרסומו) · <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a></p>
+  <p>אתר פרטי ולא רשמי. ייתכנו טעויות, והשימוש באחריותך. <button type="button" id="about">אודות ותנאי שימוש</button></p>
 </footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
-<script src="rain.js?v=7.0"></script>
-<script src="scene.js?v=7.0"></script>
-<script src="app.js?v=7.0"></script>
-<script src="map.js?v=7.0"></script>
-<script src="forecast.js?v=7.0"></script>
+<script src="rain.js?v=7.1"></script>
+<script src="scene.js?v=7.1"></script>
+<script src="app.js?v=7.1"></script>
+<script src="map.js?v=7.1"></script>
+<script src="forecast.js?v=7.1"></script>
 </body>
 </html>

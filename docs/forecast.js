@@ -317,12 +317,12 @@ function drawCities() {
 }
 const cityHref = (c, x, key) => `#ask?p=${x.id}${c.name && c.name !== x.name ? '&n=' + encodeURIComponent(c.name) : ''}&d=${key}&h=all`;
 function dots(list, d) {
-  $('cityLegend').innerHTML = `<span class="lg">סיכוי ${SCALE.map((x, k) => `<i class="sw s${k}"></i>${x < 1 ? `<bdi>${x * 100}%</bdi>` : ''}`).join('')}</span><span id="citySrc" lang="en">OpenFreeMap © OpenStreetMap</span>`;
+  $('cityLegend').innerHTML = `<span class="lg">סיכוי ${SCALE.map((x, k) => `<i class="sw s${k}"></i>${x < 1 ? `<bdi>${x * 100}%</bdi>` : ''}`).join('')}</span><span id="citySrc" lang="en" dir="ltr">${Maps.credit()}</span>`;
   if (!window.L) return;
   if (!City.map) {
     City.map = Maps.create('cityMap', [31.45, 35.05], 7, {zoomSnap: .25, minZoom: 6, maxZoom: 11});
     City.map.fitBounds([[29.45, 34.3], [33.35, 35.9]]);
-    City.map.credit.then(c => { if ($('citySrc')) $('citySrc').textContent = c; });
+    City.map.ready.then(() => { $('citySrc').innerHTML = Maps.credit(); });
     City.map.on('zoomend', () => place());
     new ResizeObserver(() => City.map.invalidateSize()).observe($('cityMap'));
   }
