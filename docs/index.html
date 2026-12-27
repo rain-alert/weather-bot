@@ -67,7 +67,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       </section>
 
       <section class="mapcard" aria-labelledby="h-map">
-        <div class="maphead"><h2 id="h-map"><span class="dot" aria-hidden="true"></span>מכ״ם גשם חי</h2><span class="age" id="frameAge"></span></div>
+        <div class="maphead"><h2 id="h-map" data-live="false"><span class="dot" aria-hidden="true"></span>מכ״ם גשם</h2><span class="age" id="frameAge"></span></div>
         <p id="mapDesc" class="sr">מפת מכ״ם של כל הארץ, עם טבעות של 10, 20 ו-30 ק״מ סביב גבעת שמואל. אפשר להזיז את המפה בחיצים ולהתקרב או להתרחק במקשי פלוס ומינוס. מצב ההתראה עצמו כתוב בטקסט בראש העמוד.</p>
         <div class="mapwrap">
           <div id="map" role="region" aria-label="מפת מכ״ם" aria-describedby="mapDesc"></div>

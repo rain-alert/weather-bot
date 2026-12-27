@@ -1,4 +1,4 @@
-"""קבצים: מצב, לוג, status.json לדשבורד, ושמירת נתוני מכ"ם להרצה חוזרת (3.1)"""
+"""קבצים: מצב, לוג, מה שמתפרסם לאתר הציבורי, ושמירת נתוני מכ"ם להרצה חוזרת (3.1)"""
 import json
 import math
 import os
@@ -78,8 +78,7 @@ def watch_ok(res):
 
 
 def write_status(res, summary, state, radar_time, now, sources=None, active=False):
-    """status.json: מה שהדשבורד מציג. השדות של 3.0 נשמרים בדיוק; שדות 3.1 כולם אופציונליים:
-    sources, intensity_trend, forecast_agree, boost, radar_down_since, rain_ended_at.
+    """המצב המלא, לאתר האישי (מוחזר, ו-main שולח אותו למסד הפרטי). לתיקיית הפרסום נכתב רק public.json.
     res=None כשאין מכ"ם (הריצה נכשלה)"""
     mu = res.get("motion_used") if res else None
     on = bool(res) and active
@@ -109,7 +108,7 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     if res and not on and res.get("watch") and watch_ok(res):
         w = res["watch"]
         status["watch"] = {"eta": w["eta"], "peak_dbz": w["peak_dbz"], "front_km": round(w["front_km"], 1)}
-    # 3.2: הלמידה. 5.0: באתר רק מה שמוצג; הגיבוי המלא בקובץ נפרד (learning.json), כי הוא היה 85 מ-92 KB
+    # 3.2: הלמידה. 5.0: רק מה שמוצג; הגיבוי המלא בנפרד (backup)
     from . import learn, season, view
     status["learning"] = learn.light(state)
     status["season"] = season.public(state)
@@ -121,24 +120,22 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
         status["rain_ended_at"] = state["rain_ended_at"]
     status.update(_v4_fields(res, state, radar_time, now, on))
     status.update(view.facts(res, on), now=view.build(state, res, status, now))
-    # 4.1: מראה של הטלגרם לאתר. status.json מחזיק רק את האחרונות, messages.json את כל ההיסטוריה
     merge_tg_log(state)
     log = state.get("tg_log", [])
     status["messages"] = log[-5:]
     status["messages_n"] = len(log)
-    atomic_write(os.path.join(config.STATUS_DIR, "status.json"), json.dumps(status, ensure_ascii=False))
-    # 5.3: האתר הציבורי קורא רק את זה, רשימה סגורה של שדות
+    # 5.4: כל מה שיוצא לציבור. רשימה סגורה של שדות (view.PUBLIC)
     atomic_write(os.path.join(config.STATUS_DIR, "public.json"), json.dumps(view.public(status), ensure_ascii=False))
-    atomic_write(os.path.join(config.STATUS_DIR, "messages.json"),
-                 json.dumps({"updated": status["updated"], "messages": log}, ensure_ascii=False))
-    full = learn.public(state)
-    if full:
-        atomic_write(os.path.join(config.STATUS_DIR, "learning.json"),
-                     json.dumps({"updated": status["updated"], "learning": full, "season": state.get("season"),
-                                 "mem": state.get("mem")}, ensure_ascii=False))
-    from . import memory      # 5.1: "מה למדתי" באתר
-    atomic_write(os.path.join(config.STATUS_DIR, "memory.json"), json.dumps(memory.public(state, now), ensure_ascii=False))
     return status
+
+
+def backup(state, now):
+    """5.4: מה שצריך כדי לשחזר את הלמידה, הסטטיסטיקה והזיכרון אם ה-cache של GitHub נמחק (learn.restore). עד 5.3 זה היה
+    קובץ ציבורי, learning.json. עכשיו זה נשמר במסד הפרטי"""
+    from . import learn
+    full = learn.public(state)
+    return full and {"updated": now.isoformat(timespec="seconds"), "learning": full, "season": state.get("season"),
+                     "mem": state.get("mem")}
 
 
 def _v4_fields(res, state, radar_time, now, on):

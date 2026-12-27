@@ -1,5 +1,4 @@
-"""4.1: מראה של הטלגרם לאתר - ההודעות שנשלחו בפועל נשמרות במצב ומתפרסמות ב-messages.json. בלי רשת."""
-import json
+"""4.1: מראה של הטלגרם לאתר - ההודעות שנשלחו בפועל נשמרות במצב (5.4: ורק האתר האישי מציג אותן). בלי רשת."""
 import os
 import sys
 import tempfile
@@ -74,8 +73,6 @@ class MirrorTests(unittest.TestCase):
             st = storage.write_status(None, {}, state, None, now)
             self.assertEqual(st["messages"][-1]["text"], "new")
             self.assertEqual(st["messages_n"], 2)
-            with open(os.path.join(d, "messages.json")) as f:
-                self.assertEqual(len(json.load(f)["messages"]), 2)
 
     def test_state_keep_limit(self):
         state = {"tg_log": [{"t": "x", "kind": "alert", "text": str(i)} for i in range(storage.TG_KEEP)]}

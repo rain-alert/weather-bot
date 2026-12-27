@@ -1,7 +1,7 @@
 """5.1: זיכרון האירועים. כל גל, פספוס והתראת שווא נשמר לתמיד, עם מה שהבוט ראה, אמר, ולמה זה קרה.
 
 עד 5.0 התיקון לזמן ההגעה נשען על 60 התמונות האחרונות, שהיו כולן מיומיים. עכשיו:
-  docs/memory_seed.json       האירועים מ-29.11 עד 26.12 (מהלוגים, scripts/memory_seed.py)
+  data/memory_seed.json       האירועים מ-29.11 עד 26.12 (מהלוגים, scripts/memory_seed.py)
   rainbot/data/examples.json  מה שנלמד מהם
   state["mem"]                מה שקרה מאז, עד EVENTS_KEEP אירועים
 
@@ -22,7 +22,7 @@ from .storage import parse_ts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEED_EXAMPLES = os.path.join(HERE, "data", "examples.json")
-SEED_EVENTS = os.path.join(HERE, "..", "docs", "memory_seed.json")
+SEED_EVENTS = os.path.join(HERE, "data", "memory_seed.json")
 AHEAD_MIN = 120              # כמה דקות קדימה בודקים אם ירד
 SNAPS = (90, 60, 45, 30, 15)
 DRY_H = 3                    # שלוש שעות בלי גשם = קבוצה אחת
@@ -225,7 +225,7 @@ def mark_told(state, now):
 
 
 def public(state, now):
-    """memory.json לאתר: האירועים מאז SINCE, התוצאות של המבחן, וכמה נלמד"""
+    """לאתר האישי: האירועים מאז SINCE, התוצאות של המבחן, וכמה נלמד"""
     mem = state.get("mem") or {}
     m = mem.get("model") or {}
     return {"updated": _iso(now), "events": mem.get("events") or [], "exam": mem.get("exam") or {},

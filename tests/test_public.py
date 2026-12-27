@@ -44,12 +44,13 @@ class PublicFileTests(unittest.TestCase):
                "frames", "frames.bounds", "frames.list", "frames.list[].t", "frames.list[].file"}
 
     def publish(self, res, state, active):
-        """מריץ את הפרסום האמיתי ומחזיר את public.json ואת המצב המלא"""
+        """מריץ את הפרסום האמיתי ומחזיר את public.json ואת המצב המלא. שום קובץ אחר לא נכתב לתיקיית הפרסום"""
         d = tempfile.mkdtemp()
         with mock.patch.object(config, "STATUS_DIR", d), \
                 mock.patch.object(storage, "read_trend", return_value=[{"t": iso(-5), "n15": 17.0, "m10": 33.0}]):
             full = storage.write_status(res, {"nearest15_km": 17.0}, state, NOW - timedelta(minutes=8), NOW,
                                         {"radar": {"ok": True, "why": SECRET}}, active)
+        self.assertEqual(os.listdir(d), ["public.json"])
         with open(os.path.join(d, "public.json"), encoding="utf-8") as f:
             return json.load(f), full
 
@@ -94,6 +95,9 @@ class PublicFileTests(unittest.TestCase):
         out, full = self.publish(self.res(), self.state(), True)
         full["now"]["reason"] = full["new"] = SECRET
         self.assertNotIn(SECRET, json.dumps(view.public(full), ensure_ascii=False))
+
+
+T8 = int(NOW.timestamp()) - 480
 
 
 def service_png(size=940):
@@ -141,16 +145,16 @@ class RadarPictureTests(unittest.TestCase):
         first = {t0 + 300 * k: dry for k in range(5)}
         radar_pics.update(first)
         self.assertEqual(first, {})
-        self.assertEqual([x["t"] for x in radar_pics.publish()["list"]], [t0 + 300 * k for k in range(5)])
+        self.assertEqual([x["t"] for x in radar_pics.publish(NOW)["list"]], [t0 + 300 * k for k in range(5)])
         radar_pics.update({t0 + 300 * 14: dry})
-        got = radar_pics.publish()
+        got = radar_pics.publish(NOW + timedelta(minutes=75))
         times = [t0 + 300 * k for k in (2, 3, 4, 14)]
         self.assertEqual(got["list"], [{"t": t, "file": f"radar_{t}.png"} for t in times])
         self.assertEqual(sorted(os.listdir(self.status)), [f"radar_{t}.png" for t in times])
 
     def test_no_pictures(self):
         radar_pics.update({})
-        self.assertIsNone(radar_pics.publish())
+        self.assertIsNone(radar_pics.publish(NOW))
 
     def test_originals_are_kept_after_download(self):
         png, t = service_png(), int(NOW.timestamp())
@@ -163,13 +167,13 @@ class RadarPictureTests(unittest.TestCase):
             self.assertEqual(sorted(ims_radar.ORIGINALS), [t - 600 * k for k in (3, 2, 1, 0)])
             self.assertEqual(ims_radar.ORIGINALS[t], png)
 
-    def run_publish(self, src):
-        """main.publish כמו בריצה אמיתית, בלי רשת ובלי טלגרם"""
+    def run_publish(self, src, originals=True):
+        """main.publish כמו בריצה אמיתית, בלי רשת ובלי טלגרם. תמונת השירות נמדדה 8 דקות לפני הריצה"""
         state, seen = {}, {}
         res = {"stage": None, "diag": {"nearest_km": None}}
         d = {"time": NOW, "iso": iso(0), "age": 8.0, "fsum": None, "gauge": None}
         with mock.patch.dict(main.RADAR_INFO, {"src": src}, clear=True), \
-                mock.patch.dict(ims_radar.ORIGINALS, {int(NOW.timestamp()): service_png(40)}, clear=True), \
+                mock.patch.dict(ims_radar.ORIGINALS, {T8: service_png(40)} if originals else {}, clear=True), \
                 mock.patch.object(main.alerts, "update_state"), mock.patch.object(main.storage, "append_history"), \
                 mock.patch.object(main.season, "read_rows", return_value=[]), mock.patch.object(main.season, "update"), \
                 mock.patch.object(main.memory, "safe", return_value=[]), mock.patch.object(main.storage, "save_state"), \
@@ -178,21 +182,50 @@ class RadarPictureTests(unittest.TestCase):
             main.publish(state, res, d, NOW, {"hold": None, "sent": False, "delivery": None}, {})
         return seen["_frames_pub"]
 
-    def test_backup_radar_is_not_published(self):
-        """תמונות של RainViewer לא יוצאות לציבור, ותמונה ישנה של השירות לא מוצגת כאילו ההתראה מבוססת עליה"""
-        self.assertIsNone(self.run_publish("rainviewer"))
-        self.assertEqual(len(self.run_publish("ims")["list"]), 1)       # ומה שירד בינתיים נשמר לתנועה
+    def test_only_pictures_of_the_service(self):
+        """כשהבוט עבר לגיבוי נשארות תמונות השירות האחרונות, עם שעת המדידה שלהן. תמונות של RainViewer לא יוצאות לציבור"""
+        mine = [{"t": T8, "file": f"radar_{T8}.png"}]
+        self.assertEqual(self.run_publish("ims")["list"], mine)
+        self.assertEqual(self.run_publish("rainviewer", originals=False)["list"], mine)
+
+    def test_old_pictures_go(self):
+        radar_pics.update({T8: service_png(40)})
+        self.assertIsNotNone(radar_pics.publish(NOW + timedelta(minutes=config.MAX_FRAME_AGE_MIN - 9)))
+        self.assertEqual(os.listdir(self.status), [f"radar_{T8}.png"])
+        self.assertIsNone(radar_pics.publish(NOW + timedelta(minutes=config.MAX_FRAME_AGE_MIN - 7)))
+        self.assertEqual(os.listdir(self.status), [])
 
     def test_picture_failure_does_not_stop_the_run(self):
         with mock.patch.object(radar_pics, "recolor", side_effect=ValueError), mock.patch("builtins.print"):
             self.assertIsNone(self.run_publish("ims"))
 
 
+class PublicLogTests(unittest.TestCase):
+    """הלוג של GitHub פתוח לכל אחד"""
+
+    def test_row_is_not_printed(self):
+        row = {"v": "5.4", "t": iso(0), "radar": iso(-8), "stage": "early", "user": [["rain", SECRET]], "score": 7}
+        for r, text in ((row, "5.4 10:00: נבדקה תמונת מכ\"ם מ-09:52"), ({"v": "5.4", "t": iso(0), "radar_err": SECRET}, "5.4 10:00: אין מכ\"ם")):
+            with mock.patch("builtins.print") as out:
+                main.log_row(r, False)
+            self.assertEqual(out.call_args.args, (text,))
+        with mock.patch("builtins.print") as out:
+            main.log_row(row, True)                       # הרצה יבשה והרצה חוזרת: השורה המלאה
+        self.assertEqual(json.loads(out.call_args.args[0]), row)
+
+    def test_reports_are_not_printed(self):
+        with mock.patch.object(main.feedback, "poll", return_value=[(SECRET, "onset")]), \
+                mock.patch.object(main.family, "poll", return_value=[SECRET]), mock.patch.object(main.thresholds, "drop_rainy_negatives"), \
+                mock.patch.object(main.wave, "reported"), mock.patch("builtins.print") as out:
+            self.assertEqual(len(main.read_reports({}, NOW)), 2)
+        out.assert_not_called()
+
+
 class PublishScriptTests(unittest.TestCase):
     def test_public_file_and_pictures_reach_the_branch(self):
         d, remote = tempfile.mkdtemp(), tempfile.mkdtemp()
         subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
-        for name in ("status.json", "public.json", "radar_100.png", "radar_400.png", "private_note.txt"):
+        for name in ("status.json", "messages.json", "learning.json", "public.json", "radar_100.png", "radar_400.png", "note.txt"):
             with open(os.path.join(d, name), "w") as f:
                 f.write("{}")
         env = {**os.environ, "STATUS_DIR": d, "GH_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "GIT_CONFIG_COUNT": "1",
@@ -201,7 +234,7 @@ class PublishScriptTests(unittest.TestCase):
         run = subprocess.run(["bash", os.path.join(ROOT, "scripts", "publish_status.sh")], env=env, capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stdout), (0, ""), run.stderr)
         files = subprocess.run(["git", "--git-dir", remote, "ls-tree", "--name-only", "status"], capture_output=True, text=True, check=True)
-        self.assertEqual(files.stdout.split(), ["public.json", "radar_100.png", "radar_400.png", "status.json"])
+        self.assertEqual(files.stdout.split(), ["public.json", "radar_100.png", "radar_400.png"])
 
 
 if __name__ == "__main__":

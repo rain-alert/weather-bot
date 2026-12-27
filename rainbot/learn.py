@@ -13,10 +13,9 @@
      וגבולות קשיחים (0.7-1.4 ו-0.7-2.0).
   5. אחרי כל אירוע: סיכום בהודעת "הגשם נגמר" (מה נחזה, מה קרה, מה השתנה).
 
-המצב נשמר ב-state.json, ומגובה גם ב-status.json (ענף status), כך שאם ה-cache של GitHub נמחק,
-הלמידה משוחזרת משם (restore_from_status).
+המצב נשמר ב-state.json, ומגובה במסד הפרטי (storage.backup), כך שאם ה-cache של GitHub נמחק, הלמידה משוחזרת משם
+(restore).
 """
-import json
 import statistics
 from datetime import timedelta
 
@@ -441,17 +440,15 @@ def light(state):
             "applied": applied, "thr": thresholds.current(state)}
 
 
-def restore_from_status(state, path):
-    """אם הלמידה חסרה במצב (cache נמחק), משחזרים אותה מהקובץ שפורסם (5.0: learning.json, לפני כן status.json)"""
-    if (state.get("learn") or {}).get("params"):
-        return False
-    try:
-        with open(path) as f:
-            pub = json.load(f)
-            saved = pub.get("learning")
-    except (OSError, ValueError, AttributeError):
-        return False
-    if not isinstance(saved, dict) or not saved.get("params"):
+def missing(state):
+    """אין מה שנלמד: ה-cache של GitHub נמחק"""
+    return not (state.get("learn") or {}).get("params")
+
+
+def restore(state, pub):
+    """אם הלמידה חסרה במצב, משחזרים אותה מהגיבוי (storage.backup)"""
+    saved = pub.get("learning") if isinstance(pub, dict) else None
+    if not missing(state) or not isinstance(saved, dict) or not saved.get("params"):
         return False
     if isinstance(pub.get("season"), dict) and pub["season"].get("messages") is not None:
         state.setdefault("season", pub["season"])

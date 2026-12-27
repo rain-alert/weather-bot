@@ -1,4 +1,4 @@
-"""5.0: יוצר את docs/season.json: הגלים שהבוט החי עבר לפני 5.0, לפי המדד הרשמי ומה שנשלח בפועל.
+"""5.0: יוצר את rainbot/data/season_seed.json: הגלים שהבוט החי עבר לפני 5.0, לפי המדד הרשמי ומה שנשלח בפועל.
 
     python scripts/season_seed.py            (הקלט: scripts/data/live_rows.json.gz ו-live_learning.json.gz)
 """
@@ -26,7 +26,7 @@ for name, a, b in ERAS:
                  **{k: r[k] for k in ("waves", "warned", "lead_med", "err1_med", "err2_med", "alerts", "false", "repeats",
                                       "cancels", "wrong_cancels", "messages")}})
     cards += [dict(c, v=name) for c in r["cards"]]
-with open(os.path.join(HERE, "..", "docs", "season.json"), "w") as f:
+with open(os.path.join(HERE, "..", "rainbot", "data", "season_seed.json"), "w") as f:
     json.dump({"until": SINCE, "eras": eras, "cards": cards}, f, ensure_ascii=False, separators=(",", ":"))
 for e in eras:
     print(e)

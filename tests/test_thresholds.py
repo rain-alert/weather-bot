@@ -1,8 +1,6 @@
 """בדיקות לספים הנלמדים (thresholds.py). בלי רשת"""
-import json
 import os
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta
 
@@ -166,16 +164,8 @@ class PersistenceTests(unittest.TestCase):
         for d in range(3, 7):
             rain_episode(st, T + timedelta(days=d), 22.5)
         st["learn"]["params"] = {"system": {"eta_scale": 1.0, "spread": 1.0}}
-        old = config.STATUS_DIR
-        with tempfile.TemporaryDirectory() as d:
-            config.STATUS_DIR = d
-            try:
-                storage.write_status(None, {}, st, T, T, {})
-            finally:
-                config.STATUS_DIR = old
-            path = os.path.join(d, "learning.json")      # 5.0: הגיבוי המלא בקובץ נפרד
-            new = {}
-            self.assertTrue(learn.restore_from_status(new, path))
+        new = {}
+        self.assertTrue(learn.restore(new, storage.backup(st, T)))
         self.assertEqual(thresholds.current(new), thresholds.current(st))
         self.assertEqual(len(new["learn"]["thr"]["cases"]["nearby_dbz"]),
                          len(st["learn"]["thr"]["cases"]["nearby_dbz"]))

@@ -65,7 +65,7 @@ b{font-weight:700}
 .live{margin-inline-start:auto;display:flex;align-items:center;gap:8px;font-size:.92rem;white-space:nowrap;min-width:0}
 .live span:last-child{overflow:hidden;text-overflow:ellipsis}
 .dot{width:9px;height:9px;border-radius:50%;background:#35d07f;flex:none;animation:pulse 2.4s infinite}
-body[data-s=stale] .dot{background:#b8c4d0;animation:none}
+body[data-s=stale] .dot,[data-live=false] .dot{background:#b8c4d0;animation:none}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(53,208,127,.55)}70%,100%{box-shadow:0 0 0 9px rgba(53,208,127,0)}}
 .iconbtn{width:44px;height:44px;border-radius:50%;border:0;background:rgba(3,18,44,.26);color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
 .iconbtn:hover{background:rgba(3,18,44,.42)}

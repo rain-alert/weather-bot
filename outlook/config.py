@@ -10,7 +10,7 @@ UA = {'User-Agent': 'Mozilla/5.0 (rain-alert-bot; forecast engine)'}
 
 # מזהה -> שם באתר, הסבר קצר, המזהה ב-API של Open-Meteo (לגיבוי בדפדפן), שעות הריצה, השעות שבהן הריצה
 # מגיעה רחוק יותר (long), צורת הרשת וגודל המשבצת בק"מ.
-# הרשימה נבחרה לפי הבדיקה מול 35 תחנות מדידה (docs/FORECAST.md). הסדר הוא סדר ההצגה
+# הרשימה נבחרה לפי הבדיקה מול 35 תחנות מדידה (notes/FORECAST.md). הסדר הוא סדר ההצגה
 MODELS = {
     'ecmwf_ifs': dict(name='ECMWF', about='המודל האירופי', api='ecmwf_ifs', runs=(0, 6, 12, 18), long=(0, 12), shape=(1, 6599680), km=9),
     'dwd_icon_eu_native': dict(name='ICON-EU', about='הגרמני, אזורי', api='icon_eu', runs=(0, 3, 6, 9, 12, 15, 18, 21), long=(0, 6, 12, 18), shape=(1, 768608), km=6.5),

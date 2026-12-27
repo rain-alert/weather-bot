@@ -473,8 +473,7 @@ class StorageTests(unittest.TestCase):
             self.assertIn(k, st)
         self.assertEqual(st["stage"], "early")
         self.assertEqual(st["intensity_trend"], "steady")
-        with open(os.path.join(config.STATUS_DIR, "status.json")) as f:
-            self.assertEqual(json.load(f)["version"], config.VERSION)
+        self.assertEqual(st["version"], config.VERSION)
 
     def test_status_when_radar_is_down(self):
         now = at("2026-11-25T18:03:00")
@@ -587,8 +586,8 @@ class RunTests(unittest.TestCase):
         h = self.history()[-1]
         self.assertEqual((h["sent"], h["sent_why"], h["stage"]), (True, "first", "early"))
         self.assertTrue(any(n.endswith(".npz") for n in os.listdir(os.path.join(self.dir, "out"))))
-        with open(os.path.join(config.STATUS_DIR, "status.json")) as f:
-            self.assertEqual(json.load(f)["stage"], "early")
+        with open(os.path.join(config.STATUS_DIR, "public.json")) as f:
+            self.assertEqual(json.load(f)["now"]["state"], "early")
 
     def test_no_rain_run(self):
         _, p = self.radar([EMPTY] * 4)
@@ -614,7 +613,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(post.call_count, 1)
         self.assertIn("לא רואה מכ", post.call_args.kwargs["json"]["text"])
         self.assertTrue(storage.load_state()["radar_down_notified"])
-        with open(os.path.join(config.STATUS_DIR, "status.json")) as f:
+        with open(os.path.join(config.STATUS_DIR, "public.json")) as f:
             self.assertIsNotNone(json.load(f)["radar_down_since"])
 
     def test_dry_run_saves_frames_without_state(self):
