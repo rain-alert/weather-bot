@@ -14,11 +14,12 @@ function midnights(now, n) {
   return out;
 }
 
-// מחר 06:00 עד 18:00 גשם בכל המודלים, מחרתיים 10:00 עד 16:00 בחצי מהם, וכל השאר יבש
+// מחר 06:00 עד 18:00 גשם בכל המודלים, מחרתיים 10:00 עד 16:00 בחצי מהם, ביום שאחריו טפטוף אצל שלושה, וכל השאר יבש
 function rain(m, h, t0, mid) {
   const at = t0 + h, d = mid.findIndex((x, i) => at >= x && at < mid[i + 1]), k = +clock.format(at * HOUR).slice(0, 2);
   if (d === 1 && k >= 6 && k < 18) return 60 + 25 * (m % 4);
   if (d === 2 && k >= 10 && k < 16 && m % 2) return 45;
+  if (d === 3 && k === 12 && m < 3) return 15;
   return 0;
 }
 const PLACES = [[58, 'גבעת שמואל', 32.0769, 34.848], [84, 'תל אביב-יפו', 32.08, 34.78], [1, 'ירושלים', 31.778, 35.2], [3, 'חיפה', 32.8, 34.99], [31, 'אילת', 29.55, 34.95]];
@@ -28,10 +29,10 @@ function forecast(now, {ageH = 0.2} = {}) {
   const long = m => m % 3 !== 1, row = (m, shift) => hours.map(h => h < 120 || long(m) ? rain(m, h + shift, t0, mid) : null);
   const files = {}, place = ([id, name]) => ({id, name, t0, made, now: Object.fromEntries(SPARE.models.map((m, i) => [m.id, row(i, 0)])), prev: Object.fromEntries(SPARE.models.map((m, i) => [m.id, row(i, 6)])),
     ims: {at: made, h0: t0, d: mid.slice(0, 8).map((x, i) => [day.format((x + 12) * HOUR), 9 + i % 3, 18, i === 1 ? 1140 : 1250, 3]), t: hours.map(h => 12 + h % 7), code: hours.map(() => 1250), gust: hours.map(() => 30)}});
-  const Rain = require(path.join(DOCS, 'rain.js')).use(SPARE.cal), days = mid.slice(0, 8).map((x, i) => [day.format((x + 12) * HOUR), x - t0, mid[i + 1] - t0]);
+  const Rain = require(path.join(DOCS, 'rain.js')), days = mid.slice(0, 8).map((x, i) => [day.format((x + 12) * HOUR), x - t0, mid[i + 1] - t0]);
   PLACES.forEach(p => { files[`p/${p[0]}.json`] = place(p); });
   const sum = p => days.map(([, a, b]) => { const r = Rain.ask(p.now, a, Math.min(b, 192)); return r.p == null ? null : [Math.round(r.p * 1000) / 10, r.q['0.1'], r.q['0.5'], r.q['0.9']]; });
-  files['index.json'] = {v: 2, made, t0, hours: 192, days, models: SPARE.models.map(m => ({...m, km: 10, run: made - 4 * 3600})), text: {[days[1][0]]: ['גשם לפרקים מהצפון ועד המרכז.', day.format(now) + ' 17:25:04']}, ims_at: made, cal: SPARE.cal,
+  files['index.json'] = {v: 2, made, t0, hours: 192, days, models: SPARE.models.map(m => ({...m, km: 10, run: made - 4 * 3600})), text: {[days[1][0]]: ['גשם לפרקים מהצפון ועד המרכז.', day.format(now) + ' 17:25:04']}, ims_at: made, cal: Rain.cal,
     proof: {from: '2026-09-24', to: '2026-12-25', stations: 35, leads: [1, 2, 3], yes: [2509, 2143], maybe: [5697, 2013], no: [29486, 29172]},
     places: PLACES.map(p => [...p, sum(files[`p/${p[0]}.json`]), days.map((_, i) => [9, 18, i === 1 ? 1140 : 1250]), 103])};
   files['warn.json'] = {at: made, list: [{level: 2, from: Math.floor(now / 1000) - 600, to: Math.floor(now / 1000) + 7200, text: 'אזהרה כתומה מפני הצפות במישור החוף', regions: [103]}, {level: 1, from: Math.floor(now / 1000) - 600, to: Math.floor(now / 1000) + 7200, text: 'אזהרה צהובה מפני רוחות בנגב', regions: [118]}]};

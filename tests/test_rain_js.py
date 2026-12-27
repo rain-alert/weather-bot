@@ -71,6 +71,26 @@ class RainJsTest(unittest.TestCase):
                     self.assertAlmostEqual(x["p"], y, 6)
         self.assertEqual(kinds, {"yes", "no", "maybe", None})
 
+    def test_same_numbers(self):
+        """המספרים של הנוסחה כתובים גם בדף עצמו. הם חייבים להיות זהים למנוע"""
+        js = "console.log(JSON.stringify(require(process.argv[1]).cal))"
+        r = subprocess.run(["node", "-e", js, os.path.join(ROOT, "docs", "rain.js")], capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(r.stdout), self.cal.d)
+
+    def test_more_rain_never_lowers_the_chance(self):
+        """יותר גשם במודל אחד, או חלון שמכיל את הקודם, אף פעם לא מורידים את הסיכוי"""
+        rng = np.random.default_rng(7)
+        for c in self.cases:
+            f = self.cal.features(c["M"], c["a"], c["b"])
+            if self.cal.chance(f) is None:
+                continue
+            more = c["M"].copy()
+            more[f["who"][int(rng.integers(0, f["n"]))], int(rng.integers(c["a"], c["b"]))] += float(rng.gamma(.7, 2))
+            self.assertGreaterEqual(self.cal.chance(self.cal.features(more, c["a"], c["b"])), self.cal.chance(f) - 1e-9)
+            wide = self.cal.features(c["M"], max(0, c["a"] - 2), c["b"])
+            if wide["who"] == f["who"]:
+                self.assertGreaterEqual(self.cal.chance(wide), self.cal.chance(f) - 1e-9)
+
     def test_shape_of_the_answer(self):
         for c, g in zip(self.cases, self.got):
             if g["p"] is None:

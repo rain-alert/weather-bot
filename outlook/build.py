@@ -146,7 +146,8 @@ def build(out, last=None, now=None, source=None, log=print):
     proof = read_json(os.path.join(out, 'proof.json')) or (last and read_json(os.path.join(last, 'proof.json'))) or load('proof.json')
     write_json(os.path.join(out, 'proof.json'), proof)
     index = {'v': 2, 'made': int(now.timestamp()), 't0': t0, 'hours': HOURS, 'days': [list(x) for x in days], 'models': models,
-             'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'cal': cal.d, 'proof': proof, 'places': places}
+             'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'proof': proof, 'places': places}
+    index['cal'] = load('cal_old.json')     # רק לדפים שנפתחו לפני 27.12 ולא נטענו מאז. הדף של היום לא קורא את זה. אפשר למחוק מאמצע ינואר
     write_json(os.path.join(out, 'index.json'), index)
     log(f'נבנו {len(places)} מקומות מ-{len(names)} מודלים, השירות המטאורולוגי: {"כן" if ims else "אין"}')
     return index

@@ -58,10 +58,8 @@ class PublicSite(unittest.TestCase):
             self.assertLess(size, 160_000 if name.endswith("-m.webp") else 300_000, name)
 
     def test_spare_matches_engine(self):
-        """כשמנוע התחזית לא זמין, הדפדפן קורא את המודלים בעצמו. אותם מודלים ואותה נוסחה כמו במנוע"""
+        """כשמנוע התחזית לא זמין, הדפדפן קורא את המודלים בעצמו. אותם מודלים כמו במנוע"""
         spare = json.loads(read("spare.json"))
-        with open(os.path.join(os.path.dirname(config.__file__), "calib.json"), encoding="utf-8") as f:
-            self.assertEqual(spare["cal"], json.load(f))
         self.assertEqual(spare["models"], [{"id": k, "name": m["name"], "about": m["about"], "api": m["api"]} for k, m in config.MODELS.items()])
 
 

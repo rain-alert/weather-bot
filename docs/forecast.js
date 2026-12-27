@@ -44,7 +44,6 @@ async function direct(id) {
   if (!place) return null;
   try {
     spare = spare || await (await fetch('spare.json')).json();
-    Rain.use(spare.cal);
     const r = await fetch('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({latitude: place[2], longitude: place[3], hourly: 'precipitation', models: spare.models.map(m => m.api).join(),
       forecast_days: DAYS + 1, timezone: 'GMT', timeformat: 'unixtime', cell_selection: 'nearest', past_days: 1}));
     if (!r.ok) return null;
@@ -287,12 +286,12 @@ function answerHtml(p, w, r) {                             // [התשובה, ה�
   const hrs = spanText(r, w.from, w.b), a = r.agree, some = r.p > .05, id2 = new Map(models().map(m => [m.id, m])), fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, sec = (title, sub, body) => `<section class="sec"><h2>${title}${sub ? ` <span class="sub">${sub}</span>` : ''}</h2>${body}</section>`;
   const answer = `<section class="verdict ${r.answer}"><p class="vq">${esc(Fc.loc.name)} · ${esc(w.when)} · ${esc(w.hours)}</p><div><h3 class="vt">${ANSWER[r.answer][0]}</h3><p class="vs${r.answer === 'maybe' ? '' : ' sr'}">${r.answer === 'maybe' ? '<span class="sr">' + `הסיכוי לגשם ${pc(r.p)}. ` + '</span>אי אפשר להבטיח גשם, ואי אפשר לשלול אותו.' : sentence(r)}</p></div><p class="gauge" aria-hidden="true"><small>הסיכוי לגשם</small><b>${pc(r.p)}</b>${tube(r.p)}</p>${oldNote(p)}<dl class="facts">` +
     (r.answer === 'no' ? '' : fact(r.answer === 'yes' ? 'כמות צפויה' : 'כמות, אם יירד', Rain.range(r.q)) + fact('השעות הסבירות', hrs || 'עוד לא ברורות')) +
-    fact('הסכמה בין המודלים', AGREE[a.level][0]) + fact('אי-ודאות', DOUBT[r.doubt]) + `</dl><p class="meta"><span>${[madeText(p), newestRun()].filter(Boolean).join(' · ')}</span><button type="button" class="share" id="share">שיתוף</button></p></section>`;
+    fact('הסכמה בין המודלים', AGREE[a.level][0]) + fact('אי-ודאות בתשובה', DOUBT[r.doubt]) + `</dl><p class="meta"><span>${[madeText(p), newestRun()].filter(Boolean).join(' · ')}</span><button type="button" class="share" id="share">שיתוף</button></p></section>`;
   let when = '', much = '';
   if (some) {
     const n = r.hours.length, every = n <= 8 ? 1 : n <= 14 ? 2 : 3;
     when = sec('באילו שעות', 'הסיכוי לגשם בכל שעה', bars(r.hours.map(x => ({p: x.p, label: clock(x.h), tip: `${clock(x.h)} עד ${until(x.h + 1)}: ${x.p == null ? 'אין מספיק מודלים' : Rain.pct(x.p)}${x.mm >= .1 ? `, ממוצע המודלים ${x.mm.toFixed(1)} מ״מ` : ''}`})),
-      {every, mark: .35, h: 220, title: `הסיכוי לגשם בכל שעה. ${hrs ? 'השעות הסבירות: ' + hrs : 'אף שעה לא בולטת'}`}) +
+      {every, mark: Rain.cal.hour, h: 220, title: `הסיכוי לגשם בכל שעה. ${hrs ? 'השעות הסבירות: ' + hrs : 'אף שעה לא בולטת'}`}) +
       `<p class="fc-note">${hrs ? 'העמודות הכהות הן השעות הסבירות. בבדיקה מול מדידות, ב-8 מכל 10 שעות כאלה ירד גשם באותה שעה או בשעה שלידה.' : 'אף שעה לא בולטת: הגשם יכול לרדת, אבל המודלים לא מסכימים מתי.'}</p>`);
   }
   if (r.p >= .1) {
@@ -309,8 +308,10 @@ function answerHtml(p, w, r) {                             // [התשובה, ה�
   // כמה אפשר לסמוך על זה
   const li = [], o = official(p, w.d.key), odd = o && w.b <= w.d.b && w.b - w.a >= 12 ? clash(o[3], r.answer) : null, ch = changeText(r.change, r), pr = Fc.ix && Fc.ix.proof;
   if (w.from - nowH() < 2 && Fc.loc.id === HOME.id) li.push('לשעתיים הקרובות המכ״ם מדויק יותר מכל תחזית. <a href="#now">למכ״ם החי</a>');
-  li.push(`<b>${AGREE[a.level][1]}.</b> ${a.wet} מתוך ${a.n} מראים גשם${a.amounts ? ', אבל הם חלוקים לגבי הכמות' : ''}.`);
-  li.push(`<b>אי-ודאות ${DOUBT[r.doubt]}.</b> ${r.doubt === 'low' ? 'במצבים כאלה התשובה כמעט תמיד נכונה.' : r.doubt === 'medium' ? 'רוב הסיכויים שהתשובה נכונה, אבל שינוי אפשרי.' : 'התחזית מתחדדת ככל שמתקרבים. כדאי לבדוק שוב.'}${w.d.i >= 5 ? ' זה עוד רחוק, ותחזית ל-5 ימים ומעלה פחות מדויקת.' : ''}`);
+  // כמה מודלים מראים טפטוף והתשובה בכל זאת ״לא צפוי״: מסבירים למה, אחרת ״הסכמה נמוכה״ ליד ״אי-ודאות נמוכה״ נראה כמו סתירה
+  const tiny = a.wet > 0 && Math.max(...r.models.map(m => m.mm || 0)) < 1, dry = r.answer === 'no' && a.level !== 'high';
+  li.push(`<b>${AGREE[a.level][1]}.</b> ${a.wet} מתוך ${a.n} מראים גשם${tiny ? ', פחות ממ״מ אחד' : a.amounts ? ', אבל הם חלוקים לגבי הכמות' : ''}.`);
+  li.push(`<b>אי-ודאות ${DOUBT[r.doubt]}.</b> ${r.doubt === 'low' ? dry ? 'בבדיקה מול מדידות, כשרק חלק מהמודלים הראו גשם כזה, כמעט תמיד נשאר יבש.' : 'במצבים כאלה התשובה כמעט תמיד נכונה.' : r.doubt === 'medium' ? 'רוב הסיכויים שהתשובה נכונה, אבל שינוי אפשרי.' : 'התחזית מתחדדת ככל שמתקרבים. כדאי לבדוק שוב.'}${w.d.i >= 5 ? ' זה עוד רחוק, ותחזית ל-5 ימים ומעלה פחות מדויקת.' : ''}`);
   if (r.change) li.push(`<b>לעומת אתמול:</b> ${ch ? esc(ch) : 'אין שינוי משמעותי.'}`);
   if (o && CODE[o[3]]) li.push(`<b>התחזית הרשמית ליום הזה:</b> ${esc(CODE[o[3]][1])}${odd ? '. שימו לב, היא שונה מהתשובה כאן' : ''}.`);
   if (pr && pr.yes && pr.yes[0] > 100) li.push(`<b>בבדיקה מול ${pr.stations} תחנות מדידה:</b> אחרי ״צפוי גשם״ ירד גשם ב-${bdi(Math.round(pr.yes[1] / pr.yes[0] * 100) + '%')} מהמקרים, ואחרי ״לא צפוי״ נשאר יבש ב-${bdi(Math.round(pr.no[1] / pr.no[0] * 100) + '%')}.`);
@@ -553,7 +554,7 @@ async function loadForecast() {
   fcBusy = true; fcAt = Date.now();
   try {
     const [ix, warn] = await Promise.all([getJson('forecast', 'index.json'), getJson('forecast', 'warn.json')]);
-    if (ix && ix.places && (!Fc.ix || ix.made >= Fc.ix.made)) { Fc.ix = ix; Rain.use(ix.cal); }
+    if (ix && ix.places && (!Fc.ix || ix.made >= Fc.ix.made)) Fc.ix = ix;
     if (warn && (!Fc.warn || warn.at >= Fc.warn.at)) Fc.warn = warn;
     if (Fc.ix && !Fc.ix.places.some(x => x[0] === Fc.loc.id)) { Fc.loc = {id: HOME.id, name: HOME.name}; store.set('place', Fc.loc); }
     const loc = Fc.loc, [p, home] = await Promise.all([placeFile(loc.id), placeFile(HOME.id)]);

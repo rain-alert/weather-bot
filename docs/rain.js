@@ -2,7 +2,15 @@
 // אין כאן גישה לדף. נכנסות תחזיות של מודלים (מאיות מ"מ לשעה, null = המודל לא מגיע לשעה), ויוצאת תשובה
 'use strict';
 const Rain = (() => {
-  let C = null;                                         // הקבועים שנלמדו מהמדידות, מתוך index.json
+  // הקבועים שנלמדו מהמדידות, בדיוק כמו ב-outlook/calib.json (הבדיקה האוטומטית משווה). הם כאן ולא בקובץ התחזית, כדי שהחישוב והמספרים שלו יתחלפו תמיד יחד
+  let C = {
+    coef: [-5.3399, 3.2066, 2.0599],
+    kx: [0, 0.004, 0.008, 0.014, 0.022, 0.035, 0.055, 0.08, 0.12, 0.18, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1],
+    ky: [0.0, 0.0007, 0.0037, 0.016, 0.031, 0.0539, 0.0802, 0.1122, 0.1625, 0.2345, 0.2938, 0.3517, 0.4327, 0.5033, 0.5993, 0.7173, 0.8546, 0.9492, 1.0],
+    q: {'0.1': [0.2682, 0.5911, -0.2276], '0.25': [0.2329, 0.9784, -0.2975], '0.5': [0.391, 1.177, -0.2356], '0.75': [0.8205, 1.3972, -0.2729], '0.9': [1.4526, 1.6353, -0.4079]},
+    ex: {'1': [-5.7335, 0.001, 1.4529, 2.3939, 1.4927], '5': [-6.8564, 0.4883, 1.1199, 1.8649, 1.0853], '10': [-7.6875, 0.5697, 0.9919, 1.4416, 1.0749], '20': [-8.7188, 0.8691, 1.9989, -0.4502, 0.8308]},
+    yes: 0.7, no: 0.1, hour: 0.3, near: 3, min_models: 5, max_day: 6
+  };
   const sig = z => 1 / (1 + Math.exp(-Math.min(30, Math.max(-30, z))));
   function interp(x, X, Y) {
     if (x <= X[0]) return Y[0];
@@ -27,7 +35,7 @@ const Rain = (() => {
     return n ? {n, lg: lg / n, wet: wet / n, near: near / n, mm: sum / n, each, who} : {n: 0, each, who};
   }
   const chance = f => f.n < C.min_models ? null
-    : interp(sig(C.coef[0] + C.coef[1] * f.lg + C.coef[2] * f.wet + C.coef[3] * f.near), C.kx, C.ky);
+    : interp(sig(C.coef[0] + C.coef[1] * Math.sqrt(Math.max(0, f.lg)) + C.coef[2] * f.near), C.kx, C.ky);
   const byNum = o => Object.keys(o).sort((x, y) => x - y);
   // כמה יירד אם יירד: אחוזון -> מ"מ
   function amount(f) {
@@ -101,7 +109,7 @@ const Rain = (() => {
   }
   const middle = q => { const m = mmRound(q['0.5']); return m < 1 ? 'פחות ממ״מ' : `${m} מ״מ`; };
 
-  const api = {use(cal) { C = cal; return api; }, features, chance, amount, exceed, answer, agree, doubt, ask, pct, range, middle, mmRound};
+  const api = {use(cal) { C = cal; return api; }, get cal() { return C; }, features, chance, amount, exceed, answer, agree, doubt, ask, pct, range, middle, mmRound};
   return api;
 })();
 if (typeof module !== 'undefined') module.exports = Rain;
