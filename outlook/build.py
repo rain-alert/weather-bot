@@ -143,7 +143,9 @@ def build(out, last=None, now=None, source=None, log=print):
     for name, data in (('ims.json', ims), ('warn.json', warn)):
         if data:
             write_json(os.path.join(out, name), data)
-    proof = read_json(os.path.join(out, 'proof.json')) or (last and read_json(os.path.join(last, 'proof.json'))) or load('proof.json')
+    # מספרי הדיוק של הנוסחה הזאת בלבד: מהבדיקה של עכשיו, או מהפעם הקודמת, או מה שנמדד כשהנוסחה נלמדה
+    seen = (read_json(os.path.join(x, 'proof.json')) for x in (out, last) if x)
+    proof = next((x for x in seen if x and x.get('formula') == cal.id), None) or load('proof.json')
     write_json(os.path.join(out, 'proof.json'), proof)
     index = {'v': 2, 'made': int(now.timestamp()), 't0': t0, 'hours': HOURS, 'days': [list(x) for x in days], 'models': models,
              'text': (ims or {}).get('text') or {}, 'ims_at': (ims or {}).get('at'), 'proof': proof, 'formula': cal.id, 'places': places}

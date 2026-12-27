@@ -28,8 +28,9 @@ const ok = (name, v, info = '') => { if (!v) bad++; console.log(v ? '✓' : '✗
       await w.close();
       await p.waitForSelector('#login', {state: 'visible'});
     }
-    const scope = (new URL(to).searchParams.get('scope') || '').split(/\s+/).filter(Boolean).map(x => x.split('/').pop()).sort().join(' ');
-    ok('כפתור הכניסה פותח את Google, ומבקש רק שם, כתובת ותמונה', to.startsWith('https://accounts.google.com/') && /^(email openid profile|openid userinfo\.email userinfo\.profile)$/.test(scope), `${to.split('?')[0]} ${scope}`);
+    // אותה הרשאה נכתבת בשתי צורות: email או .../auth/userinfo.email
+    const scope = (new URL(to).searchParams.get('scope') || '').split(/\s+/).filter(Boolean).map(x => x.replace(/^https:\/\/www\.googleapis\.com\/auth\/userinfo\./, '')).sort().join(' ');
+    ok('כפתור הכניסה פותח את Google, ומבקש רק שם, כתובת ותמונה', to.startsWith('https://accounts.google.com/') && scope === 'email openid profile', `${to.split('?')[0]} ${scope}`);
   }
   await browser.close();
   process.exit(bad ? 1 : 0);
