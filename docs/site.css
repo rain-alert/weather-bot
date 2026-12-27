@@ -32,6 +32,8 @@ body[data-s=now]{--al:#d0243a;--alink:#fff}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:84px}
 body{margin:0;font:17px/1.6 Rubik,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);min-height:100vh}
+main{min-height:100vh;min-height:100svh}          /* הכותרת התחתונה לא מציצה וקופצת בזמן שהנתונים נטענים */
+#fcSay:empty::before,#cityWhen:empty::before,body[data-s=stale] :is(#stateSub,#foot):empty::before{content:"\00a0"}
 a{color:var(--sea);text-underline-offset:.18em}
 button,input,select{font:inherit;color:inherit}
 button{touch-action:manipulation}
@@ -460,7 +462,7 @@ footer a{color:#fff}
   :root{--strip:max(190px,30vw)}
   .top{height:64px;margin-bottom:-64px}
   .top .tabs{display:none}
-  body{padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+  footer{padding-bottom:calc(134px + env(safe-area-inset-bottom))}          /* הצבע של הכותרת התחתונה ממשיך עד מתחת לתפריט */
   .bottom{display:block;position:fixed;inset-inline:max(10px,calc(50vw - 250px));bottom:calc(10px + env(safe-area-inset-bottom));z-index:70;border-radius:26px;background:var(--raise);box-shadow:0 0 0 1px var(--line),0 16px 40px -10px rgba(2,12,30,.5);padding:6px}
   .bottom .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
   .bottom .tabs a{flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:0 2px;border-radius:20px;color:var(--mute);font-size:.86rem;line-height:1.2}
@@ -518,3 +520,5 @@ footer a{color:#fff}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (forced-colors:active){.tube,.track,.hb i,.ml i,.rng i{border:1px solid}.tube u,.fill,.hb u,.ml u,.rng u{background:Highlight;forced-color-adjust:none}}
+/* דפדפנים בלי color-mix, למשל אייפון לפני iOS 16.2 */
+@supports not (color:color-mix(in srgb,red,blue)){.tube u::before{background:var(--water)}.chart .hit:hover{fill:transparent}}

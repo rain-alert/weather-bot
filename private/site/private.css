@@ -191,3 +191,5 @@ tr.us td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
   .tight table.acc{font-size:.84rem}.tight table.acc th,.tight table.acc td{padding:8px 5px}.tight .meter{display:none}
   .tight td small{display:block;font-size:.76rem}.tight td:not(:last-child):not(:first-child){white-space:nowrap}
 }
+/* דפדפנים בלי color-mix, למשל אייפון לפני iOS 16.2 */
+@supports not (color:color-mix(in srgb,red,blue)){.top{background:var(--bg)}.bottom,.player{background:var(--card)}tr.us td{background:var(--bg2)}}
