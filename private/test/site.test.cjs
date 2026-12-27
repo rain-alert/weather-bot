@@ -66,7 +66,8 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   await p.waitForFunction(() => document.querySelectorAll('#chat img.pic').length > 0);
   await p.$$eval('#chat img.pic', x => x[x.length - 1].scrollIntoView({block: 'center'}));
   await p.locator('#chat img.pic').last().click();
-  ok('הגדלת תמונה', await p.$eval('#zoom', d => d.open && d.querySelector('img').naturalWidth === 900));
+  const zoomed = () => p.waitForFunction(() => { const d = document.getElementById('zoom'); return d.open && d.querySelector('img').naturalWidth === 900; }, null, {timeout: 4000}).then(() => true, () => false);
+  ok('הגדלת תמונה', await zoomed(), await p.$eval('#zoom', d => `open ${d.open}, ${d.querySelector('img').src.slice(0, 5)} ${d.querySelector('img').naturalWidth}`));
   await p.keyboard.press('Escape');
   ok('סגירת התמונה', !await p.$eval('#zoom', d => d.open));
   ok('עדכון מקושר להתראה', await p.$$eval('#chat .reply[data-to]', x => x.length) > 0);
@@ -107,6 +108,22 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   ok('הדף נגלל אליה', await p.$eval('#chat', c => c.scrollHeight - c.scrollTop - c.clientHeight < 60));
   console.log(`הודעה חדשה הופיעה בדף ${took} אלפיות שנייה אחרי שטלגרם אישר`);
 
+  // --- הודעה שנכנסת באמצע קריאה: התמונה והפרטים שנפתחו נשארים, שום דבר לא זז, והלחיצה לא הולכת לאיבוד
+  const push = (id, n = 1) => py('-c', `import sys; sys.path[:0] = ['.', 'private/test']; import seed; from datetime import datetime, timedelta; m = seed.mirror.start(); t = datetime.now(seed.config.TZ)\nfor i in range(${n}): m.push({'t': (t + timedelta(milliseconds=i)).isoformat(), 'kind': 'alert', 'id': ${id} + i, 'text': '☔ <b>יורד גשם עכשיו</b>'})\nm.flush(30)`);
+  const old = await p.evaluateHandle(() => [...document.querySelectorAll('#chat article.msg')].filter(x => x.querySelector('.shot')).at(-6));
+  const tall = await old.evaluate(x => { x.scrollIntoView({block: 'center'}); return x.offsetHeight; });
+  await p.waitForFunction(x => { const i = x.querySelector('img.pic'); return i && i.complete && i.naturalWidth; }, old);
+  await old.evaluate(x => { x.querySelector('details').open = true; });
+  const place = () => old.evaluate(x => [x.isConnected && Math.round(x.getBoundingClientRect().top), x.isConnected && x.querySelector('details').open].join()), spot = await place(), im = await (await old.$('img.pic')).boundingBox();
+  ok('המקום של התמונה שמור לפני שהיא נטענת', tall === await old.evaluate(x => { x.querySelector('details').open = false; const h = x.offsetHeight; x.querySelector('details').open = true; return h; }), tall);
+  await p.mouse.move(im.x + im.width / 2, im.y + im.height / 2); await p.mouse.down();
+  push(5050);
+  await p.waitForSelector('#m5050');
+  ok('הודעה חדשה לא מזיזה את מה שקוראים', await place() === spot, `${spot} -> ${await place()}`);
+  await p.mouse.up();
+  ok('לחיצה בזמן שנכנסת הודעה', await zoomed());
+  await p.keyboard.press('Escape');
+
   // --- שאר הדפים, מצב כהה, יציאה
   const PAGES = {state: ['גשם בדרך', 'מכ״ם השירות המטאורולוגי', 'שלבי ההתראה'], history: ['היסטוריית התראות', 'הודעות'], stats: ['גלים עם התראה מראש', 'השוואה בין גרסאות', 'כל הגלים'],
     activity: ['בדיקות של הבוט', 'מאישור טלגרם עד האתר הזה', 'לא ענה (ConnectTimeout). הבוט עבר לגיבוי', 'איחרה. הבוט עבר לגיבוי', 'לא ענה (ConnectTimeout). הבוט השתמש בתמונות ששמר']};
@@ -130,7 +147,6 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   });
   ok('היסטוריה: כל ההודעות והדיווחים', H.shown === H.want, JSON.stringify(H));
   ok('היסטוריה: יום שנטען חלקית לא מוצג', H.part.length > 0 && H.part.every(d => d > H.cut) && H.more, JSON.stringify(H));
-  const push = (id, n = 1) => py('-c', `import sys; sys.path[:0] = ['.', 'private/test']; import seed; from datetime import datetime, timedelta; m = seed.mirror.start(); t = datetime.now(seed.config.TZ)\nfor i in range(${n}): m.push({'t': (t + timedelta(milliseconds=i)).isoformat(), 'kind': 'alert', 'id': ${id} + i, 'text': '☔ <b>יורד גשם עכשיו</b>'})\nm.flush(30)`);
   await p.$eval('#v-history .hday:last-of-type', x => { x.open = true; });
   push(5100);
   await p.waitForSelector('#v-history [data-o=m5100]', {state: 'attached'});
@@ -167,7 +183,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   ok('אחרי ניתוק: מתחילים מהחדשות', await p.evaluate(() => !window.privateData.msgs.has('7000') && window.privateData.msgs.size === 80));
   for (let i = 0; i < 5 && await p.$('#more'); i++) { await p.click('#more'); await p.waitForTimeout(400); }
   const ids = await p.evaluate(() => [...window.privateData.msgs.keys()].map(Number));
-  ok('אחרי ניתוק: כל ההודעות', !await p.$('#more') && ids.length === seed.messages + 94 && Array.from({length: 90}, (_, i) => 7000 + i).every(x => ids.includes(x)), ids.length);
+  ok('אחרי ניתוק: כל ההודעות', !await p.$('#more') && ids.length === seed.messages + 95 && Array.from({length: 90}, (_, i) => 7000 + i).every(x => ids.includes(x)), ids.length);
   await p.end('טלפון');
   await browser.close(); server.close();
   console.log(`${good} בדיקות עברו, ${bad} נכשלו`);
