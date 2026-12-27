@@ -24,15 +24,10 @@
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <link rel="stylesheet" href="vendor/fonts/rubik.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="site.css?v=6.1">
-<script>
-// ערכת הנושא נקבעת לפני הציור, בלי הבהוב
-try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
+<link rel="stylesheet" href="site.css?v=7.0">
 </head>
-<body data-s="stale">
+<body data-s="load">
 <a class="skip" href="#main">דלג לתוכן הראשי</a>
-<div id="warnings"></div>
 
 <header class="top" id="top">
   <div class="in">
@@ -41,35 +36,32 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
       <span>גשם בגבעת שמואל</span>
     </h1>
     <nav class="tabs" aria-label="ניווט ראשי" data-nav></nav>
-    <p class="live"><span class="dot" aria-hidden="true"></span><span id="liveTxt">טוען…</span></p>
-    <button class="iconbtn" id="theme" type="button" aria-label="החלפת מצב תצוגה בהיר או כהה">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-    </button>
+    <p class="live" id="live"><span class="dot" aria-hidden="true"></span><span id="liveTxt"></span></p>
   </div>
 </header>
 
 <main id="main" tabindex="-1">
 
-  <!-- ============ עכשיו ============ -->
+  <!-- ============ עכשיו: תמיד גבעת שמואל ============ -->
   <section class="view" id="v-now" aria-label="עכשיו">
     <div class="hero" data-hero>
       <div id="sky" class="sky" aria-hidden="true"></div>
       <section class="say" id="hero" aria-labelledby="t-now">
-        <h2 id="t-now" class="sr">מצב ההתראה בגבעת שמואל והסביבה</h2>
-        <div class="who"><span class="glyph" id="glyph" aria-hidden="true"></span><p><b>גבעת שמואל והסביבה</b><span class="wx" id="wxNow"></span></p></div>
-        <p class="state" id="stateTitle">טוען</p>
-        <p class="stsub" id="stateSub"></p>
-        <div class="eta" id="etaRow" hidden><div class="big" id="eta"></div><div class="when" id="etaAt"></div></div>
+        <h2 id="t-now" class="place">גבעת שמואל</h2>
+        <div class="wx" id="wxNow"></div>
+        <div class="status">
+          <p class="state" id="stateTitle">טוען…</p>
+          <p class="eta" id="etaRow" hidden><b id="eta"></b><span id="etaAt"></span></p>
+          <p class="stsub" id="stateSub"></p>
+        </div>
         <dl class="facts" id="facts" hidden></dl>
         <p class="warn" id="warn" hidden></p>
-        <p class="sent" id="sentLine" hidden></p>
-        <p class="meta" id="foot"></p>
         <p class="sr" id="announce" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="mapcard" aria-labelledby="h-map">
-        <div class="maphead"><h2 id="h-map" data-live="false"><span class="dot" aria-hidden="true"></span>מכ״ם גשם</h2><span class="age" id="frameAge"></span></div>
-        <p id="mapDesc" class="sr">מפת מכ״ם של כל הארץ, עם טבעות של 10, 20 ו-30 ק״מ סביב גבעת שמואל. אפשר להזיז את המפה בחיצים ולהתקרב או להתרחק במקשי פלוס ומינוס. מצב ההתראה עצמו כתוב בטקסט בראש העמוד.</p>
+      <section class="card mapcard" aria-labelledby="h-map">
+        <h2 id="h-map" class="maptag" data-live="false"><span class="dot" aria-hidden="true"></span><span id="mapTag">מכ״ם</span></h2>
+        <p id="mapDesc" class="sr">מפת מכ״ם של כל הארץ. אפשר להזיז את המפה בחיצים ולהתקרב או להתרחק במקשי פלוס ומינוס. מצב ההתראה עצמו כתוב בטקסט בראש העמוד.</p>
         <div class="mapwrap">
           <div id="map" role="region" aria-label="מפת מכ״ם" aria-describedby="mapDesc"></div>
           <p class="mapmsg" id="mapMsg" hidden></p>
@@ -82,133 +74,110 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
         </div>
         <div class="mapfoot">
           <span class="scale" aria-hidden="true">קל <span class="bar"></span> חזק</span>
-          <span id="mapSrc">מכ״ם: השירות המטאורולוגי הישראלי · <span lang="en">© OpenStreetMap</span></span>
+          <span id="mapSrc">השירות המטאורולוגי · <span lang="en">© OpenStreetMap</span></span>
         </div>
       </section>
     </div>
 
-    <section class="band trendband" id="trendBox" aria-labelledby="h-trend" hidden>
-      <div class="in split">
-        <div><h2 id="h-trend">כמה קרוב הגשם</h2><p class="lead">המרחק של הגשם הקרוב ביותר מגבעת שמואל, בשעתיים האחרונות. ככל שהקו יורד, הגשם מתקרב.</p></div>
-        <div class="trend" id="trend"></div>
-      </div>
-    </section>
-
-    <section class="band next" aria-labelledby="h-next">
-      <div class="in">
-        <div class="bandhead"><h2 id="h-next">הגשם הבא</h2><button class="placebtn" type="button" data-place></button></div>
-        <div id="nextRain"><p class="none">טוען תחזית…</p></div>
-      </div>
-    </section>
-
-    <section class="band ribbon" aria-labelledby="h-hours">
-      <div class="in bandhead"><h2 id="h-hours">24 השעות הקרובות</h2><a class="more" href="#forecast">כל השבוע</a></div>
-      <div id="nextHours"><p class="none in">טוען תחזית…</p></div>
-    </section>
-
-    <section class="band quick" aria-labelledby="h-quick">
-      <div class="in split">
-        <div><h2 id="h-quick">האם ירד גשם?</h2><p class="lead">בוחרים יישוב, יום ושעות, ומקבלים תשובה אחת ברורה: צפוי, לא צפוי, או שעוד אי אפשר לדעת.</p><a class="btn" href="#ask">לבדוק מקום ושעה</a></div>
-        <div id="quick" class="qlist"></div>
-      </div>
-    </section>
-
-    <section class="band info" aria-labelledby="h-info">
-      <div class="in split">
-        <h2 id="h-info">איך זה עובד</h2>
-        <div class="acc">
-          <details>
-            <summary>ההתראה והמכ״ם</summary>
-            <p>כל 5 דקות נבדקת תמונת המכ״ם של השירות המטאורולוגי. כשגשם מתקדם לכיוון גבעת שמואל, מופיעה כאן התראה עם שעת הגעה משוערת. ההתראה מתאימה לגבעת שמואל ולסביבה הקרובה.</p>
-            <p>תמונת מכ״ם מתפרסמת כמה דקות אחרי שנמדדה. החישוב מתחשב בזה, ולכן ליד כל זמן כתוב גם מתי התמונה נמדדה. מכ״ם יכול להראות גשם שמתאדה לפני שהוא מגיע לקרקע.</p>
-          </details>
-          <details>
-            <summary>איך עונים על ״האם ירד גשם?״</summary>
-            <p>האתר קורא 10 מודלים של מזג אוויר, ובודק מה קרה בעבר כשהם אמרו דבר דומה. הסיכוי שמוצג מגיע מהשוואה למדידות של 35 תחנות בארץ, ולא מספירה של מודלים: גם כש-8 מתוך 10 מודלים מראים גשם, הוא יורד רק בערך בחצי מהפעמים.</p>
-            <p id="proofTxt"></p>
-          </details>
-          <details>
-            <summary>מאיפה הנתונים, ומה חשוב לדעת</summary>
-            <p>המכ״ם, הטמפרטורות, התחזית הרשמית והאזהרות: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a>. המודלים: <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a>. המפה: <span lang="en">OpenFreeMap, © OpenStreetMap</span>. שמות היישובים: <a href="https://github.com/eladnava/pikud-haoref-api" rel="noopener" lang="en">pikud-haoref-api</a>.</p>
-            <p>זה אתר פרטי, ולא אתר של השירות המטאורולוגי. השירות אינו אחראי לחישובים ולתשובות שמופיעים כאן. במזג אוויר מסוכן פועלים לפי האזהרות וההנחיות הרשמיות.</p>
-          </details>
-        </div>
-      </div>
-    </section>
-  </section>
-
-  <!-- ============ האם ירד גשם? ============ -->
-  <section class="view" id="v-ask" aria-labelledby="t-ask" hidden>
-    <div class="hero askhero" data-hero>
-      <section class="say askform">
-        <h2 id="t-ask" class="state">האם ירד גשם?</h2>
-        <div class="q"><span class="ql">איפה</span><button class="placebtn big" type="button" data-place></button></div>
-        <div class="q"><span class="ql" id="qDay">באיזה יום</span><div class="chips days7" id="askDays" role="group" aria-labelledby="qDay"></div></div>
-        <div class="q"><span class="ql" id="qHours">באילו שעות</span><div class="chips" id="askHours" role="group" aria-labelledby="qHours"></div></div>
-        <div class="exact" id="askExact" hidden>
-          <label>משעה <select id="askA"></select></label>
-          <label>עד שעה <select id="askB"></select></label>
-        </div>
+    <div class="cards">
+      <section class="card strip" aria-labelledby="h-hours">
+        <h2 id="h-hours" class="sr">24 השעות הקרובות</h2>
+        <div id="nextHours"><p class="none">טוען…</p></div>
       </section>
-      <div class="asktop" id="askTop" aria-live="polite"><p class="none">טוען תחזית…</p></div>
+      <section class="card nextcard" aria-labelledby="h-next">
+        <h2 id="h-next" class="cap">הגשם הבא</h2>
+        <div id="nextRain"><p class="none">טוען…</p></div>
+      </section>
     </div>
-    <div class="band"><div class="in askout" id="askOut"></div></div>
   </section>
 
   <!-- ============ תחזית ============ -->
-  <section class="view" id="v-forecast" aria-labelledby="t-fc" hidden>
+  <section class="view" id="v-forecast" aria-label="תחזית" hidden>
     <div class="hero low" data-hero>
-      <section class="say"><h2 id="t-fc" class="state">תחזית לשבוע</h2><p class="stsub" id="fcSay"></p><button class="placebtn big" type="button" data-place></button></section>
+      <section class="say">
+        <button class="place" type="button" data-place></button>
+        <h2 class="headline" id="fcSay">טוען…</h2>
+      </section>
     </div>
-    <div class="band"><div class="in fcgrid" id="fcOut"><p class="none">טוען תחזית…</p></div></div>
+    <div class="cards" id="fcOut"><p class="none">טוען…</p></div>
+  </section>
+
+  <!-- ============ ירד גשם? ============ -->
+  <section class="view" id="v-ask" aria-label="ירד גשם?" hidden>
+    <div class="hero askhero" data-hero>
+      <section class="say askform">
+        <button class="place" type="button" data-place></button>
+        <h2 class="headline">ירד גשם?</h2>
+        <div class="seg days7" id="askDays" role="group" aria-label="באיזה יום"></div>
+        <div class="seg hours6" id="askHours" role="group" aria-label="באילו שעות"></div>
+        <div class="exact" id="askExact" hidden>
+          <label>מ- <select id="askA" aria-label="משעה"></select></label>
+          <label>עד <select id="askB" aria-label="עד שעה"></select></label>
+        </div>
+      </section>
+      <div class="asktop" id="askTop" aria-live="polite"><p class="none">טוען…</p></div>
+    </div>
+    <div class="cards" id="askOut"></div>
   </section>
 
   <!-- ============ ערים ============ -->
-  <section class="view" id="v-cities" aria-labelledby="t-cities" hidden>
+  <section class="view" id="v-cities" aria-label="ערים" hidden>
     <div class="hero low" data-hero>
-      <section class="say"><h2 id="t-cities" class="state">גשם בכל הארץ</h2><p class="stsub" id="cityWhen"></p><div class="chips days7" id="cityDays" role="group" aria-label="בחירת יום"></div></section>
+      <section class="say">
+        <h2 class="place">כל הארץ</h2>
+        <div class="seg days7" id="cityDays" role="group" aria-label="בחירת יום"></div>
+      </section>
     </div>
-    <div class="band"><div class="in city-grid">
-      <section class="citymap" aria-labelledby="h-cmap">
-        <h2 id="h-cmap" class="sr">הסיכוי לגשם לפי מקום</h2>
+    <div class="cards city-grid">
+      <section class="card citymap" aria-labelledby="h-cmap">
+        <h2 id="h-cmap" class="sr">מפת הסיכוי לגשם</h2>
         <div class="mapwrap"><div id="cityMap" role="region" aria-label="מפת הסיכוי לגשם. הנתונים של הערים הגדולות מופיעים גם ברשימה"></div></div>
         <div class="mapfoot" id="cityLegend"></div>
       </section>
-      <section aria-labelledby="h-clist">
-        <div class="bandhead"><h2 id="h-clist">השוואה בין ערים</h2><button class="placebtn" type="button" id="cityAdd">הוספת עיר</button></div>
-        <div id="cityList"><p class="none">טוען תחזית…</p></div>
+      <section class="card" aria-labelledby="h-clist">
+        <h2 id="h-clist" class="sr">הסיכוי לגשם בערים</h2>
+        <div id="cityList"><p class="none">טוען…</p></div>
       </section>
-    </div></div>
+    </div>
   </section>
 </main>
 
 <dialog class="dlg" id="placeDlg" aria-labelledby="dlgT">
   <div class="dlghead"><h2 id="dlgT">בחירת מקום</h2>
-    <button class="iconbtn" type="button" id="dlgClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="dlgq">
     <label for="placeQ" class="sr">חיפוש יישוב</label>
-    <input id="placeQ" type="search" placeholder="חיפוש יישוב, למשל חיפה" autocomplete="off" enterkeyhint="search">
-    <button class="btn ghost" type="button" id="placeMe">המיקום שלי</button>
+    <input id="placeQ" type="search" placeholder="חיפוש יישוב" autocomplete="off" enterkeyhint="search">
+    <button class="btn" type="button" id="placeMe">המיקום שלי</button>
   </div>
   <p class="none" id="placeMsg" role="status"></p>
   <ul class="locres" id="placeRes"></ul>
 </dialog>
 
+<dialog class="dlg" id="aboutDlg" aria-labelledby="abT">
+  <div class="dlghead"><h2 id="abT">אודות</h2>
+    <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <dl class="about">
+    <div><dt>מכ״ם, טמפרטורות ותחזית רשמית</dt><dd><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a></dd></div>
+    <div><dt>מודלים</dt><dd><a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.he" rel="noopener" lang="en">CC BY 4.0</a>)</dd></div>
+    <div><dt>מפה</dt><dd lang="en"><a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></dd></div>
+    <div><dt>שמות היישובים</dt><dd><a href="https://github.com/eladnava/pikud-haoref-api" rel="noopener" lang="en">pikud-haoref-api</a></dd></div>
+    <div><dt>פרטיות</dt><dd>האתר לא אוסף מידע. המיקום שלך נשאר במכשיר.</dd></div>
+    <div><dt>במזג אוויר מסוכן</dt><dd>פועלים לפי ההנחיות הרשמיות.</dd></div>
+  </dl>
+</dialog>
+
 <nav class="bottom" aria-label="ניווט ראשי (טלפון)"><div class="tabs" data-nav></div></nav>
 <footer>
-  <div class="in">
-    <p class="fbrand">גשם בגבעת שמואל</p>
-    <p>מכ״ם, טמפרטורות ואזהרות: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a>. מודלים: <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (CC BY 4.0).</p>
-    <p>אתר פרטי. השירות המטאורולוגי אינו אחראי לחישובים שמוצגים כאן.</p>
-    <p>האתר לא אוסף מידע על מי שנכנס אליו. המיקום המדויק שלך נשאר במכשיר.</p>
-  </div>
+  <p>נתונים: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a> · <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a></p>
+  <p>אתר פרטי. השירות המטאורולוגי אינו אחראי לחישובים. <button type="button" id="about">אודות</button></p>
 </footer>
-<noscript><p style="text-align:center">הדף צריך JavaScript כדי להציג את המכ״ם, ההתראה והתחזית.</p></noscript>
+<noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
-<script src="rain.js?v=6.1"></script>
-<script src="scene.js?v=6.1"></script>
-<script src="app.js?v=6.1"></script>
-<script src="map.js?v=6.1"></script>
-<script src="forecast.js?v=6.1"></script>
+<script src="rain.js?v=7.0"></script>
+<script src="scene.js?v=7.0"></script>
+<script src="app.js?v=7.0"></script>
+<script src="map.js?v=7.0"></script>
+<script src="forecast.js?v=7.0"></script>
 </body>
 </html>

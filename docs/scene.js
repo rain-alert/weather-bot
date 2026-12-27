@@ -75,12 +75,14 @@ const Scene = (() => {
       if (im) im.style.setProperty('--o', on ? o.toFixed(2) : 0);
     });
   }
+  // העמוד כולו בצבע השמיים שלמעלה, והכרטיסים בהירים ממנו במעט
+  const page = top => { const st = document.documentElement.style; st.setProperty('--sky', top); st.setProperty('--card', mix(top, '#a9c8f5', .14)); };
   // clouds 0..1 כמה מעונן, km המרחק של הגשם (null = אין), raining = יורד עכשיו, dull = אין נתונים
   function set({t = Date.now(), clouds = 0, km = null, raining = false, dull = 0} = {}) {
     if (!el) return;
     const {alt, hour} = sun(t), near = km == null || raining ? 0 : clamp(1 - km / 80), g = clamp(Math.max(dull, raining ? 1 : Math.max(ramp(.5, 1, clouds) * .8, near * .75))), c = colors(alt, g);
     const night = ramp(1, -9, alt), dusk = ramp(-8, 1, alt) * ramp(13, 5, alt), day = alt > -4, x = day ? clamp(.5 - hour / 150, .05, .95) : 0, st = el.style;
-    c.forEach((v, i) => st.setProperty('--s' + i, v)); document.documentElement.style.setProperty('--sky', c[0]); document.querySelector('meta[name=theme-color]')?.setAttribute('content', c[0]);
+    c.forEach((v, i) => st.setProperty('--s' + i, v)); page(c[0]); document.querySelector('meta[name=theme-color]')?.setAttribute('content', c[0]);
     st.setProperty('--hi', (ramp(9, 15, alt) * (1 - g)).toFixed(2)); st.setProperty('--lo', (dusk * clamp(1 - g * 1.2)).toFixed(2)); st.setProperty('--mo', (ramp(-4, -9, alt) * clamp(1 - g * 1.05)).toFixed(2)); st.setProperty('--st', (night * clamp(1 - g * 1.15)).toFixed(2));
     st.setProperty('--lx', (x * 100).toFixed(1) + '%'); st.setProperty('--ly', (.42 + clamp(alt / 12) * .3).toFixed(2));
     const cu = clamp(raining ? 0 : .25 + clouds * 1.1) * (1 - g * .55);

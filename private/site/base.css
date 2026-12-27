@@ -131,10 +131,6 @@ main{max-width:1180px;margin:auto;padding:18px}
 .radarimg{image-rendering:auto}
 
 /* מגמה */
-.trend svg{width:100%;height:auto;display:block}
-.trend .ax{font-size:11px;fill:var(--mute)}
-.legend{font-size:.76rem;color:var(--mute);margin-top:4px}
-.legend i{display:inline-block;width:14px;height:3px;background:var(--accent);vertical-align:middle;margin-inline-end:6px;border-radius:2px}
 
 /* תצוגה מקדימה של תחזית בעמוד הראשי */
 .hours{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
@@ -180,6 +176,8 @@ main{max-width:1180px;margin:auto;padding:18px}
 /* תרשימים וטבלאות */
 .chart svg{width:100%;height:auto;display:block}
 .chart .ax{font-size:11px;fill:var(--mute)}
+.chart .rt{direction:rtl;text-anchor:end}
+.chart .last{font-size:17px;font-weight:700;fill:var(--ink);stroke:var(--card);stroke-width:5px;paint-order:stroke;stroke-linejoin:round}
 .tablewrap{overflow-x:auto}
 
 /* איך זה עובד */

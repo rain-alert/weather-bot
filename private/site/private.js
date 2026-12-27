@@ -135,7 +135,7 @@ function listen() {
 // מתי התחזית הציבורית חושבה, ומכמה מודלים. זו הקריאה היחידה מחוץ למסד, והיא רק של קובץ ציבורי
 async function engine() {
   if (D.engine && document.hidden) return;
-  try { const x = await (await fetch(FORECAST, {cache: 'no-cache'})).json(); D.engine = {made: x.made * 1000, models: x.models.length, ims: !!x.ims_at}; }
+  try { const x = await (await fetch(FORECAST, {cache: 'no-cache'})).json(); D.engine = {made: x.made * 1000, models: x.models.length, ims: !!x.ims_at, proof: x.proof}; }
   catch (e) { D.engine = D.engine || {}; }
   if (TAB === 'state' || TAB === 'activity') draw(TAB);
 }

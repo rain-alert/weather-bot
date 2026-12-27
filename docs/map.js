@@ -45,11 +45,13 @@ const Maps = (() => {
     map.credit = vector().then(st => {
       const g = L.maplibreGL({style: st.ground, interactive: false}).addTo(map), n = L.maplibreGL({style: st.names, interactive: false, pane: 'names'}).addTo(map);
       [g, n].forEach(x => { x.getContainer().classList.add('basemap'); x.getContainer().setAttribute('aria-hidden', 'true'); });     // ציור רקע. לקורא מסך יש את התיאור של המפה עצמה
-      // במצב כהה הסגנון הופך את הצבעים. היבשה מקבלת צבע שההיפוך שלו הוא כחול-לילה, ולא חום
-      const ml = g.getMaplibreMap(), back = (st.ground.layers.find(l => l.type === 'background') || {}).id, land = back && ml.getStyle ? () => ml.setPaintProperty(back, 'background-color', isDark() ? '#c3e7ff' : '#f8f4f0') : null;
-      if (land) { if (ml.isStyleLoaded()) land(); else ml.once('styledata', land); addEventListener('themechange', land); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', land); }
-      return 'OpenFreeMap, © OpenStreetMap';
-    }).catch(e => { console.warn('מפת הרקע לא נטענה', e); return plain(map) + ', © OpenStreetMap'; });
+      // בלילה הסגנון הופך את הצבעים. היבשה והים מקבלים צבעים שההיפוך שלהם הוא כחול-לילה, והים כהה מהיבשה: כך רואים היטב את הגשם
+      const ml = g.getMaplibreMap(), find = f => (st.ground.layers.find(f) || {}).id, back = find(l => l.type === 'background'), sea = find(l => l['source-layer'] === 'water' && l.type === 'fill');
+      const paint = () => { if (back) ml.setPaintProperty(back, 'background-color', isDark() ? '#b4dcff' : '#f8f4f0'); if (sea) ml.setPaintProperty(sea, 'fill-color', isDark() ? '#eef6ff' : 'rgb(158,189,255)'); };
+      if (ml.isStyleLoaded()) paint(); else ml.once('styledata', paint);
+      addEventListener('themechange', paint);
+      return 'OpenFreeMap © OpenStreetMap';
+    }).catch(e => { console.warn('מפת הרקע לא נטענה', e); return plain(map) + ' © OpenStreetMap'; });
     return map;
   }
   return {create};
@@ -61,29 +63,25 @@ const Maps = (() => {
   const PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
   $('play').innerHTML = PLAY;
   const message = text => { $('mapMsg').textContent = text || ''; $('mapMsg').hidden = !text; $('play').disabled = $('sl').disabled = !!text; };
-  if (!window.L) { message('המפה לא נטענה. מצב ההתראה ממשיך להתעדכן.'); return; }
+  if (!window.L) { message('המפה לא נטענה'); return; }
   const at = [HOME.lat, HOME.lon], COUNTRY = [[29.45, 34.2], [33.35, 35.9]], NEAR = 9, map = Maps.create('map', at, NEAR);
   // מעבר בין הסביבה של גבעת שמואל לכל הארץ
   const wide = L.control({position: 'topleft'}), far = () => map.getZoom() < NEAR - 1;
   wide.onAdd = () => {
-    const b = L.DomUtil.create('button', 'wide'), name = () => { b.textContent = far() ? 'גבעת שמואל' : 'כל הארץ'; $('map').classList.toggle('far', far()); };
+    const b = L.DomUtil.create('button', 'wide'), name = () => { b.textContent = far() ? 'גבעת שמואל' : 'כל הארץ'; };
     b.type = 'button'; b.dir = 'rtl'; name(); map.on('zoomend', name);
     L.DomEvent.disableClickPropagation(b);
     b.onclick = () => far() ? map.setView(at, NEAR) : map.fitBounds(COUNTRY, {paddingTopLeft: [0, 30], paddingBottomRight: [0, 64]});
     return b;
   };
   wide.addTo(map);
-  [10, 20, 30].forEach(k => {
-    L.circle(at, {radius: k * 1000, className: 'rg', weight: 1.2, dashArray: '4 6', fill: false, interactive: false}).addTo(map);
-    L.marker([at[0] + k / 111.195, at[1]], {interactive: false, keyboard: false, icon: L.divIcon({className: 'ring', html: `<span dir="rtl">${k} ק״מ</span>`, iconSize: [0, 0]})}).addTo(map);
-  });
   L.marker(at, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
-  map.credit.then(c => { $('mapSrc').innerHTML = `מכ״ם: השירות המטאורולוגי הישראלי · <span lang="en">${c}</span>`; });
+  map.credit.then(c => { $('mapSrc').innerHTML = `השירות המטאורולוגי · <span lang="en">${c}</span>`; });
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 
   let frames = [], layers = [], now = 0, timer = null, shown = '';
-  // "חי" רק כשהתמונה האחרונה באמת חדשה. כשהשירות מפסיק לפרסם, האחרונות נשארות עם השעה שלהן
-  const live = on => { $('h-map').dataset.live = on; $('h-map').lastChild.textContent = on ? 'מכ״ם גשם חי' : 'מכ״ם גשם'; };
+  // "חי" רק כשהתמונה האחרונה באמת חדשה. כשהשירות מפסיק לפרסם כתוב בן כמה היא
+  const live = min => { $('h-map').dataset.live = min <= 25; $('mapTag').textContent = min <= 25 ? 'מכ״ם חי' : min < 1e5 ? `מכ״ם ${ago(min)}` : 'מכ״ם'; };
   function show(i) {
     if (!frames.length) return;
     now = i;
@@ -92,16 +90,15 @@ const Maps = (() => {
     $('sl').value = i;
     $('sl').setAttribute('aria-valuetext', `תמונה ${i + 1} מתוך ${frames.length}, שעה ${t}`);
     $('mt').innerHTML = bdi(t);
-    $('frameAge').textContent = `${i === frames.length - 1 ? 'נמדד ' + t + ' · ' : ''}${ago(minutesSince(d))}`;
-    live(minutesSince(frames[frames.length - 1].t * 1000) <= 25);
+    live(minutesSince(frames[frames.length - 1].t * 1000));
   }
-  function clear() { layers.forEach(l => map.removeLayer(l)); frames = []; layers = []; shown = ''; $('frameAge').textContent = ''; $('mt').innerHTML = bdi('--:--'); live(false); }
+  function clear() { layers.forEach(l => map.removeLayer(l)); frames = []; layers = []; shown = ''; $('mt').innerHTML = bdi('--:--'); live(Infinity); }
   // תמונות השירות המטאורולוגי, עם שעת המדידה של כל אחת
   window.drawRadar = s => {
     const f = s.frames, blind = s.now && s.now.state === 'blind';
     if (!f || !Array.isArray(f.list) || !f.list.length || !f.bounds || blind) {
       clear();
-      message('תמונת המכ״ם של השירות המטאורולוגי לא זמינה כרגע. המפה תחזור לבד.');
+      message('אין כרגע תמונת מכ״ם');
       return;
     }
     const key = f.list.map(x => x.t).join();
