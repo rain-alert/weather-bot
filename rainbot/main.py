@@ -270,15 +270,16 @@ def learned_view(state, res, d):
 def decide(state, res, d, now):
     """האם לשלוח התראה על הפריים הזה: (שולחים?, סיבה)"""
     stage, diag = res["stage"], res.get("diag") or {}
-    go, why = alerts.send_decision(state, stage, now, d["iso"], res.get("peak_dbz"), diag.get("max_dbz_4km"),
-                                   near={"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"),
-                                         "p": (res.get("nowcast") or {}).get("p")})
+    near = {"d10": diag.get("max_dbz_10km"), "up": diag.get("upwind20_km"), "p": (res.get("nowcast") or {}).get("p")}
+    go, why = alerts.send_decision(state, stage, now, d["iso"], res.get("peak_dbz"), diag.get("max_dbz_4km"), near=near)
     if go and why == "escalation" and alerts.age_only_repeat(res, state, d["iso"]):
         # 4.0.2: השלב עלה רק כי הפריים התיישן, והפריים הזה כבר נבדק בריצה קודמת: בלי מידע חדש אין החמרה.
         # ב-7.12 11:15 נשלחה "מיידית" על פריים 11:05 שב-11:12 היה "מוקדמת"
         go, why = False, "same_frame"
     if not go and live.resume(state, now, why) and (RESUME_NEARBY or not res.get("nearby")):
         go, why = True, "resumed"     # 3.2: הגשם חזר אחרי "כבר לא צפוי". 3.4: לא על "גשם באזור"
+    if go and alerts.no_chance(stage, near):
+        go, why = False, "no_chance"     # 5.5: גם לא כשהגשם "חזר" (resumed)
     if go and live.stalled_hold(state, res):
         go, why = False, "stalled"       # 5.0: כבר נאמר שהגשם נתקע קרוב. מודיעים שוב רק כשהוא באמת מגיע
     if go and stage == "now":

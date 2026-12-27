@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from . import forecast as fcst
 from . import ims, sources, wave
-from .config import (CLOSE_RAIN_DBZ, PRIMARY_DOWN_ALERT_MIN, RUN_GAP_ALERT_MIN, RUN_GAP_REPEAT_H, HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
+from .config import (CLOSE_RAIN_DBZ, NO_CHANCE_P, PRIMARY_DOWN_ALERT_MIN, RUN_GAP_ALERT_MIN, RUN_GAP_REPEAT_H, HEAVY_REARM_FRAMES, HEAVY_SOON_GAP_MIN, HEAVY_SOON_HOUSE_MAX, HEAVY_SOON_MIN_P, HEAVY_SOON_UPWIND_KM, NEARBY_VETO_FC_P, NEW_WAVE_IMMINENT_FRAMES_MIN, NOW_MIN_SCORE, NOWCAST_BOOST_P, NC_STEADY_GAP_MIN, NC_STEADY_MAX_ETA, NC_STEADY_P, OTHER_RADAR_MAX_AGE_MIN, RV_CONFIRM_FRAMES, THRESH_DBZ,
                      USER_RAIN_NOW_MIN,
                      CELL_MIN_DBZ, COOLDOWN_MIN, EPISODE_GAP_MIN, FORECAST_BOOST_MM, FORECAST_BOOST_PROB,
                      HEADSUP_AFTER_ALERT_H, HEADSUP_GAP_H, HEADSUP_MM, HEADSUP_PROB, HEAVY_DBZ,
@@ -22,10 +22,21 @@ def age_only_repeat(res, state, radar_iso):
     return bool(res.get("stage_frame")) and state.get("last_radar") == radar_iso
 
 
+def no_chance(stage, near):
+    """5.5: גשם שמתקרב, ואף אחד מ-40 תרחישי התנועה של החיזוי לנקודה לא מביא אותו לבית. כשהחיזוי לא רץ: לא חל"""
+    p = (near or {}).get("p")
+    return stage != "now" and p is not None and p < NO_CHANCE_P
+
+
 def send_decision(state, stage, now, radar_iso=None, peak=None, house=None, near=None):
     """האם לשלוח התראה בשלב stage. מחזיר (שולחים?, סיבה). הסיבה נרשמת בלוג:
     first / new_episode / escalation / new_wave / intensify / cooldown_over  -> שולחים
-    same_frame / cooldown                                      -> לא שולחים"""
+    same_frame / cooldown / no_chance                          -> לא שולחים"""
+    go, why = _send_reason(state, stage, now, radar_iso, peak, house, near)
+    return (False, "no_chance") if go and no_chance(stage, near) else (go, why)
+
+
+def _send_reason(state, stage, now, radar_iso, peak, house, near):
     if stage == "now" and user_rain_recent(state, now):
         # 3.4: כתבת "גשם" בשעה האחרונה: אתה כבר יודע שיורד. ב-20:20 (3.12) נשלח "יורד גשם" 49 דקות אחרי
         # ה"גשם" שלך מ-19:31, ובאותה דקה כתבת "יבש". הבוט עובר למצב "יורד" בלי לשלוח (update_state)
@@ -366,7 +377,7 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
             res.update(min_score=res["score"], boost="nearby")     # 3.3
     elif (stage != "now" and res["src"] == "system" and res["score"] >= 2
           and (res.get("nowcast") or {}).get("p", 0) >= NOWCAST_BOOST_P):
-        # 29.11: החיזוי לנקודה בטוח (80%+ מהתרחישים פוגעים בבית) - לא מחכים לציון 3
+        # 29.11: החיזוי לנקודה בטוח (NOWCAST_BOOST_P מהתרחישים פוגעים בבית) - לא מחכים לציון 3
         res.update(min_score=res["score"], boost="nowcast")
     elif (stage != "now" and res["src"] == "system" and res["score"] >= 1 and steady and res.get("eta")
           and (res.get("eta_mid") if res.get("eta_mid") is not None else sum(res["eta"]) / 2.0) <= NC_STEADY_MAX_ETA):
@@ -382,7 +393,7 @@ def apply_sources(res, fc, gauge, radar_time, cmp=None, state=None):
 
 
 def nc_steady(state, res, radar_time):
-    """4.2 (B): החיזוי לנקודה 0.8+ גם בפריים הזה וגם בפריים הקודם (עד NC_STEADY_GAP_MIN דק' לפניו).
+    """4.2 (B): החיזוי לנקודה NC_STEADY_P+ גם בפריים הזה וגם בפריים הקודם (עד NC_STEADY_GAP_MIN דק' לפניו).
     נרשם בכל פריים (גם בלי שלב), כדי שהפריים הבא יוכל לבדוק. ריצה נוספת על אותו פריים לא משנה את הרישום"""
     if state is None or radar_time is None:
         return False

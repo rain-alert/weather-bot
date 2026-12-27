@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .analysis import compass, dbz_to_mmh, intensity_label
-from .config import (CHANCE_CAL, CLOSE_RAIN_DBZ, CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, DISPLAY_WIDE_HALF, DISPLAY_WIDE_NC_P, IMMINENT_MIN, MAYBE_P, NC_MISS_P,
+from .config import (CHANCE_CAL, CHANCE_FRAMES, CLOSE_RAIN_DBZ, CLOSE_RAIN_KM, DISPLAY_HALF_MAX, DISPLAY_HALF_MIN, DISPLAY_WIDE_HALF, DISPLAY_WIDE_NC_P, IMMINENT_MIN, MAYBE_P, NC_MISS_P,
                      THRESH_DBZ, VERSION)
 
 FOOTER_LINK = "<a href=\"https://www.rainviewer.com\">Weather data by Rain Viewer</a>"
@@ -30,7 +30,7 @@ TREND_WORD = {"up": "ומתחזק 📈", "down": "ונחלש 📉", "steady": "�
 CONF_WORD = {3: "ודאות גבוהה 🟢", 2: "ודאות בינונית 🟡"}
 CONF_TIME_WORD = {"high": "ביטחון בזמן: גבוה", "medium": "ביטחון בזמן: בינוני", "low": "ביטחון בזמן: נמוך"}
 BOOST_WORD = {"forecast": "אושר בתחזית", "ims": "אושר במד הגשם", "near": "הגשם כבר מעל הבית",
-              "nowcast": "החיזוי לנקודה בטוח", "radar_ims": "מכ\"ם השירות המטאורולוגי רואה גשם מעל הבית",
+              "nowcast": "החיזוי לנקודה בטוח", "nowcast_most": "רוב תרחישי התנועה מגיעים לבית", "radar_ims": "מכ\"ם השירות המטאורולוגי רואה גשם מעל הבית",
               "radar_rainviewer": "RainViewer רואה גשם מעל הבית", "nearby": "גשם באזור"}
 TIP = {"early": "💡 יש זמן להתארגן: כביסה, חלונות, מטרייה.",
        "imminent": "☂️ זה הזמן להכניס כביסה ולקחת מטרייה."}
@@ -75,7 +75,7 @@ def shown_now(res):
     """5.1: מה שהבוט מציג היום על הפריים, להשוואה עם מה שנלמד: (טווח בדקות מזמן הפריים, סיכוי), כל אחד או None"""
     p = (res.get("nowcast") or {}).get("p")
     timed = res.get("stage") in ("early", "imminent") and res.get("eta") and res.get("boost") != "nearby"
-    return shown_eta(dict(res, band=None), 0)[1:] if timed else None, None if p is None else chance(p)
+    return shown_eta(dict(res, band=None), 0)[1:] if timed else None, None if p is None else chance(p, CHANCE_FRAMES)
 
 
 def eta_line(now, mid, lo, hi, prefix="מגיע"):
@@ -97,14 +97,14 @@ def close_rain(res):
     return v is not None and v >= CLOSE_RAIN_DBZ and res.get("close_ok", True)     # 5.0: שני פריימים ברצף
 
 
-def chance(p):
-    """5.0: הסיכוי כפי שהוא באמת. נמדד על כל ההתראות מאז 29.11: החיזוי לנקודה יודע להבחין רק מ-80% ומעלה, ובין
-    10% ל-70% ירד גשם בערך בחצי מהמקרים, בלי קשר למספר"""
-    return float(np.interp(p, *zip(*CHANCE_CAL)))
+def chance(p, table=CHANCE_CAL):
+    """הסיכוי כפי שהוא באמת, ולא חלק התרחישים. 5.5: נמדד מול מדי הגשם ב-35 תחנות. כשכל 40 התרחישים מגיעים לבית
+    ירד גשם ב-90% מהפעמים, וכשרק מעטים מגיעים, עדיין בכמעט חצי מהן"""
+    return float(np.interp(p, *zip(*table)))
 
 
 def _maybe(res):
-    """5.0: סיכוי מכויל מתחת ל-60%: הכותרת אומרת "ייתכן" """
+    """5.0: סיכוי מכויל מתחת ל-MAYBE_P: הכותרת אומרת "ייתכן" """
     p = (res.get("nowcast") or {}).get("p")
     if p is not None and res.get("chance60") is not None:
         return res["chance60"] < MAYBE_P
@@ -283,7 +283,10 @@ def build_message(res, radar_time, now, gauge=None, why=None):
     elif is_cell:
         note = "תא מקומי, הגשם יכול להיות קצר"
     agree = res.get("forecast_agree") if stage != "now" else None
-    lines.append(confidence_line(min(res["score"], 2) if maybe else res["score"], res.get("boost"), agree, note))
+    boost = res.get("boost")
+    if boost == "nowcast" and ((res.get("nowcast") or {}).get("p") or 0.0) < DISPLAY_WIDE_NC_P:
+        boost = "nowcast_most"       # 5.5: "בטוח" נכתב רק מ-80%
+    lines.append(confidence_line(min(res["score"], 2) if maybe else res["score"], boost, agree, note))
     tip = TIP.get(stage) if why not in ("intensify", "heavy_soon") else None
     if tip:
         lines.append(tip)

@@ -166,7 +166,7 @@ function renderNow(s) {
     }
     setState('quiet', title, [text, ...notes].join(' '));
   } else {
-    const maybe = s.chance != null && s.chance < .6 && (st === 'early' || st === 'imminent');
+    const maybe = s.chance != null && s.chance < .75 && (st === 'early' || st === 'imminent');
     setState(tone, maybe ? 'ייתכן גשם' : title, sub + (st === 'now' && n.since ? `. התחיל ב-${at(n.since)}` : ''));
     ETA = n.eta && (n.eta.nearby || n.eta.mid) ? n.eta : null;
     if (st !== 'now' && s.chance != null) f.push(['סיכוי שיירד כאן', Math.round(s.chance * 20) * 5 + '%']);

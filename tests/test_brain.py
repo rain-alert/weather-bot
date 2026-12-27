@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from rainbot import autopsy, brain, config, learn, memory, messages  # noqa: E402
-from rainbot.config import TZ  # noqa: E402
+from rainbot.config import CHANCE_FRAMES, TZ  # noqa: E402
 
 T0 = datetime(2026, 12, 28, 10, 0, tzinfo=TZ)
 AGE = 7
@@ -174,7 +174,7 @@ class ApplyTests(unittest.TestCase):
     def test_records_both_sides(self):
         b = self.predict(self.res())
         self.assertEqual((b["raw"], b["e0"], b["eta"]), (25.0, 30.0, 31.0))
-        self.assertAlmostEqual(b["p0"], messages.chance(0.7), places=2)
+        self.assertAlmostEqual(b["p0"], messages.chance(0.7, CHANCE_FRAMES), places=2)
 
     def test_default_changes_nothing(self):
         self.assertEqual(config.LEARN_APPROVED, ())

@@ -49,13 +49,13 @@ class HonestTextTests(unittest.TestCase):
     def test_low_chance_says_maybe(self):
         t = text(alert(0.5))
         self.assertIn("ייתכן גשם בגבעת שמואל", t)
-        self.assertIn("סיכוי 50%", t)
+        self.assertIn("סיכוי 60%", t)       # 5.5: לפי מדי הגשם (היה 50%)
         self.assertNotIn("ודאות גבוהה", t)
 
     def test_high_chance_is_unchanged(self):
         t = text(alert(0.95))
         self.assertIn("גשם בדרך לגבעת שמואל", t)
-        self.assertIn("סיכוי 95%", t)
+        self.assertIn("סיכוי 85%", t)       # 5.5: לפי מדי הגשם (היה 95%)
         self.assertIn("ודאות גבוהה", t)
 
     def test_chance_is_monotone(self):
