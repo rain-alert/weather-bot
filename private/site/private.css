@@ -41,15 +41,20 @@
 
 /* היסטוריה */
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.hday{margin:18px 0 8px;font-size:.95rem;display:flex;align-items:center;gap:10px}
-.hday span{font-weight:400;font-size:.8rem;color:var(--mute)}
+.hday{border-top:1px solid var(--line)}
+.hday>summary{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;list-style:none;font-size:.95rem}
+.hday>summary::-webkit-details-marker{display:none}
+.hday>summary span{font-size:.8rem;color:var(--mute)}
+.hday>summary::after{content:"";width:8px;height:8px;margin-inline:auto 6px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+.hday[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.hday>.tl{margin-bottom:14px}
 .tl{list-style:none;margin:0;padding:0;position:relative}
-.tl::before{content:"";position:absolute;inset-block:6px;inset-inline-start:58px;width:2px;background:var(--line)}
+.tl::before{content:"";position:absolute;inset-block:6px;inset-inline-start:66px;width:2px;background:var(--line)}
 .tl li{display:grid;grid-template-columns:48px 22px 1fr;gap:8px;align-items:start;padding:6px 0}
 .tl time{font-weight:700;font-size:.9rem;text-align:end;padding-top:2px}
 .tl .pin{display:block;width:14px;height:14px;border-radius:50%;margin:5px auto 0;background:var(--card);border:3px solid var(--mute);position:relative;z-index:1}
 .tl .pin.early{border-color:#b45309}.tl .pin.imminent{border-color:#c2410c}.tl .pin.now{border-color:#b91c1c}
-.tl .pin.rain{border-color:#1d4ed8;background:#1d4ed8}.tl .pin.dry{border-color:#047857}.tl .pin.msg{border-color:var(--accent)}
+.tl .pin.rain{border-color:#1d4ed8;background:#1d4ed8}.tl .pin.dry{border-color:#047857}.tl .pin.upd{border-color:var(--accent)}
 .tl .body{background:var(--card2);border-radius:14px;padding:9px 12px;border:1px solid var(--line);min-width:0}
 .tl .body p{margin:4px 0 0;font-size:.88rem;color:var(--mute);white-space:pre-wrap}
 .tl details summary{cursor:pointer;font-size:.8rem;color:var(--accent);margin-top:4px}
