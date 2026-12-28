@@ -25,10 +25,16 @@
       if (!r.ok) throw Error(r.status);
     } finally { clearTimeout(late); }
   }
-  // fresh: טלפון שנרשם עכשיו. הבוט שולח לו הודעת אישור
+  // fresh: טלפון שנרשם עכשיו. הבוט שולח לו הודעת אישור ואז מכבה את הסימון new. לכן שינוי בהגדרות לא נוגע ב-new,
+  // אחרת מי שעונה מיד על השאלה על הלילה לא היה מקבל אישור. אם הרישום כבר לא קיים (403) הוא נכתב מחדש כולו
   async function write(sub, fresh) {
     const id = await idOf(sub.endpoint), all = {...prefs(), endpoint: sub.endpoint, p256dh: b64(sub.getKey('p256dh')), auth: b64(sub.getKey('auth')), new: fresh};
-    await commit({update: {name: `${DB}/push/${id}`, fields: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, val(v)]))}, updateTransforms: [{fieldPath: 'at', setToServerValue: 'REQUEST_TIME'}]});
+    const put = (x, more) => commit({update: {name: `${DB}/push/${id}`, fields: Object.fromEntries(Object.entries(x).map(([k, v]) => [k, val(v)]))}, ...more, updateTransforms: [{fieldPath: 'at', setToServerValue: 'REQUEST_TIME'}]});
+    if (fresh) await put(all);
+    else {
+      const {new: _, ...rest} = all;
+      await put(rest, {updateMask: {fieldPaths: Object.keys(rest)}}).catch(e => { if (e.message !== '403') throw e; return put(all); });
+    }
     if (saved && saved.id !== id) commit({delete: `${DB}/push/${saved.id}`}).catch(() => {});          // הדפדפן החליף כתובת: הישנה נמחקת
     keep({...prefs(), id});
   }
@@ -91,7 +97,7 @@
     try { await commit({delete: `${DB}/push/${id}`}); } catch (e) { /* הכתובת כבר לא פעילה, והבוט ימחק אותה בשליחה הבאה */ }
     keep(null); to(start(), 'button'); say('ההתראות בוטלו');
   }
-  // שינוי נשמר לבד, אחרי רגע בלי לחיצות. הרישום נכתב מחדש כולו, ולכן זה עובד גם אם הבוט מחק אותו בינתיים
+  // שינוי נשמר לבד, אחרי רגע בלי לחיצות. עובד גם אם הבוט מחק את הרישום בינתיים (write)
   function change(x) {
     keep({...saved, ...x}); store.set('push_todo', true); say('שומר…');      // מי שסוגר מיד: יישמר בפתיחה הבאה
     clearTimeout(timer); timer = setTimeout(sync, 500);
