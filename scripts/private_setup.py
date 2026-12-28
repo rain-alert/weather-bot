@@ -166,8 +166,9 @@ def main():
         a = requests.get(f"{api}/{probe}", timeout=15)
         b = requests.post(f"{api}:commit", json={"writes": [s.write(probe, {"x": 2})]}, timeout=15)
         c = requests.get(f"{api}/messages", timeout=15)
-        say(a.status_code == 403 and b.status_code == 403 and c.status_code == 403,
-            f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code} (צריך 403)")
+        d = requests.post(f"{api}/reports", json={"fields": {"kind": {"stringValue": "rain"}}}, timeout=15)
+        say({x.status_code for x in (a, b, c, d)} == {403},
+            f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code}, דיווח {d.status_code} (צריך 403)")
         s.commit([s.drop(probe)])
         check_access(s, uid)
         upload_seeds(s)

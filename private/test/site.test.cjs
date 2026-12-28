@@ -235,8 +235,9 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   ok('שעות ישנות נשמרות לזיכרון', bot() === 'saved,saved' && await says('נקלט במדד הדיוק'), await last());
   // ביטול, מהדף ומטלגרם
   await p.$$eval('#chat [data-undo]', x => x.at(-1).click());
-  ok('ביטול נשלח', await says('מבטל…'), await last());
-  ok('ביטול נקלט', bot() === 'undone' && await says('בוטל') && !await p.$$eval('#chat .msg.me', x => !!x.at(-1).querySelector('button')), await last());
+  ok('ביטול נשלח', await says('מבטל…') && await p.waitForFunction(() => window.privateData.reports.every(r => !r.waits)).then(() => true, () => false), await last());
+  const gone = bot();
+  ok('ביטול נקלט', gone === 'undone' && await says('בוטל') && !await p.$$eval('#chat .msg.me', x => !!x.at(-1).querySelector('button')), `${gone} ${await last()}`);
   // מדף אחר, ובלי חיבור
   await p.evaluate(() => { location.hash = 'state'; }); await p.waitForSelector('#v-state [data-report]');
   await p.context().setOffline(true);
@@ -244,7 +245,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   ok('נשלח מדף אחר: חוזרים להודעות. בלי חיבור: ממתין', await says('שולח…') && await p.isVisible('#v-messages'), await last());
   await p.context().setOffline(false);
   ok('כשהחיבור חוזר הדיווח יוצא', await p.waitForFunction(() => window.privateData.reports.every(r => !r.waits), null, {timeout: 60000}).then(() => says('נשלח.')), await last());
-  await p.click('#types [data-k=cancel]'); await pick('now'); await p.keyboard.press('Escape');
+  await p.click('#types [data-k=now]'); await pick('now'); await p.keyboard.press('Escape');
   ok('חלון שנסגר לא שולח', !await p.$eval('#rep', d => d.open) && (await docs()).length === 6);
   await pick('now');
   ok('טלפון, חלון הדיווח: בלי גלישה לרוחב', await wide(p) && await p.$eval('#rep', d => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().left >= 0));
