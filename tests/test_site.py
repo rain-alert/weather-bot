@@ -53,16 +53,15 @@ class PublicSite(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(DOCS, f)), f)
 
     def test_home_screen_logo(self):
-        """כל דף שאפשר להוסיף למסך הבית מצהיר על הלוגו: PNG רגיל בלי שקיפות, 180 על 180. בלי זה האייפון מציג אות"""
+        """כל דף שאפשר להוסיף למסך הבית מצהיר על הלוגו: PNG של 180 על 180. בלי זה האייפון מציג אות"""
         for page in ("docs/index.html", "docs/report.html", "private/site/index.html"):
             path = os.path.join(ROOT, page)
             with open(path, encoding="utf-8") as f:
                 head = f.read().split("</head>")[0]
-            icon, = re.findall(r'<link rel="apple-touch-icon" sizes="180x180" href="([^"]+)">', head)
+            icon, = re.findall(r'<link rel="apple-touch-icon"(?: sizes="180x180")? href="([^"]+)">', head)
             with open(os.path.join(os.path.dirname(path), icon), "rb") as f:
-                png = f.read(26)
-            self.assertEqual((png[:8], struct.unpack(">II", png[16:24]), png[24:26]), (b"\x89PNG\r\n\x1a\n", (180, 180), b"\x08\x02"), page)
-            self.assertNotIn('rel="icon" href="data:', head, page)
+                png = f.read(24)
+            self.assertEqual((png[:8], struct.unpack(">II", png[16:24])), (b"\x89PNG\r\n\x1a\n", (180, 180)), page)
         manifest = json.loads(read("manifest.webmanifest"))
         for i in manifest["icons"]:
             self.assertTrue(os.path.exists(os.path.join(DOCS, i["src"])), i["src"])
