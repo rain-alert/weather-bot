@@ -7,4 +7,6 @@ export const FIREBASE = {
 };
 export const PUBLIC_SITE = 'https://rain-alert.github.io/weather-bot/';
 export const REPO = 'https://github.com/rain-alert/weather-bot';
+// הקובץ שהאתר הציבורי קורא. GitHub שומר כל כתובת ל-5 דקות, ושם הריפו באותיות אחרות הוא כתובת אחרת (כמו raw ב-docs/app.js)
+export const publicFile = key => `https://raw.githubusercontent.com/${'rain-alert/weather-bot'.replace(/[a-z]/g, c => { const up = key % 2; key = Math.floor(key / 2); return up ? c.toUpperCase() : c; })}/status/public.json`;
 export const FORECAST = 'https://raw.githubusercontent.com/rain-alert/weather-bot/forecast/index.json';      // הקובץ הציבורי של מנוע התחזית

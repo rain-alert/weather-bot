@@ -115,6 +115,7 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     status["ims_down_since"] = state.get("ims_fail_since") if state.get("ims_down_notified") else None
     from . import family            # 30.11: מספר הלחיצות ושעת האחרונה, בלי שמות או קודים
     status["family"] = family.public(state)
+    status["report"] = family.button()
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]

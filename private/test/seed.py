@@ -18,7 +18,7 @@ os.environ.setdefault("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
 os.environ.update(STATE_DIR=tempfile.mkdtemp(), STATUS_DIR=tempfile.mkdtemp(), TELEGRAM_BOT_TOKEN="x", TELEGRAM_CHAT_ID="1")
 import requests  # noqa: E402
 
-from rainbot import config, memory, mirror, storage, telegram  # noqa: E402
+from rainbot import config, family, memory, mirror, storage, telegram  # noqa: E402
 from scripts.replay_full import load  # noqa: E402
 
 DATA = os.path.join(ROOT, "scripts", "data")
@@ -76,6 +76,12 @@ def fill(m, now):
     state = {"tg_log": log, "alerts": [{"t": log[-1]["t"], "stage": "early"}], "_frames_pub": None,
              "learn": load(os.path.join(DATA, "live_learning.json.gz"))["learning"],
              "sources": {"ims": {"ok": .98, "lag": 7.2, "role": "primary"}, "rainviewer": {"ok": 1.0, "lag": 4.1, "role": "backup"}, "used": "ims"}}
+    # שלושה טלפונים באתר הציבורי ואחד מהמשפחה, על אותו גשם
+    config.FAMILY_CSV_URL, config.FAMILY_CODES = "x", "fam7"
+    presses = [(f"{config.PUBLIC_REPORT_CODE}.d1", 50), (f"{config.PUBLIC_REPORT_CODE}.d2", 44), ("fam7.d3", 42), (f"{config.PUBLIC_REPORT_CODE}.d4", 40)]
+    done = family.poll(state, now, fetch=lambda _: "\n".join(f"{now - timedelta(minutes=m):%d/%m/%Y %H:%M:%S},{c}" for c, m in presses))
+    if len(done) != 4:
+        raise SystemExit(f"הלחיצות לא נקלטו: {done}")
     res = {"stage": "early", "src": "cells", "eta": [20, 40], "eta_mid": 30, "score": 7, "peak_dbz": 41.0, "front_km": 16.8,
            "motion_used": {"speed": 42.0, "vx": 40.0, "vy": 8.0}, "trend": "up", "forecast_agree": True, "boost": 1.1,
            "nowcast": {"p": 0.85, "eta": [20, 40], "dur": 45, "blocks": []}, "conf": {"level": "high", "why": []}}
@@ -122,7 +128,7 @@ def send(m):
 
 
 def reports(path):
-    from rainbot import family, feedback, main
+    from rainbot import feedback, main
     feedback.poll = family.poll = lambda *a, **kw: []
     state = load(path) if os.path.exists(path) else {}
     out = main.read_reports(state, datetime.now(config.TZ))

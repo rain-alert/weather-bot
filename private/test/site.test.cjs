@@ -28,7 +28,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     p.setDefaultTimeout(10000);
     await p.addInitScript(e => { window.EMULATOR = e; }, {project: PROJECT, firestore: FS, auth: AUTH});
     await p.route(u => /^http/.test(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort());      // הקוד של חלון הכניסה של Google: לא צריך אותו כאן
-    await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1,
+    await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: /\/rain-alert\/weather-bot\/status\/public\.json$/i.test(r.request().url()) ? {updated: new Date(Date.now() - 3 * 60000).toISOString()} : {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1,
       proof: {from: '2026-10-13', to: '2026-12-26', yes: [200, 170], maybe: [100, 40], no: [700, 693]}}}));
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text())) && !/ERR_INTERNET_DISCONNECTED|cleardot\.gif/.test(m.text())) errs.push(m.text()); });
@@ -65,6 +65,8 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   p = await open('owner'); await inside(p);
   await p.waitForFunction(() => document.querySelectorAll('#chat .msg').length >= 80);
   ok('80 ההודעות האחרונות', await p.$$eval('#chat article.msg', x => x.length) === 80, await bubbles(p));
+  const web = await p.$$eval('#chat .msg.fam', x => x.map(i => i.innerText.replace(/\s+/g, ' ').trim()));
+  ok('הדיווחים מהאתר הציבורי: בועה אחת לגשם, בנפרד מהמשפחה', web.filter(t => /^האתר הציבורי ?☔ יורד גשם · 3 דיווחים, האחרון ב-\d\d:\d\d ?\d\d:\d\d$/.test(t)).length === 1 && web.filter(t => t.startsWith('משפחה')).length === 1, web.join('|'));
   ok('נגלל להודעה האחרונה', await p.$eval('#chat', c => c.scrollHeight - c.scrollTop - c.clientHeight < 60));
   const times = await p.$$eval('#chat article.msg time', x => x.map(t => Date.parse(t.getAttribute('datetime'))));
   ok('סדר כרונולוגי', times.every((t, i) => !i || t >= times[i - 1]));
@@ -144,6 +146,10 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   const G = await p.$eval('#v-state .chart svg', x => ({name: x.getAttribute('aria-label'), lines: x.querySelectorAll('path[fill=none]').length, dots: x.querySelectorAll('title').length, last: x.querySelector('.last').textContent}));
   ok('מצב: גרף המרחק, עם הפסקה במקום שלא נמדד', /^הגשם הקרוב היה במרחק 63 ק״מ ב-\d\d:\d\d, ובמרחק 17 ק״מ ב-\d\d:\d\d$/.test(G.name) && G.lines === 2 && G.dots === 22 && G.last === '17 ק״מ', JSON.stringify(G));
   ok('מצב: איך זה עובד, עם תוצאות הבדיקה', await p.$$eval('#v-state .info details', x => x.length === 3 && !x.some(d => d.open) && /ירד גשם ב-85% מהמקרים.*נשאר יבש ב-99%.*ב-10% מהמקרים/s.test(x[1].textContent)));
+  await p.click('.top [data-tab=state]'); await p.waitForFunction(() => /האתר הציבורי מעודכן, לפני 3 דק׳/.test(document.querySelector('.fresh').innerText));
+  const FR = await p.evaluate(async () => { const V = await import('/views.js'), D = window.privateData, x = site => { const t = document.createElement('template'); t.innerHTML = V.state({...D, site}); const f = t.content.querySelector('.fresh'); return `${f.dataset.on} ${f.textContent}`; };
+    return [x({at: Date.now() - 40 * 60000}), x({at: null, failed: true}), x(null)].join(' | '); });
+  ok('מצב: מתי האתר הציבורי התעדכן', FR === 'false האתר הציבורי לא מעודכן, לפני 40 דק׳ | false האתר הציבורי: לא הצלחתי לבדוק | false האתר הציבורי: בודק…', FR);
   const src = await p.$$eval('#v-activity details[data-o=checks]', x => [...x[0].parentElement.querySelectorAll('tbody tr')].slice(0, 3).map(r => r.children[3].textContent));
   ok('פעילות: מקור המכ״ם בכל בדיקה', src.join() === 'ראשי,גיבוי,גיבוי', src.join());
   ok('פעילות: מנוע תחזית שנעצר מופיע כתקלה', await p.evaluate(async () => { const V = await import('/views.js'), D = window.privateData, x = h => V.activity({...D, engine: {made: Date.now() - h * 3600e3, models: 10}}).includes('מנוע התחזית לא חישב'); return x(7) && !x(5); }));
@@ -157,6 +163,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     return {want: msgs.length + D.status.learning.user.length, shown: days(V.history(D)).reduce((a, x) => a + x[1], 0), cut, part: days(part).map(x => x[0]), more: part.includes('histMore')};
   });
   ok('היסטוריה: כל ההודעות והדיווחים', H.shown === H.want, JSON.stringify(H));
+  ok('היסטוריה: הלחיצות מהאתר הציבורי בשורה אחת', (await p.$$eval('#v-history .tl li', x => x.map(i => i.innerText.replace(/\s+/g, ' ')).filter(t => t.includes('האתר הציבורי')))).join('|').replace(/^\d\d:\d\d /, '') === 'התחיל לרדת 3 דיווחים מהאתר הציבורי');
   ok('היסטוריה: יום שנטען חלקית לא מוצג', H.part.length > 0 && H.part.every(d => d > H.cut) && H.more, JSON.stringify(H));
   await p.$eval('#v-history .hday:last-of-type', x => { x.open = true; });
   push(5100);

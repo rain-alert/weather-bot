@@ -4,7 +4,7 @@ import {initializeApp} from './vendor/firebase-app.js';
 import {getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator} from './vendor/firebase-auth.js';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, collection, query, where, orderBy, limit,
   startAfter, onSnapshot, doc, getDoc, getDocFromCache, getDocs, terminate, clearIndexedDbPersistence, connectFirestoreEmulator} from './vendor/firebase-firestore.js';
-import {FIREBASE, PUBLIC_SITE, FORECAST} from './config.js';
+import {FIREBASE, PUBLIC_SITE, FORECAST, publicFile} from './config.js';
 import {$, esc, bdi, hm, hms, dayKey, dayName, dayStart, ago, store, median, tgHtml, plainText, chip} from './util.js';
 import * as Views from './views.js';
 import * as Report from './report.js';
@@ -35,7 +35,7 @@ function route() {
   TAB = TABS.some(t => t[0] === k) ? k : 'messages';
   TABS.forEach(([x]) => { $('v-' + x).hidden = x !== TAB; });
   document.querySelectorAll('[data-tab]').forEach(a => a.dataset.tab === TAB ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  draw(TAB);
+  draw(TAB); site();
 }
 addEventListener('hashchange', () => { route(); scrollTo({top: 0}); });
 $('theme').onclick = () => {
@@ -91,7 +91,7 @@ async function check() {
 }
 
 // ------------------------------------------------------------------ הנתונים החיים
-export const D = {msgs: new Map(), reports: [], status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, engine: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
+export const D = {msgs: new Map(), reports: [], status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, engine: null, site: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
 const json = s => { try { return JSON.parse(s.data().json); } catch (e) { return null; } };
 const failed = what => e => { console.error(what, e.code || e); if (e.code === 'permission-denied') check(); };
 let first = true;
@@ -132,9 +132,16 @@ function listen() {
     if (TAB === 'activity') draw('activity');
   }, failed('rows')));
   stops.push(Report.listen(l => { D.reports = l; if (TAB === 'messages') draw(TAB); }, failed('reports')));
-  const t = setInterval(engine, 10 * 60000); stops.push(() => clearInterval(t)); engine();
+  const t = setInterval(engine, 10 * 60000), w = setInterval(site, 60000); stops.push(() => { clearInterval(t); clearInterval(w); }); engine();
 }
-// מתי התחזית הציבורית חושבה, ומכמה מודלים. זו הקריאה היחידה מחוץ למסד, והיא רק של קובץ ציבורי
+// שתי הקריאות היחידות מחוץ למסד, ורק של קבצים ציבוריים: מתי האתר הציבורי התעדכן (עבר משם לכאן ב-7.3), ומתי התחזית חושבה
+async function site() {
+  if (TAB !== 'state' || document.hidden) return;
+  let at = null;
+  try { const r = await fetch(publicFile(Math.floor(Date.now() / 45000) % 5e5), {cache: 'no-store'}); if (r.ok) at = Date.parse((await r.json()).updated) || null; } catch (e) {}
+  D.site = {at: at ? Math.max(at, (D.site && D.site.at) || 0) : D.site && D.site.at, failed: !at};
+  if (TAB === 'state') draw('state');
+}
 async function engine() {
   if (D.engine && document.hidden) return;
   try { const x = await (await fetch(FORECAST, {cache: 'no-cache'})).json(); D.engine = {made: x.made * 1000, models: x.models.length, ims: !!x.ims_at, proof: x.proof}; }
@@ -275,6 +282,7 @@ const Messages = {
   },
   bubble(m) {
     if (m.site) return Report.bubble(m);
+    if (m.pub) return `<div class="msg fam"><span class="who">האתר הציבורי</span>☔ יורד גשם${m.n > 1 ? ` · ${bdi(m.n)} דיווחים, האחרון ב-${bdi(hm(new Date(m.last)))}` : ''}<time>${bdi(hm(m.at))}</time></div>`;
     if (m.me) return `<div class="msg ${m.family ? 'fam' : 'me'}"><span class="who">${m.family ? 'משפחה' : 'אתה'}</span>${esc(m.family ? '☔ יורד גשם (כפתור המשפחה)' : m.kind === 'rain' ? 'גשם' : 'יבש')}<time>${bdi(hm(m.at))}</time></div>`;
     const [name, cls] = TYPE[m.type] || TYPE.system, isNew = this.mark && m.ms > this.mark, up = m.reply_to && (D.msgs.get(String(m.reply_to)) || this.found.get(String(m.reply_to)));
     const pic = !m.photo ? '' : m.confirmed === 'log' && dayKey(m.at) < PICS_FROM ? `<div class="photo">${NO_PIC}</div>` : `<div class="shot" data-load="${esc(m.key)}">${PHOTO_IC}טוען תמונה…</div>`;
@@ -298,11 +306,11 @@ const Messages = {
     D.msgs.forEach(m => { n[m.type] = (n[m.type] || 0) + 1; });
     $('types').innerHTML = [['all', 'הכל'], ...Object.keys(TYPE).filter(k => n[k]).map(k => [k, TYPE[k][0]])].map(([k, x]) => `<button type="button" data-k="${k}" aria-pressed="${k === this.type}">${esc(x)}</button>`).join('');
     $('mclear').hidden = !this.filtering();
-    // הדיווחים שלך ושל המשפחה, באותו רצף (סוג ושעה בלבד). דיווח מהאתר מופיע בשעה שנשלח, עם מה שהבוט ענה
+    // הדיווחים שלך, של המשפחה ומהאתר הציבורי, באותו רצף (סוג ושעה בלבד). דיווח מהאתר הזה מופיע בשעה שנשלח, עם מה שהבוט ענה
     let rep = [];
     if (this.type === 'all' && !this.q && (l.length || D.reports.length)) {
       const from = this.day || !l.length ? 0 : l[0].ms - 3600e3;
-      rep = (((D.status || {}).learning || {}).user || []).filter(x => x.t && x.src !== 'site' && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({me: 1, at: new Date(x.t), ms: Date.parse(x.t), kind: x.kind, family: x.src === 'family'}))
+      rep = (((D.status || {}).learning || {}).user || []).filter(x => x.t && x.src !== 'site' && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({me: 1, at: new Date(x.t), ms: Date.parse(x.t), kind: x.kind, family: x.src === 'family', pub: x.pub, n: x.n, last: x.last}))
         .concat(D.reports).filter(x => x.ms >= from && (!this.day || dayKey(x.at) === this.day));
     }
     const all = l.concat(rep).sort((a, b) => a.ms - b.ms);

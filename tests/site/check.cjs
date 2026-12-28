@@ -1,5 +1,5 @@
 // בדיקת האתר הציבורי בדפדפן אמיתי, עם נתונים מלאכותיים (fixture.cjs) ובלי אינטרנט: כל מצבי ההתראה, השאלה "האם ירד גשם?",
-// התחזית, הערים, החלפת שעון, צופה מחו"ל, תחזית שלא התעדכנה, וכשאין תחזית בכלל.
+// התחזית, הערים, הדיווח על גשם, החלפת שעון, צופה מחו"ל, תחזית שלא התעדכנה, וכשאין תחזית בכלל.
 //   npm i --no-save playwright && npx playwright install chromium && node tests/site/check.cjs
 const {chromium, devices} = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const {forecast, states, SPARE} = require('./fixture.cjs');
@@ -235,7 +235,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       ok('תחתית: ייתכנו טעויות', foot.includes('לא רשמי. ייתכנו טעויות, והשימוש באחריותך'), foot);
       await p.click('#about');
       const t = await seen(p, '#aboutDlg'), links = await p.$$eval('#aboutDlg a', x => x.map(a => a.href));
-      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'לא אוסף מידע', 'כתובת IP', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
+      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'חוץ מדיווח על גשם, האתר לא אוסף מידע', 'דרך Google Forms, ומשמש רק לשיפור ההתראות', 'השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום', 'כתובת IP', 'בדיווח גם Google', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
       for (const x of ['https://ims.gov.il', 'https://www.oref.org.il', 'https://www.rainviewer.com', 'https://open-meteo.com', 'licenses/by/4.0', 'licenses/by-sa/4.0', 'https://openfreemap.org', 'https://openmaptiles.org', 'https://www.openstreetmap.org/copyright', 'pikud-haoref-api', 'LICENSE']) ok(`אודות: קישור ל-${x}`, links.some(l => l.includes(x)), links.join(' '));
       ok('אודות: קובץ הרישיון קיים', (await p.request.get(links.find(l => l.endsWith('.LICENSE')))).ok());
       await p.click('#aboutDlg [data-close]');
@@ -248,6 +248,75 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       await p.evaluate(() => { location.hash = 'cities'; }); await p.waitForSelector('#cityMap .cityname');
       ok('ערים: הקרדיט של מפת הגיבוי', (await seen(p, '#citySrc')) === 'Natural Earth' && (await p.$$('#cityMap .cdot')).length === 4, await seen(p, '#citySrc'));
       await p.end('קרדיטים');
+    },
+    // הכפתור "דיווח": רק כשהבוט קורא את הדיווחים. קודם שואלים, נשלח רק מה שכתוב ב"פרטיות", ואז חסימה ל-15 דקות
+    async report() {
+      const now = Date.parse('2026-12-28T18:00:00+02:00'), MIN = 60000, family = fs.readFileSync(path.join(DOCS, 'report.html'), 'utf8');
+      const [form, code, time] = ['FORM_ACTION', 'ENTRY_CODE', 'ENTRY_TIME'].map(k => new RegExp(`${k} = '([^']+)'`).exec(family)[1]), step = p => p.getAttribute('#repDlg', 'data-step');
+      const visit = async (o, name) => {
+        const p = await open('', {now, data: {status: {'public.json': states(now).quiet[0]}}, ...o}); p.sent = []; p.net = true;
+        await p.route('https://docs.google.com/**', r => { p.sent.push([r.request().method(), r.request().url(), Object.fromEntries(new URLSearchParams(r.request().postData()))]); return p.net ? r.fulfill({status: 200, body: ''}) : r.abort(); });
+        p.at = async (x, what) => ok(`${name}: ${what}`, await p.waitForFunction(y => document.getElementById('repDlg').dataset.step === y, x).then(() => true, () => false), await step(p));
+        return p;
+      };
+      await Promise.all([
+        (async () => {
+          const p = await visit({}, 'דיווח');
+          ok('דיווח: הכפתור במקום סימון העדכון', await seen(p, '#tell') === 'דיווח' && !(await seen(p, '.top')).includes('לפני'), await seen(p, '.top'));
+          for (const h of ['forecast', 'ask', 'cities']) { await p.click(`.bottom [data-tab=${h}]`); await p.waitForSelector(`#v-${h}:not([hidden])`); ok(`דיווח: לא בעמוד ${h}`, !(await p.isVisible('#tell'))); }
+          await p.click('.bottom [data-tab=now]'); await p.click('#tell');
+          const t = await seen(p, '#repDlg');
+          for (const x of ['גבעת שמואל', 'יורד גשם?', 'יורד גשם עכשיו', 'רק מתוך גבעת שמואל, ורק כשממש יורד', 'בלי שם ובלי מיקום']) ok(`דיווח: כתוב "${x}"`, t.includes(x), t);
+          ok('דיווח: אותם שמיים ואותה עיר', await p.evaluate(() => document.querySelector('#repSky .city img[src]') && ['--s0', '--s3'].every(k => document.getElementById('repSky').style.getPropertyValue(k) === document.getElementById('sky').style.getPropertyValue(k))));
+          await p.click('#repGo'); await p.at('sure', 'קודם שואלים');
+          ok('דיווח: השאלה', (await seen(p, '#repSure')).startsWith('בטוחים שיורד גשם? ממש יורד אצלכם עכשיו, בגבעת שמואל'), await seen(p, '#repSure'));
+          await p.click('#repNo'); await p.at('ready', 'ביטול חוזר לכפתור');
+          ok('דיווח: בלי אישור לא נשלח כלום', !p.sent.length);
+          p.net = false; await p.click('#repGo'); await p.click('#repYes'); await p.at('failed', 'אין חיבור');
+          ok('דיווח: אין חיבור, אפשר לנסות שוב', (await seen(p, '#repMsg')).startsWith('לא נשלח') && await p.isEnabled('#repGo') && await p.evaluate(() => !localStorage.getItem('rain_last')));
+          p.net = true; p.sent.length = 0; await p.click('#repGo'); await p.click('#repYes'); await p.at('wait', 'נשלח');
+          const [[how, url, body]] = p.sent, at = +(body[time] || '').slice(1), id = body[code];
+          ok('דיווח: פעם אחת, לאותו טופס כמו המשפחה', p.sent.length === 1 && how === 'POST' && url === form, JSON.stringify(p.sent));
+          ok('דיווח: רק הקוד, מזהה אקראי והשעה', Object.keys(body).length === 2 && /^web1\.[a-z2-9]{5}$/.test(id) && at >= now && at < now + 2 * MIN, JSON.stringify(body));
+          ok('דיווח: נרשם', /תודה! נרשם 18:0\d אפשר לדווח שוב ב-18:1\d/.test(await seen(p, '#repIn')) && !(await p.isEnabled('#repGo')), await seen(p, '#repIn'));
+          await p.click('#repDlg [data-close]'); ok('דיווח: נסגר', !(await p.isVisible('#repDlg')));
+          await p.reload(); await p.click('#tell'); await p.at('wait', 'חסום גם אחרי טעינה מחדש');
+          await p.clock.setSystemTime(at + 14.5 * MIN); await p.clock.runFor(2000); ok('דיווח: חסום גם אחרי 14 דקות', await step(p) === 'wait' && !(await p.isEnabled('#repGo')));
+          await p.clock.setSystemTime(at + 15 * MIN); await p.clock.runFor(2000); await p.at('ready', 'אפשר שוב אחרי 15 דקות');
+          await p.click('#repGo'); await p.click('#repYes'); await p.at('wait', 'דיווח שני');
+          ok('דיווח: אותו מכשיר', p.sent.length === 2 && p.sent[1][2][code] === id, JSON.stringify(p.sent));
+          await p.click('#repDlg [data-close]');
+          const s = states(at + 20 * MIN).quiet[0]; delete s.report; p.data.status['public.json'] = s;
+          await p.clock.setSystemTime(at + 20 * MIN); await p.clock.runFor(60000);
+          ok('דיווח: הבוט כיבה, והכפתור נעלם', await p.waitForSelector('#tell', {state: 'hidden'}).then(() => true, () => false));
+          await p.end('דיווח');
+        })(),
+        (async () => {                                       // מחשב, רק מקלדת. והמכ"ם רואה גשם
+          const p = await visit({phone: false, data: {status: {'public.json': states(now).now[0]}}}, 'דיווח במקלדת'), key = k => p.keyboard.press(k), focus = () => p.evaluate(() => document.activeElement.id);
+          ok('דיווח במחשב: הכפתור', await seen(p, '#tell') === 'דיווח על גשם', await seen(p, '#tell'));
+          await p.focus('#tell'); await key('Enter');
+          ok('מקלדת: מתחילים בכפתור', await focus() === 'repGo', await focus());
+          await key('Enter'); await p.at('sure', 'השאלה'); ok('מקלדת: Enter פעמיים לא שולח', await focus() === 'repQ', await focus());
+          await key('Enter'); await key('Escape'); await p.at('ready', 'Esc סוגר רק את השאלה'); ok('מקלדת: החלון פתוח, ולא נשלח', await p.isVisible('#repGo') && !p.sent.length);
+          await key('Enter'); await key('Tab'); ok('מקלדת: קודם "כן"', await focus() === 'repYes', await focus());
+          await key('Enter'); await p.at('wait', 'נשלח'); ok('מקלדת: המיקוד על התודה', await focus() === 'repT' && p.sent.length === 1, await focus());
+          await key('Escape'); ok('מקלדת: Esc סוגר', !(await p.isVisible('#repDlg')) && await focus() === 'tell', await focus());
+          await p.end('דיווח במקלדת');
+        })(),
+        (async () => {                                       // דפדפן שלא נותן לשמור, ודיווח מדף המשפחה באותו טלפון
+          const p = await visit({}, 'בלי אחסון');
+          await p.evaluate(() => Object.defineProperty(window, 'localStorage', {get() { throw new Error('חסום'); }}));
+          await p.click('#tell'); await p.click('#repGo'); await p.click('#repYes'); await p.at('wait', 'נשלח');
+          await p.click('#repDlg [data-close]'); await p.click('#tell'); ok('בלי אחסון: חסום עד שסוגרים את הדף', await step(p) === 'wait' && p.sent.length === 1);
+          await p.end('בלי אחסון');
+          const q = await visit({}, 'דף המשפחה');
+          await q.evaluate(t => { localStorage.setItem('rain_last', String(t)); localStorage.setItem('rain_dev', 'abc23'); }, now - 5 * MIN);
+          await q.click('#tell'); await q.at('wait', 'דיווח שם נספר גם כאן');
+          await q.evaluate(t => localStorage.setItem('rain_last', String(t)), now + 300 * MIN); await q.clock.runFor(2000); await q.at('ready', 'שעה עתידית לא חוסמת');
+          await q.click('#repGo'); await q.click('#repYes'); await q.at('wait', 'נשלח');
+          ok('דף המשפחה: אותו מזהה מכשיר', q.sent[0][2][code] === 'web1.abc23', JSON.stringify(q.sent));
+          await q.end('דף המשפחה');
+        })()]);
     },
     async oldForecast() {                                    // המנוע לא התעדכן: עוברים לקריאה ישירה, ואם גם היא נכשלת אומרים שהתחזית ישנה
       const now = Date.now(), old = {status: {'public.json': states(now).quiet[0]}, forecast: forecast(now, {ageH: 20})}, f = forecast(now), mine = f['p/58.json'];
@@ -305,7 +374,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
   };
   const only = process.argv.slice(2), t0 = Date.now();
   await Promise.all(Object.entries(tests).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => f().catch(e => { bad++; console.log('✗', k, e.message.split('\n').slice(0, 24).join(' | ')); })));
-  ok('הדף פונה רק לחברות שכתובות ב"פרטיות"', [...ASKED].every(h => ['tiles.openfreemap.org', 'api.open-meteo.com'].includes(h)), [...ASKED].join());
+  ok('בלי דיווח, הדף פונה רק לחברות שכתובות ב"פרטיות"', [...ASKED].every(h => ['tiles.openfreemap.org', 'api.open-meteo.com'].includes(h)), [...ASKED].join());
   console.log(`${good} בדיקות עברו, ${bad} נכשלו, ${Math.round((Date.now() - t0) / 1000)} שניות`);
   await browser.close(); server.close();
   process.exit(bad ? 1 : 0);

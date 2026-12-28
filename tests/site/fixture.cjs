@@ -45,7 +45,7 @@ function states(now) {
   const iso = m => new Date(now + m * 60000).toISOString(), t = Math.floor(now / 1000) - 480, eta = (lo, mid, hi, o) => ({lo: iso(lo), mid: iso(mid), hi: iso(hi), close: false, conf: 'high', ...o});
   const pics = t => ({bounds: [[29.44687, 31.76629], [34.5319, 37.86481]], list: Array.from({length: 13}, (_, k) => ({t: t - 300 * (12 - k), file: `radar_${t - 300 * (12 - k)}.png`}))});
   const trend = (a, b) => Array.from({length: 24}, (_, i) => ({t: iso(-120 + 5 * i), n15: a == null ? null : a + (b - a) * i / 23}));
-  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: pics(t)};
+  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: pics(t), report: 'web1'};
   const wet = {home_dbz: 34, intensity_trend: 'up', chance: .84, nearest15_km: 17.3, front_km: 16.8, heading: 78, speed: 42, nowcast: {dur: 45}, trend: trend(62, 17)}, told = {told_at: iso(-12), upd: iso(-2)};
   // שם: [הקובץ, הכותרת הצפויה, מילים שחייבות להופיע, מילים שאסור]
   const all = {
