@@ -342,6 +342,7 @@ def update(state, res, radar_time, now, radar_iso, gauge=None, send=None):
                 live["cancelled"] = True
                 live["cancelled_at"] = now.isoformat(timespec="seconds")
                 state["cancelled_alert"] = live["cancelled_at"]
+                state["delayed_alert"] = live["cancelled_at"] if late else None      # רק לאתר (view.delayed)
                 state["cancels"] = (state.get("cancels") or [])[-5:] + [live["cancelled_at"]]
                 live["unclear"] = False
                 live["close"] = False
