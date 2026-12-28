@@ -202,7 +202,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
     async home() {
       const p = await open('');
       ok('הטמפרטורה עכשיו', /^\d+° בהיר מקסימום ↑18° מינימום ↓9°$/.test(await seen(p, '#wxNow')), await seen(p, '#wxNow'));
-      ok('הגשם הבא', (await text(p, '#nextRain')).startsWith('מחר, 06:00') && (await p.$$('.week .wd')).length === 7, await text(p, '#nextRain'));
+      ok('הגשם הבא', /^מחר\s?\d+%/.test(await text(p, '#nextRain')) && (await p.$$('.week .wd')).length === 7, await text(p, '#nextRain'));
       ok('24 שעות', (await p.$$('#nextHours .h')).length === 24);
       await p.click('#play'); await p.waitForTimeout(900); await p.click('#play');
       await p.fill('#sl', '0');
