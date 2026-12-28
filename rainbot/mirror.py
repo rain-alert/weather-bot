@@ -4,7 +4,7 @@
 מה שלא נכתב (רשת, תקלה אצל Google) נשלח שוב בריצה הבאה, בלי כפילויות: מספר ההודעה בטלגרם הוא שם המסמך.
 
 המסמכים: messages/{id} הודעה, photos/{id} התמונה שלה, state/{שם} המצב הנוכחי והגיבוי של הלמידה, rows/{שעה} שורה לכל
-ניתוח, frames/{משבצת} נתוני המכ"ם של התראות מהשבועיים האחרונים"""
+ניתוח, frames/{משבצת} נתוני המכ"ם של התראות מהשבועיים האחרונים. reports/{id} הוא היחיד שהאתר כותב והבוט קורא (site_reports.py)"""
 import gzip
 import html
 import json
@@ -18,6 +18,7 @@ from . import config, private_store
 
 MAX_PHOTO = 900_000
 FLUSH_S = 8
+REPORTS_S = 3       # כמה מחכים לדיווחים מהאתר, אחרי שהדיווחים מטלגרם ומהמשפחה כבר נקראו
 BATCH = 40          # כמה הודעות ישנות משלימים בריצה אחת
 ROWS_BACK = 400
 GIVE_UP = 3         # אחרי כמה כשלים ברצף מפסיקים לנסות בריצה הזו (חוץ מהודעות חדשות)
@@ -176,6 +177,31 @@ class Mirror:
         for e in todo:
             self.put([self.message(e)], lambda d=self.doc_id(e): self.remember(d), "השלמת הודעה")
         return len(todo)
+
+    # --- הדיווחים מהאתר ---
+
+    def reports(self):
+        """מתחיל לקרוא ברקע את הדיווחים שעוד לא טופלו. מחזיר פונקציה שמחכה להם, לכל היותר REPORTS_S שניות. מה שלא
+        הספיק להגיע נקרא בריצה הבאה"""
+        got = []
+
+        def read():
+            try:
+                got.append(self.store.find("reports", "done", False))
+            except Exception as e:   # noqa: BLE001
+                print(f"האתר הפרטי: הדיווחים לא נקראו ({type(e).__name__} {str(e)[:100]})")
+        t = threading.Thread(target=read, daemon=True, name="reports")
+        t.start()
+
+        def wait(timeout=REPORTS_S):
+            t.join(timeout)
+            return got[0] if got else []
+        return wait
+
+    def answer(self, answers):
+        """מה הבוט עשה עם כל דיווח. הדף הפתוח מציג את זה מיד"""
+        self.put([self.store.stamped(f"reports/{key}", {"done": True, "result": what}, "handled", merge=True)
+                  for key, what in answers.items()], None, "תשובה לדיווח")
 
     # --- מצב ושורות ---
 
