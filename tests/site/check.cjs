@@ -1,5 +1,5 @@
 // בדיקת האתר הציבורי בדפדפן אמיתי, עם נתונים מלאכותיים (fixture.cjs) ובלי אינטרנט: כל מצבי ההתראה, השאלה "האם ירד גשם?",
-// התחזית, הערים, הדיווח על גשם, החלפת שעון, צופה מחו"ל, תחזית שלא התעדכנה, וכשאין תחזית בכלל.
+// התחזית, ההגדרות, הדיווח על גשם, החלפת שעון, צופה מחו"ל, תחזית שלא התעדכנה, וכשאין תחזית בכלל.
 //   npm i --no-save playwright && npx playwright install chromium && node tests/site/check.cjs
 const {chromium, devices} = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const {forecast, states, SPARE, PUSH} = require('./fixture.cjs');
@@ -182,22 +182,14 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       ok('מודל שלא מגיע רחוק', cells[1][6] === '-' && cells[0][6] === '0');
       await p.end('תחזית');
     },
-    async cities() {
-      const p = await open('#cities', {phone: false});
-      await p.click('#cityDays button:nth-child(2)');
-      // תל אביב וגבעת שמואל כמעט באותה נקודה, ולכן על כל הארץ רואים רק אחת מהן
-      ok('5 ערים', (await p.$$('.cl li')).length === 5 && (await p.$$('path.cdot')).length === 4);
-      ok('סיכוי גבוה מחר', (await p.$$('path.cdot.s4')).length === 4 && (await text(p, '.cl li')).includes('95%+'), await text(p, '.cl li'));
-      await p.locator('path.cdot').first().click({force: true});
-      ok('נקודה על המפה נפתחת', /95%\+ · [\d–~]+ מ״מ/.test(await text(p, '.cpop')), await text(p, '.cpop'));
-      await p.click('#cityAdd'); await p.fill('#placeQ', 'יפו'); await p.click('#placeRes button');
-      ok('עיר נוספה', (await p.$$('.cl li')).length === 6);
-      await p.click('.cl .rm');
-      ok('עיר הוסרה', (await p.$$('.cl li')).length === 5);
-      await p.click('.cl li:first-child a');
-      await p.waitForSelector('#v-ask:not([hidden]) .verdict');
-      ok('מעיר לתשובה', (await text(p, '.vq')).startsWith('מחר'));
-      await p.end('ערים');
+    async settings() {
+      const now = Date.now(), p = await open('#settings', {now});
+      ok('הגדרות: הסדר', /^הגדרות התראות גשם .*המקום לתחזית גבעת שמואל אודות ותנאי שימוש$/.test(await seen(p, '#v-settings')), await seen(p, '#v-settings'));
+      await p.click('.setrow [data-place]'); await p.fill('#placeQ', 'תל אביב'); await p.click('#placeRes button');
+      ok('הגדרות: המקום הוחלף', /תל אביב/.test(await text(p, '.setrow [data-place]')) && await p.evaluate(() => JSON.parse(localStorage.getItem('place')).name.includes('תל אביב')), await text(p, '.setrow [data-place]'));
+      await p.click('.setrow[data-about]'); ok('הגדרות: אודות', await p.isVisible('#aboutDlg')); await p.click('#aboutDlg [data-close]');
+      await p.evaluate(() => { location.hash = 'cities'; }); ok('קישור ישן לערים: עכשיו', await p.waitForSelector('#v-now:not([hidden])').then(() => true, () => false));
+      await p.end('הגדרות');
     },
     async home() {
       const p = await open('');
@@ -219,8 +211,8 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
     // כמו אפליקציית מזג אוויר: סדר העמודים, מעט מילים, ובלי מה שעבר לאתר האישי (27.12)
     async slim() {
       const p = await open('');
-      for (const nav of ['.bottom', '.top']) ok(`סדר העמודים ${nav}`, (await p.$$eval(`${nav} [data-tab]`, x => x.map(a => a.textContent))).join() === 'עכשיו,תחזית,ירד גשם?,ערים');
-      for (const [h, most] of [['now', 175], ['forecast', 140], ['ask', 150], ['cities', 100]]) {
+      for (const nav of ['.bottom', '.top']) ok(`סדר העמודים ${nav}`, (await p.$$eval(`${nav} [data-tab]`, x => x.map(a => a.textContent))).join() === 'עכשיו,תחזית,ירד גשם?,הגדרות');
+      for (const [h, most] of [['now', 175], ['forecast', 140], ['ask', 150], ['settings', 60]]) {
         await p.evaluate(x => { location.hash = x; }, h); await p.waitForFunction(x => !document.getElementById('v-' + x).hidden, h);
         const t = await seen(p, 'main'), n = t.split(' ').length;
         ok(`${h}: עד ${most} מילים`, n <= most, n);
@@ -245,11 +237,9 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       await p.waitForSelector('.cityname');
       ok('מפת הגיבוי: יבשה, ערים ומכ״ם', (await p.$$('#map .leaflet-land-pane path')).length === 1 && (await p.$$('#map .cityname')).length === 6 && (await p.$$('.radarimg')).length === 13);
       ok('מפת הגיבוי: הקרדיט שלה', /השירות המטאורולוגי · Natural Earth/.test(await seen(p, '#mapSrc')), await seen(p, '#mapSrc'));
-      await p.evaluate(() => { location.hash = 'cities'; }); await p.waitForSelector('#cityMap .cityname');
-      ok('ערים: הקרדיט של מפת הגיבוי', (await seen(p, '#citySrc')) === 'Natural Earth' && (await p.$$('#cityMap .cdot')).length === 4, await seen(p, '#citySrc'));
       await p.end('קרדיטים');
     },
-    // הפעמון: הרשמה, השאלה על הלילה, הגדרות, ביטול. הדפדפן של הבדיקה לא מחובר לשרת התראות, ולכן ההרשמה עצמה מדומה
+    // התראות גשם בהגדרות: הרשמה, השאלה על הלילה, הגדרות, ביטול. הדפדפן של הבדיקה לא מחובר לשרת התראות, ולכן ההרשמה עצמה מדומה
     async push() {
       const API = 'https://firestore.googleapis.com/v1/projects/rain-private/databases/(default)/documents:commit', now = Date.parse('2026-12-28T20:00:00+02:00');
       const fake = o => {
@@ -260,11 +250,11 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
         PushManager.prototype.subscribe = async x => { if (!x.userVisibleOnly) throw Error('userVisibleOnly'); st.key = [...x.applicationServerKey]; st.url = 'https://web.push.apple.com/' + (st.next || 'phone-one'); save(); return sub(); };
       };
       const visit = async (o, name) => {
-        const p = await open('', {now, data: {status: {'public.json': states(now).quiet[0]}}, ...o.page});
+        const p = await open('#settings', {now, data: {status: {'public.json': states(now).quiet[0]}}, ...o.page});
         p.sent = []; p.net = true;
         await p.route('https://firestore.googleapis.com/**', r => { p.sent.push([r.request().url(), r.request().postDataJSON().writes[0]]); return p.net ? r.fulfill({json: {}}) : r.abort(); });
-        if (o.fake) { await p.addInitScript(fake, {perm: 'default', answer: 'granted', ...o.fake}); await p.reload(); await p.waitForSelector('#bell'); }
-        p.at = async (x, what) => ok(`${name}: ${what}`, await p.waitForFunction(y => document.getElementById('pushDlg').dataset.step === y, x).then(() => true, () => false), await p.getAttribute('#pushDlg', 'data-step'));
+        if (o.fake) { await p.addInitScript(fake, {perm: 'default', answer: 'granted', ...o.fake}); await p.reload(); await p.waitForSelector('#pushCard'); }
+        p.at = async (x, what) => ok(`${name}: ${what}`, await p.waitForFunction(y => document.getElementById('pushCard').dataset.step === y, x).then(() => true, () => false), await p.getAttribute('#pushCard', 'data-step'));
         p.saved = async n => { for (let i = 0; i < 40 && p.sent.length < n; i++) { await p.clock.runFor(100); await new Promise(r => setTimeout(r, 25)); } return p.sent.length; };
         return p;
       };
@@ -272,8 +262,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       await Promise.all([
         (async () => {
           const p = await visit({fake: {}}, 'התראות');
-          for (const h of ['forecast', 'cities']) { await p.click(`.bottom [data-tab=${h}]`); await p.waitForSelector(`#v-${h}:not([hidden])`); ok(`התראות: אין פעמון בעמוד ${h}`, !(await p.isVisible('#bell'))); }
-          await p.click('.bottom [data-tab=now]'); await p.click('#bell'); await p.at('off', 'עוד לא נרשם');
+          await p.at('off', 'עוד לא נרשם');
           ok('התראות: לא שואלים ולא שולחים לפני לחיצה', !p.sent.length && await p.evaluate(() => !PUSH_FAKE.asked) && !(await p.evaluate(() => navigator.serviceWorker.getRegistration())));
           await p.click('[data-do=on]'); await p.at('night', 'שאלה על הלילה');
           const [[url, w]] = p.sent, f = flat(w), {p256dh, auth, ...rest} = f, id = sha('https://web.push.apple.com/phone-one');
@@ -286,40 +275,38 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
           const s = flat(p.sent.at(-1)[1]); ok('התראות: שבת, ימים ושעות', s.shabbat === true && s.days === '1234' && s.from === '450' && s.to === '975', JSON.stringify(s));
           for (const w of [320, 375, 430]) {
             await p.setViewportSize({width: w, height: 700});
-            const out = await p.evaluate(() => { const box = document.getElementById('pushDlg').getBoundingClientRect(); return [...document.querySelectorAll('#pushDlg *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < box.left - 1 || r.right > box.right + 1); }).length + ' ' + [...document.querySelectorAll('.pref')].filter(e => e.scrollHeight > e.clientHeight + 1).length; });
-            const head = await p.evaluate(() => { const [a, b, c] = ['#bell', '#tell', '#t-now'].map(s => { const n = document.querySelector(s), g = document.createRange(); g.selectNodeContents(n); return s === '#t-now' ? g.getBoundingClientRect() : n.getBoundingClientRect(); }); return [a, b].every(r => r.right <= c.left || r.left >= c.right || r.bottom <= c.top); });
-            ok(`התראות: רוחב ${w}`, out === '0 0' && head, out + ' ' + head);
+            const out = await p.evaluate(() => { const box = document.getElementById('pushCard').getBoundingClientRect(); return [...document.querySelectorAll('#pushCard *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < box.left - 1 || r.right > box.right + 1); }).length + ' ' + [...document.querySelectorAll('.pref')].filter(e => e.scrollHeight > e.clientHeight + 1).length; });
+            ok(`התראות: רוחב ${w}`, out === '0 0', out);
           }
           ok('התראות: כתוב שנשמר', await p.waitForFunction(() => document.getElementById('pushMsg').textContent === 'נשמר').then(() => true, () => false));
-          await p.click('#pushDlg [data-close]'); ok('התראות: הפעמון מלא', await p.getAttribute('#bell', 'data-on') === 'true' && /פועלות/.test(await p.getAttribute('#bell', 'aria-label')));
-          p.sent.length = 0; await p.reload(); await p.click('#bell'); await p.at('set', 'נשמר אחרי טעינה');
+          await p.click('.bottom [data-tab=now]'); await p.click('.bottom [data-tab=settings]'); await p.at('set', 'גם אחרי מעבר לשונית');
+          p.sent.length = 0; await p.reload(); await p.waitForSelector('#pushCard'); await p.at('set', 'נשמר אחרי טעינה');
           ok('התראות: ההגדרות נשמרו', await p.inputValue('[data-t=from]') === '07:30' && await p.isChecked('[data-k=shabbat]') && await p.getAttribute('[data-day="0"]', 'aria-pressed') === 'false' && !p.sent.length, JSON.stringify(p.sent));
           p.net = false; await p.uncheck('[data-k=shabbat]'); await p.saved(1);
           ok('התראות: אין חיבור', await p.waitForFunction(() => document.getElementById('pushMsg').textContent.startsWith('לא נשמר')).then(() => true, () => false));
-          p.net = true; p.sent.length = 0; await p.reload(); await p.waitForSelector('#bell'); await p.saved(1);
+          p.net = true; p.sent.length = 0; await p.reload(); await p.waitForSelector('#pushCard'); await p.saved(1);
           ok('התראות: מה שלא נשמר נשלח בפתיחה הבאה', p.sent.length === 1 && flat(p.sent[0][1]).shabbat === false, JSON.stringify(p.sent));
           await p.evaluate(() => { PUSH_FAKE.url = 'https://web.push.apple.com/phone-two'; sessionStorage.setItem('fake', JSON.stringify(PUSH_FAKE)); });
-          p.sent.length = 0; await p.reload(); await p.waitForSelector('#bell'); await p.saved(2);
+          p.sent.length = 0; await p.reload(); await p.waitForSelector('#pushCard'); await p.saved(2);
           ok('התראות: הכתובת התחלפה, והישנה נמחקה', p.sent[0][1].update.name.endsWith(sha('https://web.push.apple.com/phone-two')) && p.sent[1][1].delete.endsWith(id), JSON.stringify(p.sent));
-          p.sent.length = 0; await p.click('#bell'); await p.click('[data-do=off]'); await p.at('off', 'בוטל');
+          p.sent.length = 0; await p.click('[data-do=off]'); await p.at('off', 'בוטל');
           ok('התראות: הרישום נמחק', p.sent.length === 1 && p.sent[0][1].delete.endsWith('/push/' + sha('https://web.push.apple.com/phone-two')) && await p.evaluate(() => PUSH_FAKE.url === null && localStorage.getItem('push') === 'null'), JSON.stringify(p.sent));
-          await p.click('#pushDlg [data-close]');
           const x = states(now + 5 * 60000).quiet[0]; delete x.push; p.data.status['public.json'] = x; await p.clock.setSystemTime(now + 5 * 60000); await p.clock.runFor(60000);
-          ok('התראות: הבוט כיבה, והפעמון נעלם', await p.waitForSelector('#bell', {state: 'hidden'}).then(() => true, () => false));
+          ok('התראות: הבוט כיבה, והכרטיס נעלם', await p.waitForSelector('#pushCard', {state: 'hidden'}).then(() => true, () => false));
           await p.end('התראות');
         })(),
         (async () => {
           const p = await visit({fake: {answer: 'denied'}, page: {phone: false}}, 'סירוב');
-          await p.click('#bell'); await p.click('[data-do=on]'); await p.at('blocked', 'מסביר איך לאשר'); ok('סירוב: לא נשלח כלום', !p.sent.length);
+          await p.click('[data-do=on]'); await p.at('blocked', 'מסביר איך לאשר'); ok('סירוב: לא נשלח כלום', !p.sent.length);
           await p.end('סירוב');
           const q = await visit({fake: {}, page: {phone: false}}, 'אין חיבור'); q.net = false;
-          await q.click('#bell'); await q.click('[data-do=on]'); await q.at('off', 'אפשר לנסות שוב'); ok('אין חיבור: לא מסומן כפעיל', (await seen(q, '#pushMsg')).startsWith('ההרשמה לא הצליחה') && await q.getAttribute('#bell', 'data-on') === 'false');
+          await q.click('[data-do=on]'); await q.at('off', 'אפשר לנסות שוב'); ok('אין חיבור: לא מסומן כפעיל', (await seen(q, '#pushMsg')).startsWith('ההרשמה לא הצליחה') && await q.evaluate(() => !JSON.parse(localStorage.getItem('push'))));
           await q.end('אין חיבור');
         })(),
         (async () => {                                       // אייפון בספארי, לפני שהוסיפו למסך הבית: אין שם התראות בכלל
           const p = await visit({}, 'אייפון');
-          await p.addInitScript(() => { delete window.PushManager; delete window.Notification; }); await p.reload(); await p.click('#bell'); await p.at('install', 'הסבר על מסך הבית');
-          ok('אייפון: השלבים', /שיתוף.*הוספה למסך הבית.*לוחצים שוב על הפעמון/.test(await seen(p, '#pushBox')), await seen(p, '#pushBox'));
+          await p.addInitScript(() => { delete window.PushManager; delete window.Notification; }); await p.reload(); await p.waitForSelector('#pushCard'); await p.at('install', 'הסבר על מסך הבית');
+          ok('אייפון: השלבים', /שיתוף.*הוספה למסך הבית.*נכנסים שוב להגדרות/.test(await seen(p, '#pushBox')), await seen(p, '#pushBox'));
           await p.end('אייפון');
         })(),
         (async () => {                                       // מה שרץ בטלפון כשהאתר סגור: ההתראה עצמה, כמו שהבוט בונה אותה
@@ -352,7 +339,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
         (async () => {
           const p = await visit({}, 'דיווח');
           ok('דיווח: הכפתור במקום סימון העדכון', await seen(p, '#tell') === 'דיווח' && !(await seen(p, '.top')).includes('לפני'), await seen(p, '.top'));
-          for (const h of ['forecast', 'ask', 'cities']) { await p.click(`.bottom [data-tab=${h}]`); await p.waitForSelector(`#v-${h}:not([hidden])`); ok(`דיווח: לא בעמוד ${h}`, !(await p.isVisible('#tell'))); }
+          for (const h of ['forecast', 'ask', 'settings']) { await p.click(`.bottom [data-tab=${h}]`); await p.waitForSelector(`#v-${h}:not([hidden])`); ok(`דיווח: לא בעמוד ${h}`, !(await p.isVisible('#tell'))); }
           await p.click('.bottom [data-tab=now]'); await p.click('#tell');
           const t = await seen(p, '#repDlg');
           for (const x of ['גבעת שמואל', 'יורד גשם?', 'יורד גשם עכשיו', 'רק מתוך גבעת שמואל, ורק כשממש יורד', 'בלי שם ובלי מיקום']) ok(`דיווח: כתוב "${x}"`, t.includes(x), t);
@@ -452,7 +439,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       const p = await open('', {phone: false});
       for (const w of [360, 412, 600, 768, 920, 1024, 1440, 1920]) {
         await p.setViewportSize({width: w, height: 800});
-        for (const h of ['#now', '#forecast', '#ask', '#cities']) {
+        for (const h of ['#now', '#forecast', '#ask', '#settings']) {
           await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(330);
           const out = await p.evaluate(() => [document.documentElement.scrollWidth - document.documentElement.clientWidth, [...document.querySelectorAll('.view:not([hidden]) :is(h2, h3, button, select, .eta, .wx, .verdict, .mapcard, .wd, .cl li)')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1) && !e.closest('.hours, .tablewrap, .leaflet-container'); }).map(e => e.className || e.tagName).slice(0, 3)]);
           ok(`רוחב ${w} ${h}`, out[0] <= 0 && !out[1].length, JSON.stringify(out));

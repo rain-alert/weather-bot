@@ -1,4 +1,4 @@
-// התחזית: הנתונים של מנוע התחזית (הענף forecast), השעות והשבוע בעמוד "עכשיו", והלשוניות "תחזית", "ירד גשם?" ו"ערים".
+// התחזית: הנתונים של מנוע התחזית (הענף forecast), השעות והשבוע בעמוד "עכשיו", והלשוניות "תחזית" ו"ירד גשם?".
 // כל תשובה מחושבת כאן מהמודלים עצמם עם rain.js. שעות = מספר השעות מאז 1970, כדי ששעון קיץ וחצות לא יבלבלו
 'use strict';
 
@@ -293,63 +293,10 @@ $('fcOut').onclick = e => {
   det.innerHTML = on ? dayDetail(Fc.p, d) : ''; det.hidden = !on; toRain(det);
 };
 
-// ------------------------------------------------------------------ ערים: מפה והשוואה
-const MAIN = [27, 3, 50, 40, 33, 7, 84, 58, 1, 6, 8, 76, 31], SCALE = [.1, .3, .5, .7, 2];
-const City = {day: null, map: null, dots: [], more: store.get('cities', [])};
-const step = p => p <= .1 ? 0 : SCALE.findIndex(x => p < x);
-SHOW.cities = () => { drawCities(); if (City.map) setTimeout(() => City.map.invalidateSize(), 50); };
-function cityDay() {
-  const all = days(), ix = Fc.ix, d = all.find(x => x.key === City.day) || all[ix && all[0].b - nowH() <= 3 ? 1 : 0];
-  return {all, d, i: ix ? ix.days.findIndex(x => x[0] === d.key) : -1};
-}
-function drawCities() {
-  const {all, d, i} = cityDay(), ix = Fc.ix;
-  $('cityDays').innerHTML = dayPicks(all, d.key);
-  if (!ix || i < 0 || tooOld(ix)) { $('cityList').innerHTML = ix && tooOld(ix) ? '<p class="none">התחזית לא מתעדכנת כרגע, ולכן היא לא מוצגת</p>' : Fc.failed ? NO_DATA : '<p class="none">טוען…</p>'; dots([], d); return; }
-  const at = x => { const v = x[4][i], t = x[5][i]; return {id: x[0], name: x[1], lat: x[2], lon: x[3], p: v ? v[0] / 100 : null, q: v ? {'0.1': v[1], '0.5': v[2], '0.9': v[3]} : null, t}; };
-  const by = new Map(ix.places.map(x => [x[0], x])), pick = [...MAIN.map(id => ({id})), ...City.more.filter(c => !MAIN.includes(c.id) || c.name)];
-  $('cityList').innerHTML = '<ul class="cl">' + pick.filter(c => by.has(c.id)).map(c => {
-    const x = at(by.get(c.id)), name = c.name || x.name, a = Rain.answer(x.p), l = a && look(x.t && x.t[2], a);
-    return `<li><a href="${cityHref(c, x, d.key)}"><b>${esc(name)}</b><span class="ic">${l ? `${WX[l[0]]}<span class="sr">${esc(l[1])}</span>` : ''}</span><b class="dp">${x.p == null ? '-' : x.p >= .1 ? pc(x.p) : `<span class="sr">${pc(x.p)}</span>`}</b><span class="ct">${x.t && x.t[1] != null ? bdi(x.t[1] + '°') : ''}</span></a>${c.name ? `<button type="button" class="rm" data-rm="${esc(c.name)}" aria-label="הסרת ${esc(name)}">×</button>` : ''}</li>`;
-  }).join('') + `</ul><button type="button" class="add" id="cityAdd">+ הוספת עיר</button>`;
-  dots(ix.places.map(at), d);
-}
-const cityHref = (c, x, key) => `#ask?p=${x.id}${c.name && c.name !== x.name ? '&n=' + encodeURIComponent(c.name) : ''}&d=${key}&h=all`;
-function dots(list, d) {
-  $('cityLegend').innerHTML = `<span class="lg">סיכוי ${SCALE.map((x, k) => `<i class="sw s${k}"></i>${x < 1 ? `<bdi>${x * 100}%</bdi>` : ''}`).join('')}</span><span id="citySrc" lang="en" dir="ltr">${Maps.credit()}</span>`;
-  if (!window.L) return;
-  if (!City.map) {
-    City.map = Maps.create('cityMap', [31.45, 35.05], 7, {zoomSnap: .25, minZoom: 6, maxZoom: 11});
-    City.map.fitBounds([[29.45, 34.3], [33.35, 35.9]]);
-    City.map.ready.then(() => { $('citySrc').innerHTML = Maps.credit(); });
-    City.map.on('zoomend', () => place());
-    new ResizeObserver(() => City.map.invalidateSize()).observe($('cityMap'));
-  }
-  City.dots.forEach(x => x.remove());
-  City.dots = list.filter(x => x.p != null).map(x => {
-    const m = L.circleMarker([x.lat, x.lon], {radius: 7, weight: 1.5, className: `cdot s${step(x.p)}`, bubblingMouseEvents: false});
-    m.bindPopup(() => `<a class="cpop" href="${cityHref({}, x, d.key)}"><b>${esc(x.name)}</b><span>${pc(x.p)}${Rain.answer(x.p) === 'no' ? '' : ` · ${mm(x.q)}`}</span></a>`, {closeButton: false, autoPanPadding: [12, 12]});
-    m.bindTooltip(`${esc(x.name)}: ${esc(Rain.pct(x.p))}`, {direction: 'top', offset: [0, -6]});
-    m.main = MAIN.includes(x.id);
-    return m;
-  });
-  place();
-}
-// נקודות שהיו מסתירות זו את זו מוצגות רק כשמתקרבים. הערים הגדולות קודם
-function place() {
-  const kept = [];
-  [...City.dots].sort((x, y) => y.main - x.main).forEach(m => {
-    const q = City.map.latLngToLayerPoint(m.getLatLng()), ok = m.isPopupOpen() || kept.every(k => k.distanceTo(q) >= 15);
-    if (ok) { kept.push(q); if (!City.map.hasLayer(m)) m.addTo(City.map); } else m.remove();
-  });
-}
-$('cityDays').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; City.day = b.dataset.d; drawCities(); $('cityDays').querySelector('[aria-pressed=true]').focus({preventScroll: true}); };
-$('cityList').onclick = e => { if (e.target.id === 'cityAdd') { openPlaces(true); return; } const b = e.target.closest('[data-rm]'); if (!b) return; City.more = City.more.filter(c => c.name !== b.dataset.rm); store.set('cities', City.more); drawCities(); $('cityAdd').focus(); };
-
 // ------------------------------------------------------------------ בחירת מקום
 const norm = t => t.replace(/["'׳״`]/g, '').replace(/[-־–,()]/g, ' ').replace(/קריי?ת/g, 'קרית').replace(/יי/g, 'י').replace(/וו/g, 'ו').replace(/\s+/g, ' ').trim();
 const POPULAR = ['גבעת שמואל', 'תל אביב', 'ירושלים', 'חיפה', 'באר שבע', 'פתח תקווה', 'נתניה', 'אשדוד', 'ראשון לציון', 'טבריה', 'צפת', 'אילת'];
-let TOWNS = null, forCity = false, found = [];
+let TOWNS = null, found = [];
 async function towns() {                                   // [שם, נקודת התחזית הקרובה, ק"מ]: נקודות התחזית עצמן, ועוד כל שאר היישובים
   if (TOWNS) return TOWNS;
   let more = null;
@@ -371,19 +318,16 @@ async function drawPlaces() {
   found = find(all, q);
   const point = t => { const x = Fc.ix && Fc.ix.places.find(z => z[0] === t.id); return t.km >= 1 && x ? `לפי ${x[1]}, ${Math.round(t.km)} ק״מ` : ''; };
   $('placeMsg').textContent = found.length ? '' : 'לא נמצא. אפשר לנסות יישוב סמוך';
-  $('placeRes').innerHTML = found.map((t, i) => `<li><button type="button" data-i="${i}"${!forCity && t.name === Fc.loc.name ? ' aria-current="true"' : ''}><b>${esc(t.name)}</b>${point(t) ? ` <small>${esc(point(t))}</small>` : ''}</button></li>`).join('');
+  $('placeRes').innerHTML = found.map((t, i) => `<li><button type="button" data-i="${i}"${t.name === Fc.loc.name ? ' aria-current="true"' : ''}><b>${esc(t.name)}</b>${point(t) ? ` <small>${esc(point(t))}</small>` : ''}</button></li>`).join('');
 }
-function openPlaces(city) {
-  forCity = city;
-  $('dlgT').textContent = city ? 'הוספת עיר' : 'בחירת מקום';
-  $('placeQ').value = ''; $('placeMsg').textContent = ''; $('placeMe').hidden = city;
+function openPlaces() {
+  $('placeQ').value = ''; $('placeMsg').textContent = '';
   $('placeDlg').showModal();
   if (matchMedia('(pointer: fine)').matches) $('placeQ').focus(); else $('placeDlg').querySelector('[data-close]').focus();
   drawPlaces();
 }
 async function choose(t) {
   $('placeDlg').close();
-  if (forCity) { City.more = [...City.more.filter(c => c.name !== t.name), {id: t.id, name: t.name}].slice(-8); store.set('cities', City.more); drawCities(); return; }
   const x = Fc.ix && Fc.ix.places.find(z => z[0] === t.id);
   await setPlace({id: t.id, name: t.name, at: x ? [x[2], x[3]] : undefined}, true);
 }
@@ -403,8 +347,8 @@ async function openLink(id, name) {                        // קישור ששו�
   const known = name && (await towns()).some(t => t.id === id && t.name === name) ? name : x[1];
   if (id !== Fc.loc.id || known !== Fc.loc.name) await setPlace({id, name: known, at: [x[2], x[3]]}, false);
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-place]')) openPlaces(false); });
-$('about').onclick = () => $('aboutDlg').showModal();
+document.addEventListener('click', e => { if (e.target.closest('[data-place]')) openPlaces(); });
+document.querySelectorAll('[data-about]').forEach(b => { b.onclick = () => $('aboutDlg').showModal(); });
 document.querySelectorAll('dialog').forEach(d => { d.onclick = e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }; });
 $('placeQ').oninput = drawPlaces;
 $('placeQ').onkeydown = e => { if (e.key === 'Enter' && found.length) { e.preventDefault(); choose(found[0]); } };
@@ -428,7 +372,6 @@ function drawAll() {
   if (Fc.home) drawHome(Fc.home); else $('nextRain').innerHTML = $('nextHours').innerHTML = Fc.failed ? NO_DATA : '<p class="none">טוען…</p>';
   if (TAB === 'ask' && document.activeElement?.tagName !== 'SELECT') drawAsk();
   if (TAB === 'forecast') drawForecast();
-  if (TAB === 'cities') drawCities();
 }
 async function loadForecast() {
   if (fcBusy) return;

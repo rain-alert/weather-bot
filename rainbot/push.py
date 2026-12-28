@@ -1,4 +1,4 @@
-"""התראות גשם לטלפונים שנרשמו באתר הציבורי (5.8): פעמון בראש האתר, docs/push.js ו-docs/sw.js.
+"""התראות גשם לטלפונים שנרשמו באתר הציבורי (5.8): הלשונית "הגדרות", docs/push.js ו-docs/sw.js.
 
 מה נשלח: פחות ממה שיוצא בטלגרם, ואף פעם לא משהו שטלגרם לא אמר. גשם בדרך, עדכון רק כשהשעה זזה הרבה, ביטול, ו"יורד גשם"
 רק כשלא הייתה התראה לפניו. ההחלטה (decide) נשענת על אותו מצב שהאתר מציג (view.build), ולכן מי שלוחץ על ההתראה רואה אותו דבר.
@@ -353,7 +353,7 @@ ACTIVE = None
 
 
 def start():
-    """בלי FIREBASE_KEY, או כש-PUSH_ENABLED כבוי: לא קורה כלום, והפעמון לא מופיע באתר"""
+    """בלי FIREBASE_KEY, או כש-PUSH_ENABLED כבוי: לא קורה כלום, ואין התראות בהגדרות"""
     global ACTIVE
     store = private_store.from_env() if config.PUSH_ENABLED else None
     ACTIVE = Push(store, os.path.join(config.STATE_DIR, "push.json")) if store else None
@@ -373,5 +373,5 @@ def safe(name, *args):
 
 
 def public_key():
-    """public.json: בלעדיו הפעמון לא מוצג"""
+    """public.json: בלעדיו אין התראות בהגדרות"""
     return ACTIVE.memo.get("pub") if ACTIVE else None

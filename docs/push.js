@@ -1,11 +1,11 @@
-// התראות גשם לטלפון (7.4): הפעמון בראש העמוד "עכשיו". הבוט כותב את המפתח הציבורי ב-public.json (push), ובלעדיו הפעמון לא מוצג.
+// התראות גשם לטלפון (7.4): הכרטיס הראשון בלשונית "הגדרות". הבוט כותב את המפתח הציבורי ב-public.json (push), ובלעדיו הכרטיס לא מוצג.
 // לכבות הכול: PUSH_ENABLED ב-rainbot/config.py. הדף רק כותב למסד, לאוסף push, ולא יכול לקרוא ממנו כלום (private/firestore.rules).
 // נשלחים רק הכתובת והמפתחות שהדפדפן יצר להתראות ושעות ההשתקה (כתוב בפרטיות, בחלונית "אודות"), ורק אחרי לחיצה על "הפעלת התראות"
 'use strict';
 (() => {
   const DB = 'projects/rain-private/databases/(default)/documents', API = `https://firestore.googleapis.com/v1/${DB}:commit`;
   const FIRST = {night: false, shabbat: false, days: '', from: 480, to: 1020};     // from ו-to: דקות מחצות
-  const dlg = $('pushDlg'), bell = $('bell'), box = $('pushBox'), msg = $('pushMsg');
+  const card = $('pushCard'), box = $('pushBox'), msg = $('pushMsg');
   const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -32,7 +32,7 @@
     if (saved && saved.id !== id) commit({delete: `${DB}/push/${saved.id}`}).catch(() => {});          // הדפדפן החליף כתובת: הישנה נמחקת
     keep({...prefs(), id});
   }
-  const keep = x => { saved = x; store.set('push', x); drawBell(); };
+  const keep = x => { saved = x; store.set('push', x); };
 
   async function subscribe() {
     await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
@@ -44,24 +44,20 @@
   }
   const current = async () => { const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; };
 
-  // ---------------------------------------------------------------- החלונית
+  // ---------------------------------------------------------------- הכרטיס
   const on = () => !!saved && can && Notification.permission === 'granted';
-  function drawBell() {
-    bell.dataset.on = on();
-    bell.setAttribute('aria-label', on() ? 'התראות גשם: פועלות. הגדרות' : 'התראות גשם');
-  }
   const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'], NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   const clock = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const row = (k, title, note, yes) => `<label class="pref"><span><b>${title}</b><small>${note}</small></span><input type="checkbox" role="switch" data-k="${k}"${yes ? ' checked' : ''}></label>`;
   const SHARE_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3.5M8 7l4-3.8L16 7M7 11H5.5v9.5h13V11H17"/></svg>';
   const VIEWS = {
     off: () => '<p>התראה לפני שגשם מגיע לגבעת שמואל, גם כשהאתר סגור.</p><button class="btn yes" type="button" data-do="on">הפעלת התראות</button><p class="fine">התראה יכולה לטעות, לאחר או לא להגיע.</p>',
-    install: () => `<p>באייפון צריך קודם להוסיף את האתר למסך הבית:</p><ol><li>לוחצים על שיתוף ${SHARE_IC}</li><li>בוחרים "הוספה למסך הבית"</li><li>פותחים משם, ולוחצים שוב על הפעמון</li></ol>`,
+    install: () => `<p>באייפון צריך קודם להוסיף את האתר למסך הבית:</p><ol><li>לוחצים על שיתוף ${SHARE_IC}</li><li>בוחרים "הוספה למסך הבית"</li><li>פותחים משם, ונכנסים שוב להגדרות</li></ol>`,
     old: () => '<p>האייפון הזה צריך עדכון: התראות עובדות מ-<bdi>iOS 16.4</bdi>.</p>',
     none: () => '<p>הדפדפן הזה לא תומך בהתראות. אפשר לנסות ב-<bdi>Chrome</bdi>.</p>',
     blocked: () => '<p>ההתראות חסומות. אפשר לאשר אותן בהגדרות של הטלפון או הדפדפן, ואז לחזור לכאן.</p>',
     busy: () => '<p>רגע…</p>',
-    night: () => '<h3 tabindex="-1">להשתיק בלילה?</h3><p>בין <bdi>23:00</bdi> ל-<bdi>07:00</bdi></p><div class="two"><button class="btn yes" type="button" data-do="mute">כן, להשתיק</button><button class="btn" type="button" data-do="loud">לא, לשלוח תמיד</button></div>',
+    night: () => '<h4 tabindex="-1">להשתיק בלילה?</h4><p>בין <bdi>23:00</bdi> ל-<bdi>07:00</bdi></p><div class="two"><button class="btn yes" type="button" data-do="mute">כן, להשתיק</button><button class="btn" type="button" data-do="loud">לא, לשלוח תמיד</button></div>',
     set: () => {
       const p = prefs(), hours = !!p.days;
       return `<p class="good">ההתראות פועלות</p>${row('night', 'השתקה בלילה', '<bdi>23:00–07:00</bdi>', p.night)}${row('shabbat', 'השתקה בשבת', 'מכניסת השבת עד צאתה', p.shabbat)}${row('hours', 'השתקה בשעות קבועות', 'למשל בזמן העבודה', hours)}`
@@ -71,7 +67,7 @@
     }
   };
   function to(x, focus) {
-    step = dlg.dataset.step = x;
+    step = card.dataset.step = x;
     box.innerHTML = VIEWS[x]();
     if (focus) (box.querySelector(focus) || $('pushT')).focus({preventScroll: true});
   }
@@ -85,7 +81,7 @@
     to('busy');
     if (await asked !== 'granted') return to(start(), 'button');
     try { await write(await subscribe(), true); } catch (e) { to('off', 'button'); return say('ההרשמה לא הצליחה. אפשר לנסות שוב'); }
-    to('night', 'h3');
+    to('night', 'h4');
   }
   async function turnOff() {
     const id = saved.id;
@@ -97,7 +93,7 @@
   }
   // שינוי נשמר לבד, אחרי רגע בלי לחיצות. הרישום נכתב מחדש כולו, ולכן זה עובד גם אם הבוט מחק אותו בינתיים
   function change(x) {
-    keep({...saved, ...x}); say('שומר…');
+    keep({...saved, ...x}); store.set('push_todo', true); say('שומר…');      // מי שסוגר מיד: יישמר בפתיחה הבאה
     clearTimeout(timer); timer = setTimeout(sync, 500);
   }
   function sync() {
@@ -133,13 +129,13 @@
     } else if (k) change({[k]: e.target.checked});
     else if (t && /^\d\d:\d\d/.test(e.target.value)) { const [h, m] = e.target.value.split(':'); change({[t]: h * 60 + +m}); }
   };
-  bell.onclick = () => { say(''); to(start()); dlg.showModal(); };
-  dlg.addEventListener('close', () => { if (timer) sync(); });
+  // בכל כניסה ללשונית מציירים מחדש, חוץ מבאמצע ההרשמה
+  SHOW.settings = () => { if (step !== 'busy' && step !== 'night') { if (!timer) say(''); to(start()); } };
 
   // ---------------------------------------------------------------- בכל פתיחה: הרישום עוד קיים, ובאותה כתובת
   async function check() {
     if (!saved || !can) return;
-    if (Notification.permission !== 'granted') return keep(null);
+    if (Notification.permission !== 'granted') { keep(null); return SHOW.settings(); }
     const sub = await current();
     if (!sub || store.get('push_todo', false) || await idOf(sub.endpoint) !== saved.id) await sync();
   }
@@ -148,8 +144,8 @@
   window.drawPush = s => {
     const was = key;
     key = /^[\w-]{87}$/.test(s.push || '') ? s.push : null;
-    bell.hidden = !key;
-    if (key && key !== was) { drawBell(); check().catch(() => {}); }
+    card.hidden = !key;
+    if (key && key !== was) { if (!step) to(start()); check().catch(() => {}); }
   };
   if (S) window.drawPush(S);
 })();

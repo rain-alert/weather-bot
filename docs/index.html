@@ -36,7 +36,6 @@
       <span>גשם בגבעת שמואל</span>
     </h1>
     <nav class="tabs" aria-label="ניווט ראשי" data-nav></nav>
-    <button class="bell" id="bell" type="button" aria-haspopup="dialog" aria-label="התראות גשם" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10.5a6 6 0 0 1 12 0c0 4.6 2 6 2 6H4s2-1.4 2-6z"/><path d="M10 20.2a2.3 2.3 0 0 0 4 0"/></svg></button>
     <button class="tell" id="tell" type="button" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5a8.5 8.5 0 0 1 17 0z" fill="currentColor"/><path d="M12 12.5V18a2.2 2.2 0 0 1-4.4 0M12 2.5V4"/></svg><span>דיווח<span class="more"> על גשם</span></span></button>
   </div>
 </header>
@@ -121,23 +120,21 @@
     <div class="cards" id="askOut"></div>
   </section>
 
-  <!-- ============ ערים ============ -->
-  <section class="view" id="v-cities" aria-label="ערים" hidden>
+  <!-- ============ הגדרות ============ -->
+  <section class="view" id="v-settings" aria-label="הגדרות" hidden>
     <div class="hero low" data-hero>
-      <section class="say">
-        <h2 class="place">כל הארץ</h2>
-        <div class="seg days7" id="cityDays" role="group" aria-label="בחירת יום"></div>
-      </section>
+      <section class="say"><h2 class="headline">הגדרות</h2></section>
     </div>
-    <div class="cards city-grid">
-      <section class="card citymap" aria-labelledby="h-cmap">
-        <h2 id="h-cmap" class="sr">מפת הסיכוי לגשם</h2>
-        <div class="mapwrap"><div id="cityMap" role="region" aria-label="מפת הסיכוי לגשם. הנתונים של הערים הגדולות מופיעים גם ברשימה"></div></div>
-        <div class="mapfoot" id="cityLegend"></div>
+    <div class="cards set">
+      <!-- התראות גשם לטלפון (push.js). הכרטיס מופיע רק כשהבוט שולח התראות -->
+      <section class="card push" id="pushCard" aria-labelledby="pushT" hidden>
+        <h3 id="pushT" tabindex="-1">התראות גשם</h3>
+        <div class="pushbox" id="pushBox"></div>
+        <p class="pushmsg" id="pushMsg" role="status"></p>
       </section>
-      <section class="card" aria-labelledby="h-clist">
-        <h2 id="h-clist" class="sr">הסיכוי לגשם בערים</h2>
-        <div id="cityList"><p class="none">טוען…</p></div>
+      <section class="card" aria-label="עוד הגדרות">
+        <div class="setrow"><span id="setPlace">המקום לתחזית</span><button type="button" data-place></button></div>
+        <button class="setrow" type="button" data-about><span>אודות ותנאי שימוש</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
       </section>
     </div>
   </section>
@@ -173,14 +170,6 @@
   </section>
 </dialog>
 
-<!-- התראות גשם לטלפון (push.js). הפעמון מופיע רק כשהבוט שולח התראות -->
-<dialog class="dlg push" id="pushDlg" aria-labelledby="pushT">
-  <div class="dlghead"><h2 id="pushT" tabindex="-1">התראות גשם</h2>
-    <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div class="pushbox" id="pushBox"></div>
-  <p class="pushmsg" id="pushMsg" role="status"></p>
-</dialog>
-
 <dialog class="dlg" id="aboutDlg" aria-labelledby="abT">
   <div class="dlghead"><h2 id="abT">אודות ותנאי שימוש</h2>
     <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
@@ -199,7 +188,7 @@
 <nav class="bottom" aria-label="ניווט ראשי (טלפון)"><div class="tabs" data-nav></div></nav>
 <footer>
   <p>נתונים: <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a> (אינו אחראי למידע ואינו צד לפרסומו) · <a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a></p>
-  <p>אתר פרטי ולא רשמי. ייתכנו טעויות, והשימוש באחריותך. <button type="button" id="about">אודות ותנאי שימוש</button></p>
+  <p>אתר פרטי ולא רשמי. ייתכנו טעויות, והשימוש באחריותך. <button type="button" id="about" data-about>אודות ותנאי שימוש</button></p>
 </footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>

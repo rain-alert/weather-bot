@@ -42,13 +42,13 @@ const TABS = [
   ['now', 'עכשיו', '<path d="M12 3C8.5 8.5 6 11.8 6 15a6 6 0 0 0 12 0c0-3.2-2.5-6.5-6-12z"/>'],
   ['forecast', 'תחזית', '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
   ['ask', 'ירד גשם?', '<path d="M4 13a8 8 0 0 1 16 0z"/><path d="M12 13v5.5a2 2 0 0 1-4 0M12 3v2"/>'],
-  ['cities', 'ערים', '<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>']
+  ['settings', 'הגדרות', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>']
 ];
 document.querySelectorAll('[data-nav]').forEach(n => {
   n.innerHTML = TABS.map(([k, label, ic]) => `<a href="#${k}" data-tab="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg><span>${label}</span></a>`).join('');
 });
 let TAB = 'now', STATE_TITLE = '';
-const SITE = 'גשם בגבעת שמואל', TITLES = {forecast: 'תחזית לשבוע', ask: 'ירד גשם?', cities: 'גשם בכל הארץ'};
+const SITE = 'גשם בגבעת שמואל', TITLES = {forecast: 'תחזית לשבוע', ask: 'ירד גשם?', settings: 'הגדרות'};
 const setTitle = () => { document.title = `${TAB === 'now' ? STATE_TITLE : TITLES[TAB]}${TAB === 'now' && !STATE_TITLE ? '' : ' · '}${SITE}`; };
 let S = null;                          // הקובץ האחרון של הבוט
 const SHOW = {};                       // מה כל לשונית מציירת כשנכנסים אליה
