@@ -168,11 +168,10 @@ function drawHome(p) {
   $('nextHours').innerHTML = hoursStrip(p, h, h + 24);
   drawNext(p);
 }
-function drawNext(p) {                                     // הגשם הבא, ושבעה מדי גשם: גובה המים הוא הסיכוי
+function drawNext(p) {                                     // הגשם הבא, ושבעה מדי גשם: גובה המים הוא הסיכוי. בלי שעת התחלה: היא נכונה רק בפחות מחצי מהמקרים (notes/FORECAST.md)
   const w = week(p), ok = w.filter(d => d.r.p != null), yes = ok.find(d => d.r.answer === 'yes'), top = ok.reduce((m, d) => !m || d.r.p > m.r.p ? d : m, null);
   if (!top) { $('nextRain').innerHTML = NO_DATA; return; }
-  const from = yes && yes.r.spans.length && yes.r.spans[0][0] > yes.from ? `, ${bdi(clock(yes.r.spans[0][0]))}` : '';
-  $('nextRain').innerHTML = `${oldNote(p)}<p class="nr">${yes ? `<b>${esc(yes.name)}${from}</b><span>${pc(yes.r.p)} · ${mm(yes.r.q)}</span>` : top.r.answer === 'maybe' ? `<b>אולי ${esc(inDay(top))}</b><span>${pc(top.r.p)}</span>` : '<b>לא צפוי השבוע</b>'}</p><div class="week">` +
+  $('nextRain').innerHTML = `${oldNote(p)}<p class="nr">${yes ? `<b>${esc(yes.name)}</b><span>${pc(yes.r.p)} · ${mm(yes.r.q)}</span>` : top.r.answer === 'maybe' ? `<b>אולי ${esc(inDay(top))}</b><span>${pc(top.r.p)}</span>` : '<b>לא צפוי השבוע</b>'}</p><div class="week">` +
     w.map(d => `<a class="wd ${d.r.answer || ''}" href="${askHref(p, d.key)}"><span>${esc(d.short)}</span>${tube(d.r.p)}<b>${pc(d.r.p)}</b></a>`).join('') + '</div>';
 }
 
