@@ -38,13 +38,28 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(self.state_of(told=told()), "early")
         self.assertEqual(self.state_of(told=told(mid=iso(15))), "imminent")
         self.assertEqual(self.state_of(told=told(stalled=True)), "stalled")
-        self.assertEqual(self.state_of(told=told(cancelled=True, delayed=True)), "delayed")
         self.assertEqual(self.state_of(told=told(cancelled=True, cancelled_at=iso(-3))), "quiet")
 
     def test_alert_stays_when_one_frame_shows_nothing(self):
         """בטלפון עומדת התראה: האתר מראה אותה עם אותה שעה, גם כשהפריים האחרון ריק"""
         out = view.build({}, {}, {"stage": None, "told": told()}, T0)
         self.assertEqual((out["state"], out["eta"]["mid"]), ("early", iso(30)))
+
+    def test_delay_lasts_as_long_as_the_message_said(self):
+        """28.12: אחרי "הגשם מתעכב... אם לא יתחיל עד 07:33" האתר חזר ל"אין התראה" אחרי 4 דקות, ואחרי "הגשם נגמר" הוא
+        המשיך להראות "מתעכב". ההודעה האחרונה בטלפון היא שקובעת"""
+        late = lambda m, **kw: dict({"delayed_alert": iso(-m), "cancelled_alert": iso(-m), "last_alert": iso(-m - 30)}, **kw)
+        after = told(cancelled=True, delayed=True, cancelled_at=iso(-4))
+        self.assertEqual(self.state_of(late(4), told=after), "delayed")
+        self.assertEqual(self.state_of(late(4)), "delayed")                     # הבוט כבר לא עוקב אחרי ההתראה
+        self.assertEqual(self.state_of(late(44)), "delayed")
+        self.assertEqual(self.state_of(late(46)), "quiet")                      # עבר הזמן שנאמר
+        self.assertEqual(self.state_of(late(20, rain_ended_at=iso(-5)), told=after), "quiet")      # נאמר "הגשם נגמר"
+        self.assertEqual(self.state_of(late(20, last_now_seen=iso(-10))), "quiet")                 # כבר ירד, והפסיק
+        self.assertEqual(self.state_of(late(20, last_alert=iso(-10))), "quiet")                    # התראה חדשה, שגם היא נגמרה
+        self.assertEqual(self.state_of(dict(late(20), cancelled_alert=None)), "quiet")             # נאמר "שוב בדרך"
+        self.assertEqual(self.state_of(late(20), told=told()), "early")
+        self.assertEqual(self.state_of({"delayed_alert": None, "cancelled_alert": iso(-4)}), "quiet")      # "כבר לא צפוי"
 
     def test_rain_over_the_house_wins(self):
         st = {}

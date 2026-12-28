@@ -3,6 +3,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -11,7 +12,7 @@ from unittest import mock
 
 import requests
 
-from rainbot import config, learn, mirror, private_store, telegram
+from rainbot import config, learn, messages, mirror, private_store, telegram
 
 
 class FakeStore(private_store.Store):
@@ -227,6 +228,17 @@ class MirrorTest(unittest.TestCase):
                                  ("🔄 <b>עדכון: הגשם בדרך אלינו</b>", "update", "update"), ("🌤️ <b>הגשם בגבעת שמואל נגמר</b>", "alert", "end"),
                                  ("🌦️ <b>צפוי גשם בשעות הקרובות</b>", "alert", "early"), ("☔ נרשם", "reply", "reply"), ("📡 המכ\"ם לא זמין", "alert", "system")):
             self.assertEqual(mirror.type_of(text, kind), want, text)
+
+    def test_every_rain_title_has_a_type(self):
+        """28.12: "ייתכן גשם בגבעת שמואל" נרשם באתר כהודעת מערכת, כי הכותרת הזו לא הייתה ברשימה"""
+        with open(messages.__file__, encoding="utf-8") as f:
+            titles = re.findall(r'"((?:⛈️|🌧️|☔|⚡|🌦️|⚠️|🔭|⏳|❎|🔄|🌤️) <b>[^"\n]+)', f.read())
+        self.assertGreater(len(titles), 18)
+        self.assertEqual([t for t in titles if "{what}" not in t and mirror.type_of(t) == "system"], [])
+        for title, want in (("🌦️ <b>ייתכן גשם בגבעת שמואל</b>", "soon"), ("🌦️ <b>ייתכן שתא גשם יגיע לגבעת שמואל</b>", "soon"),
+                            ("☔ <b>תא גשם נוצר עכשיו מעל גבעת שמואל</b>", "now"), ("⚡ <b>תא גשם נוצר ממש ליד גבעת שמואל</b>", "soon"),
+                            ("⛈️ <b>ייתכן גשם חזק יותר בקרוב בגבעת שמואל</b>", "strong")):
+            self.assertEqual(mirror.type_of(title), want, title)
 
     def test_values_round_trip(self):
         v = {"a": 1, "b": 2.5, "c": True, "d": None, "e": [1, "ש"], "f": {"g": b"\x00\xff"}, "h": datetime(2026, 12, 26, tzinfo=config.TZ)}
