@@ -2,7 +2,7 @@
 // הנתונים נכתבים דרך הקוד של הבוט (seed.py). רץ מתוך: npm run site
 const {chromium, devices} = require('playwright'), {execFileSync, spawn} = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), FS = 8080, AUTH = 9099, PROJECT = 'demo-rain', py = (...a) => execFileSync('python3', a, {cwd: ROOT, encoding: 'utf8', env: {...process.env, FIRESTORE_EMULATOR_HOST: `127.0.0.1:${FS}`, FIREBASE_PROJECT: PROJECT}});
-const TYPE = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2'};
+const TYPE = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png'};
 let bad = 0, good = 0;
 const ok = (name, v, info = '') => { if (v) good++; else { bad++; console.log('✗', name, info); } };
 const text = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim());
