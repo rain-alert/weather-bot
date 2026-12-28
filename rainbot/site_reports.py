@@ -31,10 +31,13 @@ def poll(state, now, alert_times=(), docs=()):
             seen[key] = _guarded(state, key, d, now, alert_times, undone)
             out.append(seen[key])
         answers[key] = seen[key]
-    # דיווח שבוטל, מהאתר או ב"בטל" בטלגרם: גם המסמך שלו מתעדכן
+    # דיווח שהמצב שלו השתנה: בוטל (מהאתר או ב"בטל" בטלגרם), או שדיווח אחר על אותו גשם הוא עכשיו ההתחלה. גם המסמך מתעדכן
     for u in (state.get("learn") or {}).get("user") or []:
-        if u.get("undone") and u.get("id") in seen and seen[u["id"]] != "undone":
-            seen[u["id"]] = answers[u["id"]] = "undone"
+        was = seen.get(u.get("id"))
+        what = "undone" if u.get("undone") else {"onset": "continued", "continued": "onset"}[was] \
+            if (was, bool(u.get("same_as"))) in (("onset", True), ("continued", False)) else was
+        if what != was:
+            seen[u["id"]] = answers[u["id"]] = what
     state["site"]["seen"] = dict(list(seen.items())[-KEEP:])
     if answers:
         state["_answers"] = answers
@@ -62,7 +65,7 @@ def _rain(state, key, d, now, alert_times, cancelled):
     if now - t > timedelta(hours=REPORT_MAX_AGE_H):
         return "late"
     what = timed_report(state, t, now, alert_times, exact=d.get("mode") != "now", src="site", id=key,
-                        at=at.isoformat(timespec="seconds"), **({"about": True} if d.get("about") else {}))
+                        at=at.isoformat(timespec="seconds"), how="about" if d.get("about") else d.get("mode"))
     if what in ("onset", "radar_already") and now - t <= timedelta(minutes=USER_CONTINUE_MIN):
         wave.reported(state, t)
     return what

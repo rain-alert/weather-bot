@@ -1,7 +1,8 @@
 """ממלא את מסד הבדיקה המקומי (אמולטור) דרך הקוד שהבוט עצמו כותב איתו (rainbot/mirror.py). בלי שום נתון פרטי.
 
     python private/test/seed.py fill     ההודעות של 13-17.12 מהרצה חוזרת, מוזזות לימים האחרונים, עם תמונות, מצב ושורות
-    python private/test/seed.py send     הודעה עם תמונה ועדכון אליה דרך telegram.py, מול טלגרם מדומה. מדפיס מתי אושרו"""
+    python private/test/seed.py send     הודעה עם תמונה ועדכון אליה דרך telegram.py, מול טלגרם מדומה. מדפיס מתי אושרו
+    python private/test/seed.py reports FILE    ריצה של הבוט שקוראת את הדיווחים מהאתר ועונה עליהם. המצב שלו נשמר ב-FILE"""
 import io
 import json
 import os
@@ -120,6 +121,23 @@ def send(m):
     mirror.safe("flush")
 
 
+def reports(path):
+    from rainbot import family, feedback, main
+    feedback.poll = family.poll = lambda *a, **kw: []
+    state = load(path) if os.path.exists(path) else {}
+    out = main.read_reports(state, datetime.now(config.TZ))
+    main.save(state)
+    mirror.safe("flush")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    print(json.dumps([what for _, what in out or []]))
+
+
 if __name__ == "__main__":
     M = mirror.start()
-    fill(M, datetime.now(config.TZ)) if sys.argv[1:] == ["fill"] else send(M)
+    if sys.argv[1:] == ["fill"]:
+        fill(M, datetime.now(config.TZ))
+    elif sys.argv[1:2] == ["reports"]:
+        reports(sys.argv[2])
+    else:
+        send(M)

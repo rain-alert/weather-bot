@@ -1,6 +1,7 @@
 rules_version = '2';
 
-// האתר הפרטי. רק החשבון של הבעלים קורא, אף אחד לא כותב מהדפדפן. הבוט כותב עם מפתח השירות, שעוקף את הכללים האלה.
+// האתר הפרטי. רק החשבון של הבעלים קורא. הדבר היחיד שהדפדפן יכול ליצור הוא דיווח "ירד גשם" (reports), וגם זה רק מהחשבון
+// של הבעלים. הבוט כותב עם מפתח השירות, שעוקף את הכללים האלה.
 // __OWNER_UID__ מוחלף בזמן הפריסה בקוד הפנימי של החשבון (scripts/private_setup.py). עד אז הכול נעול
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -12,6 +13,24 @@ service cloud.firestore {
     match /{document=**} {
       allow read: if owner();
       allow write: if false;
+    }
+
+    // גשם שהתחיל בשעה t, ביממה האחרונה
+    function rain(d) {
+      return d.keys().hasOnly(['kind', 't', 'mode', 'about', 'at', 'done'])
+        && d.mode in ['now', 'ago', 'hour'] && d.about is bool
+        && d.t is timestamp && d.t < request.time + duration.value(2, 'm') && d.t > request.time - duration.value(26, 'h');
+    }
+    // ביטול של דיווח קיים
+    function undo(d) {
+      return d.keys().hasOnly(['kind', 'of', 'at', 'done'])
+        && d.of is string && d.of.matches('[A-Za-z0-9]{1,40}') && exists(/databases/$(database)/documents/reports/$(d.of));
+    }
+    // רק יצירה, בלי עריכה ובלי מחיקה. at הוא השעון של השרת, ואת done והתוצאה כותב רק הבוט
+    match /reports/{id} {
+      allow create: if owner() && request.resource.data.at == request.time && request.resource.data.done == false
+        && (request.resource.data.kind == 'rain' && rain(request.resource.data)
+          || request.resource.data.kind == 'undo' && undo(request.resource.data));
     }
   }
 }

@@ -85,7 +85,7 @@ def timed_report(state, t, now, alert_times=(), exact=True, **extra):
     על אותה שעה כבר נרשם גשם      לא סופרים אותו פעמיים. השעה שנבחרה מתקנת את ההתחלה שנרשמה
     לא נרשם כלום ב-t ומאז         התחלת גשם לכל דבר (user_report)
     ישן משעתיים, או שמאז כבר נרשם גשם אחר    saved: רק למדד הרשמי ולזיכרון, שנבנים מחדש מהיומיים האחרונים
-    extra = מה שנשמר ליד הדיווח (src, id, at = מתי נשלח)"""
+    extra = מה שנשמר ליד הדיווח: src, id, at = מתי נשלח, how = איך נבחרה השעה (now / about / ago / hour)"""
     lr = _learn(state)
     i, age, near = _event_near(lr, t), now - t, timedelta(minutes=USER_MATCH_MIN)
     newer = [parse_ts(e["onset"]) for e in lr["events"]] + [parse_ts((lr.get("tent") or {}).get("t"))]
@@ -107,8 +107,11 @@ def timed_report(state, t, now, alert_times=(), exact=True, **extra):
 
 
 def _event_near(lr, t):
-    """מספר האירוע שהתחיל הכי קרוב ל-t, עד USER_MATCH_MIN דקות לכל צד (כמו במדד הרשמי). אחרת None"""
-    gap = lambda i: abs((parse_ts(lr["events"][i]["onset"]) - t).total_seconds())
+    """מספר האירוע שהתחיל הכי קרוב ל-t, עד USER_MATCH_MIN דקות לכל צד (כמו במדד הרשמי), גם לפי השעה שלפני תיקון.
+    אחרת None"""
+    def gap(i):
+        ev = lr["events"][i]
+        return min(abs((parse_ts(x) - t).total_seconds()) for x in [ev["onset"]] + (ev.get("was") or [])[:1])
     best = min(range(len(lr["events"])), key=gap, default=None)
     return best if best is not None and gap(best) <= USER_MATCH_MIN * 60 else None
 
@@ -122,29 +125,36 @@ def _radar_rain(state, t):
     return False
 
 
+def _opener(lr, ev):
+    """הדיווח שקבע את שעת ההתחלה של האירוע, או None"""
+    return next((u for u in lr["user"] if u.get("kind") == "rain" and not u.get("undone") and not u.get("same_as")
+                 and (u["t"] == ev["of"] if ev.get("of") else (u.get("t") or "")[:16] == ev["onset"][:16])), None)
+
+
 def _same_event(state, lr, i, t, entry, alert_times, exact):
     """הגשם הזה כבר נרשם. מתקנים את ההתחלה כשהדיווח מוקדם ממנה, או כשהשעה נבחרה בפירוש והמכ"ם הוא שקבע אותה"""
     ev = lr["events"][i]
     on = parse_ts(ev["onset"])
     late = (t - on).total_seconds() / 60.0
     if ev.get("by") in ("user", "family"):
-        first = next((u for u in lr["user"] if u is not entry and u.get("kind") == "rain" and not u.get("undone")
-                      and not u.get("same_as") and (u.get("t") or "")[:16] == ev["onset"][:16]), None)
+        first = _opener(dict(lr, user=lr["user"][:-1]), ev)          # בלי הדיווח הזה עצמו
         if late > -1:
             entry["same_as"] = first["t"] if first else ev["onset"]
             return "continued"
-        _retime(state, lr, i, t, alert_times, "user")
-        if first:
-            first["same_as"] = entry["t"]
+        _retime(state, lr, i, t, alert_times, "user", entry["t"])
+        for u in lr["user"]:
+            if first and u is not entry and (u is first or u.get("same_as") == first["t"]):
+                u["same_as"] = entry["t"]
         return "onset"
     entry["radar_lag"] = round(late, 1)
     if exact or late < 0:
-        _retime(state, lr, i, min(t, on + timedelta(minutes=REPORT_RADAR_LATE_MIN)), alert_times, "user")
+        _retime(state, lr, i, min(t, on + timedelta(minutes=REPORT_RADAR_LATE_MIN)), alert_times, "user", entry["t"])
     return "radar_already"
 
 
-def _retime(state, lr, i, t, alert_times, by):
-    """האירוע התחיל בעצם ב-t: השעה, הדגימות, ההתראה מראש והכרטיס שלו מתוקנים. was = מה שהיה, בשביל ביטול"""
+def _retime(state, lr, i, t, alert_times, by, of):
+    """האירוע התחיל בעצם ב-t: השעה, הדגימות, ההתראה מראש והכרטיס שלו מתוקנים. of = הדיווח שקבע את זה.
+    was = מה שנרשם לפני כל תיקון, בשביל ביטול"""
     ev = lr["events"][i]
     was, old, iso = ev["onset"], parse_ts(ev["onset"]), t.isoformat(timespec="minutes")
     mine, keep = [], []
@@ -166,7 +176,7 @@ def _retime(state, lr, i, t, alert_times, by):
     lr["misses"] = max(0, lr.get("misses", 0) + (lead is None) - (ev.get("alert_lead") is None))
     _refit(lr, update_spread=False)
     ev.setdefault("was", [was, ev.get("by")])
-    ev.update(_errors(mine), onset=iso, by=by, alert_lead=lead,
+    ev.update(_errors(mine), onset=iso, by=by, of=of, alert_lead=lead,
               scale=[(ev.get("scale") or [1.0])[0], round(params({"learn": lr})["system"]["eta_scale"], 3)])
     for c in reversed(lr.get("cards") or []):
         if c.get("onset") == was:
@@ -183,7 +193,6 @@ def _retime(state, lr, i, t, alert_times, by):
             d[k] = iso
     if (lr.get("last_event") or {}).get("onset") == was:
         lr["last_event"] = ev
-    return ev
 
 
 def _not_false(lr, t):
@@ -224,28 +233,42 @@ def undo_report(state, t, target=None):
     if u.get("kind") != "rain" or u.get("same_as"):
         return "undone"
     on = ut.isoformat(timespec="minutes")
-    idx = [i for i, e in enumerate(lr["events"]) if e.get("onset") == on and e.get("by") == "user"]
-    if not idx:
-        return "undone"
-    if lr["events"][idx[-1]].get("was"):
-        _back(state, lr, idx[-1], u)
+    idx = [i for i, e in enumerate(lr["events"]) if e.get("by") == "user" and (e.get("of") or e.get("onset")) in (u["t"], on)]
+    if not idx or lr["events"][idx[-1]].get("was") and _back(state, lr, idx[-1], u["t"]):
         return "undone"
     _undo_event(state, lr, ut, idx[-1])
     _promote_after(state, lr, u["t"])
     return "undone"
 
 
-def _back(state, lr, i, u):
-    """הדיווח שבוטל רק תיקן את השעה של גשם שכבר נרשם: השעה חוזרת, והאירוע נשאר"""
-    was, by = lr["events"][i]["was"]
-    _retime(state, lr, i, parse_ts(was), [parse_ts(a.get("t")) for a in state.get("alerts", [])], by)
-    lr["events"][i].pop("was")
-    first = next((x for x in lr["user"] if x.get("same_as") == u["t"] and x["t"][:16] == was[:16]), None)
+def _back(state, lr, i, undone_t):
+    """בוטל דיווח שתיקן את השעה של גשם שכבר נרשם. השעה חוזרת למה שנשאר: הדיווח המוקדם מבין אלה שנשענו עליו, או מה
+    שהמכ"ם קבע. מחזיר False כשלא נשאר שום דבר שתומך בגשם הזה"""
+    ev = lr["events"][i]
+    was, by = ev["was"]
+    on, radar = parse_ts(was), by not in ("user", "family")
+    others = [_opener(lr, e) for e in lr["events"] if e is not ev]
+    near = lambda x: radar and not x.get("same_as") and abs(parse_ts(x["t"]) - on) <= timedelta(minutes=USER_MATCH_MIN) \
+        and not any(x is o for o in others)
+    left = [x for x in lr["user"] if x.get("kind") == "rain" and not x.get("undone") and (x.get("same_as") == undone_t or near(x))]
+    # מול המכ"ם: רק שעה שנבחרה בפירוש, או מוקדמת משלו, הייתה מתקנת את ההתחלה גם לבדה
+    first = next((x for x in left if not radar or x.get("how", "now") != "now" or parse_ts(x["t"]) < on), None)
+    if first is None and not radar:
+        return False
+    t = on
     if first:
-        first.pop("same_as")
-    for x in lr["user"]:
-        if x.get("same_as") == u["t"]:
+        t, by = parse_ts(first["t"]), "family" if first.get("src") == "family" else "user"
+        if radar:
+            t = min(t, on + timedelta(minutes=REPORT_RADAR_LATE_MIN))
+    _retime(state, lr, i, t, [parse_ts(a.get("t")) for a in state.get("alerts", [])], by, first["t"] if first else None)
+    if [ev["onset"], ev["by"]] == ev["was"]:
+        ev.pop("was"), ev.pop("of")
+    for x in left:
+        if x is first:
+            x.pop("same_as", None)
+        elif x.get("same_as"):
             x["same_as"] = first["t"] if first else was
+    return True
 
 
 def _promote_after(state, lr, undone_t):

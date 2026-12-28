@@ -31,7 +31,7 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
     await p.route('https://raw.githubusercontent.com/**', r => r.fulfill({headers: {'access-control-allow-origin': '*'}, json: {made: Math.round(Date.now() / 1000) - 25 * 60, models: Array(10).fill({}), ims_at: 1,
       proof: {from: '2026-10-13', to: '2026-12-26', yes: [200, 170], maybe: [100, 40], no: [700, 693]}}}));
     p.on('pageerror', e => errs.push(e.message));
-    p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text())) && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push(m.text()); });
+    p.on('console', m => { if (m.type() === 'error' && (m.location().url || url).startsWith('http://127.') && !(opt.stranger && /permission|403/i.test(m.text())) && !/ERR_INTERNET_DISCONNECTED|cleardot\.gif/.test(m.text())) errs.push(m.text()); });
     p.end = async name => { ok(`${name}: בלי שגיאות`, !errs.length, errs.slice(0, 3).join(' | ')); await c.close(); };
     p.uid = null;
     await p.goto(url + (opt.hash || ''));
@@ -197,6 +197,65 @@ const rules = uid => fetch(`http://127.0.0.1:${FS}/emulator/v1/projects/${PROJEC
   const ids = await p.evaluate(() => [...window.privateData.msgs.keys()].map(Number));
   ok('אחרי ניתוק: כל ההודעות', !await p.$('#more') && ids.length === seed.messages + 95 && Array.from({length: 90}, (_, i) => 7000 + i).every(x => ids.includes(x)), ids.length);
   await p.end('טלפון');
+
+  // --- דיווח על גשם: הדף יוצר, השרת מאשר, הבוט קורא ועונה (הקוד האמיתי שלו), והתשובה מופיעה בלי לרענן
+  p = await open('owner', {phone: true}); await inside(p);
+  const memo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bot-')), 'state.json'), bot = () => JSON.parse(py('private/test/seed.py', 'reports', memo)).join();
+  const last = () => p.$eval('#chat', c => { const x = [...c.querySelectorAll('.msg.me')].at(-1); return x ? x.innerText.replace(/\s+/g, ' ') : ''; });
+  const says = w => p.waitForFunction(x => { const m = [...document.querySelectorAll('#chat .msg.me')].at(-1); return m && m.innerText.includes(x); }, w).then(() => true, () => false);
+  const docs = () => p.evaluate(() => window.privateData.reports.map(r => ({mode: r.mode, about: r.about, min: (r.ms - r.t) / 60000, t: +r.t})));
+  const pick = async (mode, from = '.chat-foot') => { await p.click(from + ' [data-report]'); await p.click(`.when label:has([value=${mode}])`); };
+  await pick('now');
+  ok('דיווח: שלוש אפשרויות, ובלי תפריט כשיורד עכשיו', await p.$$eval('.when label', x => x.map(l => l.innerText.trim()).join()) === 'עכשיו,לפני כמה דקות,בשעה מסוימת' && await p.isHidden('#repM') && await p.isHidden('#repH'));
+  await p.click('#repGo');
+  ok('דיווח על עכשיו נשלח ומופיע בהודעות', await says('נשלח. הבוט יקלוט') && (await last()).includes('יורד גשם עכשיו'), await last());
+  ok('הדיווח בתוך המסך', await p.$eval('#chat', c => c.scrollHeight - c.scrollTop - c.clientHeight < 60));
+  ok('הבוט קלט אותו, והדף מראה את זה', bot() === 'onset' && await says('נקלט כתחילת הגשם'), await last());
+  await pick('ago');
+  const menu = await p.$$eval('#repM option', x => x.map(o => o.textContent));
+  ok('תפריט הדקות: בערך 5, ואז כל דקה עד שעה', menu.length === 61 && menu[0] === 'בערך 5 דקות' && menu[1] === 'דקה אחת' && menu[60] === '60 דקות' && await p.$eval('#repM', x => x.selectedIndex) === 0, menu.slice(0, 3).join());
+  ok('כתוב מה יירשם', /^התחיל לרדת (היום|אתמול) בערך ב-\d\d:\d\d$/.test(await text(p, '#repS')), await text(p, '#repS'));
+  await p.click('#repGo'); await says('בערך ב-');
+  await pick('ago'); await p.selectOption('#repM', {index: 12}); await p.click('#repGo');
+  await p.waitForFunction(() => window.privateData.reports.length === 3 && window.privateData.reports.every(r => !r.waits));
+  let R = await docs();
+  ok('לפני בערך 5 דקות, ולפני 12 דקות בדיוק', R[1].about && Math.abs(R[1].min - 5) < .5 && !R[2].about && Math.abs(R[2].min - 12) < .5, JSON.stringify(R));
+  const lines = () => p.$$eval('#chat .msg.me .got', x => x.map(m => m.textContent).join(' | '));
+  ok('שעה מוקדמת יותר מתקנת את ההתחלה', bot() === 'onset,onset' && await says('נקלט כתחילת הגשם'), await last());
+  ok('אותו גשם לא נספר שלוש פעמים', JSON.parse(fs.readFileSync(memo, 'utf8')).learn.events.length === 1 && await p.waitForFunction(() => [...document.querySelectorAll('#chat .got')].filter(x => x.textContent.includes('אותו גשם')).length === 2).then(() => true, () => false), await lines());
+  // שעה מסוימת: היום, ושעה שעוד לא הגיעה היום היא של אתמול
+  const at = m => p.evaluate(x => new Intl.DateTimeFormat('he-IL', {timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date(Date.now() - x * 60000)), m);
+  for (const [m, want] of [[200, 200], [-15, 1425]]) {
+    await pick('hour'); await p.fill('#repH', await at(m)); await p.click('#repGo');
+    await p.waitForFunction(n => window.privateData.reports.length === n && window.privateData.reports.every(r => !r.waits), m > 0 ? 4 : 5);
+    R = await docs();
+    ok(`בשעה מסוימת, לפני ${want} דקות`, Math.abs(R.at(-1).min - want) < 1.6 && R.at(-1).mode === 'hour', JSON.stringify(R.at(-1)));
+  }
+  ok('יום אחר כתוב במילים', /התחיל לרדת (אתמול|יום .+) ב-/.test(await last()), await last());
+  ok('שעות ישנות נשמרות לזיכרון', bot() === 'saved,saved' && await says('נקלט במדד הדיוק'), await last());
+  // ביטול, מהדף ומטלגרם
+  await p.$$eval('#chat [data-undo]', x => x.at(-1).click());
+  ok('ביטול נשלח', await says('מבטל…'), await last());
+  ok('ביטול נקלט', bot() === 'undone' && await says('בוטל') && !await p.$$eval('#chat .msg.me', x => !!x.at(-1).querySelector('button')), await last());
+  // מדף אחר, ובלי חיבור
+  await p.evaluate(() => { location.hash = 'state'; }); await p.waitForSelector('#v-state [data-report]');
+  await p.context().setOffline(true);
+  await pick('now', '#v-state'); await p.click('#repGo');
+  ok('נשלח מדף אחר: חוזרים להודעות. בלי חיבור: ממתין', await says('שולח…') && await p.isVisible('#v-messages'), await last());
+  await p.context().setOffline(false);
+  ok('כשהחיבור חוזר הדיווח יוצא', await p.waitForFunction(() => window.privateData.reports.every(r => !r.waits), null, {timeout: 60000}).then(() => says('נשלח.')), await last());
+  await p.click('#types [data-k=cancel]'); await pick('now'); await p.keyboard.press('Escape');
+  ok('חלון שנסגר לא שולח', !await p.$eval('#rep', d => d.open) && (await docs()).length === 6);
+  await pick('now');
+  ok('טלפון, חלון הדיווח: בלי גלישה לרוחב', await wide(p) && await p.$eval('#rep', d => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().left >= 0));
+  await p.click('#repGo');
+  ok('אחרי שליחה הסינון מתנקה והדיווח נראה', await says('יורד גשם עכשיו') && await p.$eval('#types [data-k=all]', x => x.getAttribute('aria-pressed') === 'true'));
+  await p.end('דיווח');
+  p = await open('owner', {stranger: true}); await inside(p);
+  await p.evaluate(() => { const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + 600000); } static now() { return R.now() + 600000; } }; });
+  await p.click('.chat-foot [data-report]'); await p.click('#repGo');
+  ok('דיווח שהשרת דחה: כתוב למה', await p.waitForFunction(() => document.getElementById('rep').open && document.getElementById('repE').textContent.includes('השעון')).then(() => true, () => false));
+  await p.end('דיווח שנדחה');
   await browser.close(); server.close();
   console.log(`${good} בדיקות עברו, ${bad} נכשלו`);
   process.exit(bad ? 1 : 0);

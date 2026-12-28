@@ -7,6 +7,7 @@ import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
 import {FIREBASE, PUBLIC_SITE, FORECAST} from './config.js';
 import {$, esc, bdi, hm, hms, dayKey, dayName, dayStart, ago, store, median, tgHtml, plainText, chip} from './util.js';
 import * as Views from './views.js';
+import * as Report from './report.js';
 
 const EMU = window.EMULATOR || null;            // רק בבדיקות מקומיות (private/test)
 const app = initializeApp(EMU ? {...FIREBASE, projectId: EMU.project} : FIREBASE);
@@ -90,7 +91,7 @@ async function check() {
 }
 
 // ------------------------------------------------------------------ הנתונים החיים
-export const D = {msgs: new Map(), status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, engine: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
+export const D = {msgs: new Map(), reports: [], status: null, memory: null, seasonSeed: null, memorySeed: null, verify: null, engine: null, rows: [], online: false, done: false, last: null, older: n => Messages.older(n)};
 const json = s => { try { return JSON.parse(s.data().json); } catch (e) { return null; } };
 const failed = what => e => { console.error(what, e.code || e); if (e.code === 'permission-denied') check(); };
 let first = true;
@@ -130,6 +131,7 @@ function listen() {
       .sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
     if (TAB === 'activity') draw('activity');
   }, failed('rows')));
+  stops.push(Report.listen(l => { D.reports = l; if (TAB === 'messages') draw(TAB); }, failed('reports')));
   const t = setInterval(engine, 10 * 60000); stops.push(() => clearInterval(t)); engine();
 }
 // מתי התחזית הציבורית חושבה, ומכמה מודלים. זו הקריאה היחידה מחוץ למסד, והיא רק של קובץ ציבורי
@@ -206,7 +208,7 @@ const Messages = {
         </div>
         <div class="chat-body" id="chat" role="log" aria-live="polite" aria-label="הודעות הבוט בטלגרם" tabindex="0"></div>
         <button class="jump" id="jump" type="button" hidden></button>
-        <div class="chat-foot"><span>ההודעות מוצגות כפי שטלגרם אישר אותן, ונכנסות לכאן ברגע השליחה.</span></div>
+        <div class="chat-foot"><button class="btn" type="button" data-report>☔ דיווח על גשם</button><span>ההודעות מוצגות כפי שטלגרם אישר אותן, ונכנסות לכאן ברגע השליחה.</span></div>
       </div>
       <dialog id="zoom" aria-label="תמונת המכ״ם"><img alt="תמונת המכ״ם שנשלחה עם ההודעה"><form method="dialog"><button class="btn">סגור</button></form></dialog>`;
     $('types').onclick = e => { const b = e.target.closest('button'); if (b) { this.type = b.dataset.k; this.filter(); } };
@@ -219,6 +221,7 @@ const Messages = {
     $('chat').onclick = e => {
       const im = e.target.closest('img[data-p]'); if (im) { $('zoom').querySelector('img').src = im.src; $('zoom').showModal(); return; }
       const r = e.target.closest('[data-to]'); if (r) { const t2 = document.getElementById('m' + r.dataset.to); if (t2) { t2.scrollIntoView({block: 'center', behavior: 'smooth'}); t2.classList.add('hit'); setTimeout(() => t2.classList.remove('hit'), 1600); } }
+      const u = e.target.closest('[data-undo]'); if (u) Report.cancel(u.dataset.undo);
       if (e.target.closest('#more')) this.older();
     };
     // התמונות נטענות רק כשהן נכנסות למסך
@@ -271,6 +274,7 @@ const Messages = {
     b.innerHTML = this.unseen ? `<b>${bdi(this.unseen)}</b> הודעות חדשות ↓` : '↓ להודעה האחרונה';
   },
   bubble(m) {
+    if (m.site) return Report.bubble(m);
     if (m.me) return `<div class="msg ${m.family ? 'fam' : 'me'}"><span class="who">${m.family ? 'משפחה' : 'אתה'}</span>${esc(m.family ? '☔ יורד גשם (כפתור המשפחה)' : m.kind === 'rain' ? 'גשם' : 'יבש')}<time>${bdi(hm(m.at))}</time></div>`;
     const [name, cls] = TYPE[m.type] || TYPE.system, isNew = this.mark && m.ms > this.mark, up = m.reply_to && (D.msgs.get(String(m.reply_to)) || this.found.get(String(m.reply_to)));
     const pic = !m.photo ? '' : m.confirmed === 'log' && dayKey(m.at) < PICS_FROM ? `<div class="photo">${NO_PIC}</div>` : `<div class="shot" data-load="${esc(m.key)}">${PHOTO_IC}טוען תמונה…</div>`;
@@ -294,12 +298,12 @@ const Messages = {
     D.msgs.forEach(m => { n[m.type] = (n[m.type] || 0) + 1; });
     $('types').innerHTML = [['all', 'הכל'], ...Object.keys(TYPE).filter(k => n[k]).map(k => [k, TYPE[k][0]])].map(([k, x]) => `<button type="button" data-k="${k}" aria-pressed="${k === this.type}">${esc(x)}</button>`).join('');
     $('mclear').hidden = !this.filtering();
-    // הדיווחים שלך ושל המשפחה, באותו רצף (סוג ושעה בלבד)
+    // הדיווחים שלך ושל המשפחה, באותו רצף (סוג ושעה בלבד). דיווח מהאתר מופיע בשעה שנשלח, עם מה שהבוט ענה
     let rep = [];
-    if (this.type === 'all' && !this.q && l.length) {
-      const from = this.day ? 0 : l[0].ms - 3600e3;
-      rep = (((D.status || {}).learning || {}).user || []).filter(x => x.t && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({me: 1, at: new Date(x.t), ms: Date.parse(x.t), kind: x.kind, family: x.src === 'family'}))
-        .filter(x => x.ms >= from && (!this.day || dayKey(x.at) === this.day));
+    if (this.type === 'all' && !this.q && (l.length || D.reports.length)) {
+      const from = this.day || !l.length ? 0 : l[0].ms - 3600e3;
+      rep = (((D.status || {}).learning || {}).user || []).filter(x => x.t && x.src !== 'site' && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({me: 1, at: new Date(x.t), ms: Date.parse(x.t), kind: x.kind, family: x.src === 'family'}))
+        .concat(D.reports).filter(x => x.ms >= from && (!this.day || dayKey(x.at) === this.day));
     }
     const all = l.concat(rep).sort((a, b) => a.ms - b.ms);
     $('mcount').textContent = this.filtering() ? (l.length ? `${l.length} הודעות מתאימות${D.done || this.day ? '' : ', טוען עוד…'}` : D.done || this.day ? 'אין הודעות שמתאימות לסינון.' : 'מחפש…') : '';
@@ -311,7 +315,7 @@ const Messages = {
       const k = dayKey(m.at);
       if (k !== cur) { add('d' + k, `<div class="chat-day">${esc(dayName(m.at))}</div>`); cur = k; }
       if (!line && this.mark && m.ms > this.mark && !m.me && !this.filtering()) { add('line', '<div class="newline"><span>הודעות חדשות</span></div>'); line = true; }
-      add(m.me ? `r${m.ms}${m.kind}` : 'm' + m.key, this.bubble(m));
+      add(m.site ? 's' + m.id : m.me ? `r${m.ms}${m.kind}` : 'm' + m.key, this.bubble(m));
     });
     this.keep(() => patch(box, parts), stick);
     this.lazy();
@@ -352,5 +356,11 @@ const Messages = {
     el.replaceChildren(im);
   }
 };
+// אחרי שליחה: ההודעות, בלי סינון, והדיווח בסוף
+Report.setup(db, () => {
+  Messages.build();
+  if (Messages.filtering()) $('mclear').click();
+  if (TAB === 'messages') Messages.draw(true); else location.hash = 'messages';
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && TAB === 'messages' && Messages.built) { if (Messages.bottom()) Messages.unseen = 0; Messages.changed(0); } });
 window.privateData = D;          // לבדיקות

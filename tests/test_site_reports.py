@@ -2,6 +2,7 @@
 נבדק מול אותו דיווח בטלגרם, מול המדד הרשמי, ומול ביטול. בלי רשת"""
 import copy
 import os
+import random
 import sys
 import tempfile
 import time
@@ -94,7 +95,7 @@ def strip(lr):
     """מצב הלמידה בלי מה שרק מתאר את מקור הדיווח"""
     lr = copy.deepcopy(lr)
     for u in lr["user"]:
-        for k in ("src", "id", "at", "about"):
+        for k in ("src", "id", "at", "how"):
             u.pop(k, None)
     return lr
 
@@ -271,7 +272,24 @@ class OfficialScoreTests(unittest.TestCase):
                 self.assertEqual(self.score(on_time.lr["user"], wet), self.score(late.lr["user"], wet))
 
 
-class SecondReportTests(unittest.TestCase):
+class Close(unittest.TestCase):
+    def close(self, a, b):
+        """זהה, חוץ משבר דקה: שעת אירוע נשמרת בדיוק של דקה"""
+        if isinstance(a, dict):
+            self.assertEqual(set(a), set(b))
+            for k in a:
+                self.close(a[k], b[k])
+        elif isinstance(a, list):
+            self.assertEqual(len(a), len(b), (a, b))
+            for x, y in zip(a, b):
+                self.close(x, y)
+        elif isinstance(a, float):
+            self.assertAlmostEqual(a, b, delta=0.6)
+        else:
+            self.assertEqual(a, b)
+
+
+class SecondReportTests(Close):
     def test_earlier_than_the_family(self):
         b = Bot(preds=ahead(T)).to(T + m(10))
         learn.user_report(b.state, "rain", T + m(10))
@@ -281,11 +299,46 @@ class SecondReportTests(unittest.TestCase):
         self.assertEqual(b.onsets(), [("18:00", "user")])
         self.assertEqual([(u.get("src"), u.get("same_as")) for u in b.lr["user"]], [("site", None), ("family", b.lr["user"][0]["t"])])
         self.assertEqual({s["err"] for s in b.lr["samples"][:n]}, {0.0})
+        self.assertEqual(b.site(T + m(15), doc(T - m(4), T + m(15))), ["onset"])
+        self.assertEqual(b.state["_answers"], {"d0": "continued", "d1": "onset"})       # הראשון כבר לא ההתחלה
+        self.assertEqual(b.site(T + m(16), undo("d1", T + m(16))), ["undone"])
+        self.assertEqual(b.state["_answers"], {"d0": "onset", "d1": "undone", "d2": "undone"})
         # ביטול: השעה של המשפחה חוזרת
         self.assertEqual(b.site(T + m(20), undo("d0", T + m(20))), ["undone"])
         self.assertEqual(b.onsets(), [("18:10", "family")])
         self.assertNotIn("same_as", b.lr["user"][1])
         self.assertEqual({s["err"] for s in b.lr["samples"]}, {10.0})
+
+    def test_cancel_in_any_order(self):
+        """כמה דיווחים על אותו גשם, וביטול של כולם בסדר אקראי: הלמידה חוזרת למה שהמכ"ם לבדו קבע"""
+        rnd = random.Random(7)
+        for wet, choice in ((rain(T, T + m(40)), (-28, -20, -12, -5, 0, 3, 11, 16, 24)), (lambda t: None, (-12, -8, -5, 0, 3, 11, 16))):
+            for _ in range(60):
+                b = Bot(wet, ahead(T - m(9), 60, 30), {T - m(45): 1}).to(T + m(45))
+                before = strip(b.lr)
+                now, ids = T + m(45), []
+                for k in rnd.sample(choice, rnd.randint(1, 5)):
+                    b.site(now, doc(T + m(k), now, rnd.choice(("ago", "hour")), id=f"x{k}"))
+                    ids.append(f"x{k}")
+                self.assertEqual(len(b.lr["events"]), 1, ids)
+                first = min(int(x[1:]) for x in ids)
+                on = storage.parse_ts(b.lr["events"][0]["onset"])
+                radar = storage.parse_ts(before["events"][0]["onset"]) if before["events"] else None
+                self.assertEqual(on, min(T + m(first), radar + m(15)) if radar else T + m(first), ids)
+                rnd.shuffle(ids)
+                for k, x in enumerate(ids):
+                    b.site(now, undo(x, now))
+                    left = [int(y[1:]) for y in ids[k + 1:]]
+                    if left:
+                        want = min(T + m(min(left)), radar + m(15)) if radar else T + m(min(left))
+                        self.assertEqual([storage.parse_ts(e["onset"]) for e in b.lr["events"]], [want], (ids, k))
+                after = strip(b.lr)
+                self.assertTrue(all(u["undone"] for u in after["user"]))
+                keys = ("events", "misses", "samples", "false_alarms", "cards") if radar else ("events", "misses")
+                for s in after["samples"]:
+                    self.assertFalse(s.pop("rep", False))
+                for k in keys:
+                    self.close(after.get(k) or [], before.get(k) or [])
 
     def test_later_is_the_same_rain(self):
         b = Bot().to(T)
@@ -295,7 +348,7 @@ class SecondReportTests(unittest.TestCase):
         self.assertEqual(b.lr["misses"], 1)
 
 
-class UndoTests(unittest.TestCase):
+class UndoTests(Close):
     def undone(self, wet, t, mode):
         """מצב הלמידה לפני דיווח ואחרי שבוטל, וגם מה שהיה באמצע"""
         b = Bot(wet, ahead(T - m(8), 60, 25), {T - m(45): 1}).to(T + m(25))
@@ -316,22 +369,6 @@ class UndoTests(unittest.TestCase):
         self.assertGreater(len(before["samples"]), 5)
         self.assertTrue(after["events"][0].get("was") is None and not any(s.pop("rep") for s in after["samples"]))
         self.close(after, before)
-
-    def close(self, a, b):
-        """זהה, חוץ משבר דקה: שעת אירוע נשמרת בדיוק של דקה"""
-        self.assertIs(type(a), type(b))
-        if isinstance(a, dict):
-            self.assertEqual(set(a), set(b))
-            for k in a:
-                self.close(a[k], b[k])
-        elif isinstance(a, list):
-            self.assertEqual(len(a), len(b))
-            for x, y in zip(a, b):
-                self.close(x, y)
-        elif isinstance(a, float):
-            self.assertAlmostEqual(a, b, delta=0.6)
-        else:
-            self.assertEqual(a, b)
 
     def test_new_rain_goes_away(self):
         before, mid, after = self.undone(lambda t: None, T, "ago")
