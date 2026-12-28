@@ -70,7 +70,8 @@ export const cancel = id => write({kind: 'undo', of: id}).catch(e => console.err
 export function listen(changed, failed) {
   return onSnapshot(query(collection(db, 'reports'), orderBy('at', 'desc'), limit(80)), {includeMetadataChanges: true}, s => {
     const all = s.docs.map(x => ({id: x.id, waits: x.metadata.hasPendingWrites, ...x.data({serverTimestamps: 'estimate'})})), undo = new Map(all.filter(x => x.kind === 'undo' && !x.done).map(x => [x.of, x]));
-    changed(all.filter(x => x.kind === 'rain').map(x => ({...x, site: 1, me: 1, t: x.t.toDate(), at: x.at.toDate(), ms: x.at.toMillis(), undo: undo.has(x.id), waits: x.waits || !!(undo.get(x.id) || {}).waits})).reverse());
+    // עד שהשרת עונה השעה מעוגלת למטה לשנייה שלמה. בלי ההשלמה, דיווח חדש היה מופיע לפני דיווח מאותה שנייה
+    changed(all.filter(x => x.kind === 'rain').map(x => ({...x, site: 1, me: 1, t: x.t.toDate(), at: x.at.toDate(), ms: x.at.toMillis() + (x.waits ? 999 : 0), undo: undo.has(x.id), waits: x.waits || !!(undo.get(x.id) || {}).waits})).reverse());
   }, failed);
 }
 

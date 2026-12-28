@@ -47,7 +47,7 @@ export function state(D) {
   if (s.heading != null) f.push(['מגיע מכיוון', DIRS[Math.floor(((s.heading + 180) % 360 + 22.5) % 360 / 45)]]);
   if (n.told_at) f.push(['ההתראה האחרונה', at(n.told_at) + (n.upd ? `, עודכנה ${at(n.upd)}` : '')]);
   const cur = ORDER.indexOf(step), last = D.rows[D.rows.length - 1];
-  let h = `<div class="grid now-grid"><div class="grid"><section class="card hero" data-s="${step || 'stale'}"><p class="state">${esc(title)}</p><p class="stsub">${esc(sub)}</p>` +
+  let h = fresh(D.site) + `<div class="grid now-grid"><div class="grid"><section class="card hero" data-s="${step || 'stale'}"><p class="state">${esc(title)}</p><p class="stsub">${esc(sub)}</p>` +
     (cur >= 0 ? `<ol class="steps">${['שקט', 'בדרך', 'קרוב', 'עכשיו'].map((x, i) => `<li class="${i === cur ? 'on' : cur > 0 && i > 0 && i < cur ? 'past' : ''}"${i === cur ? ' aria-current="step"' : ''}>${x}</li>`).join('')}</ol>` : '') +
     `<dl class="facts">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl><p class="meta">נבדק ב-${bdi(at(s.updated))} (${ago(age)})${s.radar ? ` · המכ״ם נמדד ב-${bdi(at(s.radar))}` : ''}${last && !s.stage ? ` · ${esc(holdText(last.hold))}` : ''}</p><button class="btn ghost" type="button" data-report>☔ יורד אצלך? לדווח</button></section>`;
   h += `<section class="card"><h2>כמה קרוב הגשם <span class="sub">שעתיים אחרונות</span></h2>${trend(s.trend || [])}</section></div><div class="grid">`;
@@ -58,6 +58,11 @@ export function state(D) {
     <div><dt>${chip('קרוב', 'imminent')}</dt><dd>הגעה בעוד פחות מ-20 דקות.</dd></div>
     <div><dt>${chip('עכשיו', 'now')}</dt><dd>גשם מעל הבית או עד 2.5 ק״מ ממנו.</dd></div></dl></section>${how(D.engine)}</div></div>`;
   return h;
+}
+// היה בראש האתר הציבורי עד 7.2: מתי הוא התעדכן, לפי הקובץ שהוא עצמו קורא
+function fresh(site) {
+  const m = site && site.at ? Math.max(0, Math.round((Date.now() - site.at) / 60000)) : null, on = m != null && m <= 25;
+  return `<p class="fresh" data-on="${on}"><span class="dot" aria-hidden="true"></span>${!site ? 'האתר הציבורי: בודק…' : m == null ? 'האתר הציבורי: לא הצלחתי לבדוק' : `האתר הציבורי ${on ? 'מעודכן' : 'לא מעודכן'}, ${esc(ago(m))}`}</p>`;
 }
 const LATE = 6;                  // מנוע התחזית מתעדכן כשיש ריצה חדשה של מודל, בדרך כלל כל 1 עד 3 שעות. מעבר לזה: תקלה
 const hours = e => e && e.made ? (Date.now() - e.made) / 3600e3 : null;
@@ -110,7 +115,7 @@ let HF = store.get('histFilter', 'all');
 const PIN = {soon: 'early', now: 'now', strong: 'now', update: 'upd', cancel: 'upd', end: 'dry', early: 'upd', system: 'upd'};
 export function history(D) {
   const s = D.status || {}, msgs = [...D.msgs.values()].filter(m => m.kind !== 'reply');
-  const rep = ((s.learning || {}).user || []).filter(x => x.t && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({t: Date.parse(x.t), type: 'report', kind: x.kind, family: x.src === 'family'}));
+  const rep = ((s.learning || {}).user || []).filter(x => x.t && (x.kind === 'rain' || x.kind === 'dry')).map(x => ({t: Date.parse(x.t), type: 'report', kind: x.kind, family: x.src === 'family', pub: x.pub, n: x.n || 1}));
   // רק ימים שכל ההודעות שלהם כבר נטענו. יום חלקי היה נראה כאילו לא נשלחה בו התראה
   const cut = D.done ? '' : D.last ? dayKey(D.last.data().at.toDate()) : '9999', first = Math.min(...msgs.map(m => m.ms));
   const items = msgs.map(m => ({t: m.ms, type: 'msg', m})).concat(rep).map(x => ({...x, day: dayKey(new Date(x.t))}))
@@ -119,11 +124,11 @@ export function history(D) {
   const days = new Map(); items.forEach(x => { if (!days.has(x.day)) days.set(x.day, []); days.get(x.day).push(x); });
   let i = 0;
   days.forEach((list, k) => {
-    const na = list.filter(x => x.type === 'msg').length, nr = list.length - na;
+    const na = list.filter(x => x.type === 'msg').length, nr = list.reduce((n, x) => n + (x.type === 'report' ? x.n : 0), 0);
     h += `<details class="hday" data-o="d${k}"${i++ < 2 ? ' open' : ''}><summary><b>${esc(dayName(new Date(list[0].t)))}</b> <span>${[na && (na === 1 ? 'הודעה אחת' : na + ' הודעות'), nr && (nr === 1 ? 'דיווח אחד' : nr + ' דיווחים')].filter(Boolean).join(' · ')}</span></summary><ul class="tl">`;
     list.forEach(x => {
       const t = bdi(hm(new Date(x.t)));
-      if (x.type === 'report') { h += `<li><time>${t}</time><span class="pin ${x.kind}"></span><div class="body">${chip(x.kind === 'rain' ? 'התחיל לרדת' : 'יבש', x.kind)} ${x.family ? 'דיווח של המשפחה' : 'הדיווח שלך'}</div></li>`; return; }
+      if (x.type === 'report') { h += `<li><time>${t}</time><span class="pin ${x.kind}"></span><div class="body">${chip(x.kind === 'rain' ? 'התחיל לרדת' : 'יבש', x.kind)} ${x.pub ? (x.n > 1 ? `${bdi(x.n)} דיווחים מהאתר הציבורי` : 'דיווח מהאתר הציבורי') : x.family ? 'דיווח של המשפחה' : 'הדיווח שלך'}</div></li>`; return; }
       const eta = Array.isArray(x.m.eta) && x.m.stage !== 'now' ? ` · לפי המכ״ם ${bdi(x.m.eta.join('–'))} דק׳` : '';
       h += `<li><time>${t}</time><span class="pin ${PIN[x.m.type] || 'upd'}"></span><div class="body">${esc(plainText(x.m.text).split('\n')[0])}${eta}<details data-o="m${esc(x.m.key)}"><summary>ההודעה המלאה</summary><p>${tgHtml(x.m.text)}</p></details></div></li>`;
     });
@@ -158,7 +163,7 @@ function accuracy(D) {
   const cls = e => e == null ? '' : Math.abs(e) <= 7 ? 'good' : Math.abs(e) <= 15 ? 'mid' : 'bad', said = e => e == null ? '-' : Math.abs(e) < 1 ? 'בזמן' : `${Math.abs(e)} דק׳ ${e > 0 ? 'מאוחר מהנאמר' : 'מוקדם מהנאמר'}`;
   const L = s.learning || {}, ap = L.applied || {}, th = L.thr || {}, u = L.user || [], scale = a => a ? ['s', 'm', 'l'].map(k => '×' + (+a[k]).toFixed(2)).join(' · ') : '-';
   h += '<section class="card"><h2>מה מוחל היום</h2>' + kv([['תיקון הזמן, מערכות (עד 20, 20–45, 45+ דק׳)', scale(ap.system)], ['תיקון הזמן, תאים', scale(ap.cell)], ['סף ״גשם באזור״', th.nearby_dbz != null ? Math.round(th.nearby_dbz) + ' dBZ' : '-'],
-    ['סף חיזוי לנקודה', th.solo_p != null ? pct(th.solo_p) : '-'], ['דיווחי גשם שלך / של המשפחה', ['', 'family'].map(k => u.filter(x => x.kind === 'rain' && (x.src === 'family') === !!k).length).join(' / ')]]) + '</section>';
+    ['סף חיזוי לנקודה', th.solo_p != null ? pct(th.solo_p) : '-'], ['דיווחי גשם שלך / של המשפחה / מהאתר הציבורי', [x => x.src !== 'family', x => x.src === 'family' && !x.pub, x => x.pub].map(f => u.filter(x => x.kind === 'rain' && f(x)).reduce((n, x) => n + (x.n || 1), 0)).join(' / ')]]) + '</section>';
   return h + '<section class="card"><h2>כל הגלים</h2>' + fold('waves', cards.slice().reverse(), 15, 'גלים', rs => table('לכל גל: מתי התחיל, כמה זמן מראש נשלחה התראה, וכמה טעתה השעה', ['התחלת הגשם', 'התראה מראש', 'טעות בהודעה האחרונה', 'גרסה', 'נמדד לפי'],
     rs.map(c => `<tr><td>${esc(dayName(new Date(c.t)))} ${bdi(at(c.t))}</td><td>${c.lead == null ? 'בלי התראה' : bdi(c.lead + ' דק׳')}</td><td class="${cls(c.err2)}">${esc(said(c.err2))}</td><td>${bdi(c.v)}</td><td>${c.by === 'user' ? 'דיווח' : 'מכ״ם 2.5 ק״מ'}</td></tr>`))) + '<p class="fc-note">גל = גשם עד 2.5 ק״מ מהבית אחרי 30 דקות יבשות. התראת שווא = לא ירד גשם עד 30 דקות אחרי סוף הטווח שנאמר.</p></section>';
 }

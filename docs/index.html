@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <link rel="stylesheet" href="vendor/fonts/rubik.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="site.css?v=7.2">
+<link rel="stylesheet" href="site.css?v=7.3">
 </head>
 <body data-s="load">
 <a class="skip" href="#main">דלג לתוכן הראשי</a>
@@ -36,7 +36,7 @@
       <span>גשם בגבעת שמואל</span>
     </h1>
     <nav class="tabs" aria-label="ניווט ראשי" data-nav></nav>
-    <p class="live" id="live"><span class="dot" aria-hidden="true"></span><span id="liveTxt"></span></p>
+    <button class="tell" id="tell" type="button" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5a8.5 8.5 0 0 1 17 0z" fill="currentColor"/><path d="M12 12.5V18a2.2 2.2 0 0 1-4.4 0M12 2.5V4"/></svg><span>דיווח<span class="more"> על גשם</span></span></button>
   </div>
 </header>
 
@@ -154,6 +154,24 @@
   <ul class="locres" id="placeRes"></ul>
 </dialog>
 
+<!-- דיווח "יורד גשם עכשיו" (report.js). הכפתור שפותח אותו מופיע רק כשהבוט קורא את הדיווחים -->
+<dialog class="rep" id="repDlg" aria-labelledby="repT">
+  <div class="sky" id="repSky" data-rain="true" aria-hidden="true"><div class="city"></div><i class="fall f1"></i><i class="fall f2"></i></div>
+  <div class="repin" id="repIn">
+    <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <p class="repat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z" fill="currentColor"/></svg>גבעת שמואל</p>
+    <h2 id="repT" tabindex="-1">יורד גשם?</h2>
+    <button class="repgo" id="repGo" type="button" autofocus></button>
+    <p class="repmsg" id="repMsg" role="status"></p>
+    <p class="repnote">רק מתוך גבעת שמואל, ורק כשממש יורד.<br>בלי שם ובלי מיקום.</p>
+  </div>
+  <section class="repsure" id="repSure" aria-labelledby="repQ" hidden>
+    <h3 id="repQ" tabindex="-1">בטוחים שיורד גשם?</h3>
+    <p>ממש יורד אצלכם עכשיו, בגבעת שמואל</p>
+    <div><button class="btn yes" id="repYes" type="button">כן, יורד</button><button class="btn" id="repNo" type="button">ביטול</button></div>
+  </section>
+</dialog>
+
 <dialog class="dlg" id="aboutDlg" aria-labelledby="abT">
   <div class="dlghead"><h2 id="abT">אודות ותנאי שימוש</h2>
     <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
@@ -161,7 +179,7 @@
   <dl class="about">
     <div><dt>תנאי שימוש</dt><dd>אתר פרטי, ולא שירות רשמי. המידע ניתן כמו שהוא, והוא עלול להיות שגוי, חסר או מאוחר. לא מסתמכים עליו כשיש סכנה לאדם או לרכוש. השימוש באחריותך בלבד, ומפעיל האתר לא אחראי לנזק שייגרם ממנו.</dd></div>
     <div><dt>במזג אוויר מסוכן</dt><dd>פועלים לפי <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> ו<a href="https://www.oref.org.il" rel="noopener">פיקוד העורף</a>.</dd></div>
-    <div><dt>פרטיות</dt><dd>האתר לא אוסף מידע ואין בו עוגיות. המיקום שלך נשאר במכשיר, והמקומות שבחרת נשמרים רק בדפדפן. החברות שמהן נטענים הדף, המפה והתחזית רואות כתובת IP, כמו בכל אתר: <bdi lang="en">GitHub</bdi>, <bdi lang="en">OpenFreeMap</bdi>, <bdi lang="en">Open-Meteo</bdi>.</dd></div>
+    <div><dt>פרטיות</dt><dd>חוץ מדיווח על גשם, האתר לא אוסף מידע, ואין בו עוגיות. דיווח נשלח רק כשלוחצים, דרך <bdi lang="en">Google Forms</bdi>, ומשמש רק לשיפור ההתראות. יש בו השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום. המיקום שלך נשאר במכשיר, והמקומות שבחרת נשמרים רק בדפדפן. החברות שמהן נטענים הדף, המפה והתחזית רואות כתובת IP, כמו בכל אתר: <bdi lang="en">GitHub</bdi>, <bdi lang="en">OpenFreeMap</bdi>, <bdi lang="en">Open-Meteo</bdi>. בדיווח גם <bdi lang="en">Google</bdi>.</dd></div>
     <div><dt>מכ״ם, טמפרטורות ותחזית רשמית</dt><dd><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a>. השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו. מכ״ם גיבוי: <a href="https://www.rainviewer.com" rel="noopener" lang="en">RainViewer</a>.</dd></div>
     <div><dt>מודלים</dt><dd><a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.he" rel="noopener" lang="en">CC BY 4.0</a>), מהנתונים של <span lang="en" dir="ltr">ECMWF, DWD, NOAA, Météo-France, ECCC, CMA</span> ושל <span lang="en" dir="ltr">Met Office, © Crown copyright</span> (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.he" rel="noopener" lang="en">CC BY-SA 4.0</a>). הסיכוי, הכמויות והשעות הם חישוב של האתר מהנתונים האלה, ומותר להשתמש בהם ברישיון CC BY-SA 4.0.</dd></div>
     <div><dt>מפה</dt><dd><span lang="en" dir="ltr"><a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">© OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></span></dd></div>
@@ -176,10 +194,11 @@
 </footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
-<script src="rain.js?v=7.2"></script>
-<script src="scene.js?v=7.2"></script>
-<script src="app.js?v=7.2"></script>
-<script src="map.js?v=7.2"></script>
-<script src="forecast.js?v=7.2"></script>
+<script src="rain.js?v=7.3"></script>
+<script src="scene.js?v=7.3"></script>
+<script src="app.js?v=7.3"></script>
+<script src="map.js?v=7.3"></script>
+<script src="report.js?v=7.3"></script>
+<script src="forecast.js?v=7.3"></script>
 </body>
 </html>

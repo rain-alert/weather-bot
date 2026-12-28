@@ -435,14 +435,27 @@ def light(state):
     if not lr:
         return None
     from . import thresholds
-    keep = ("t", "kind", "src", "radar_lag")
     lead = {name: lo for lo, _hi, name in LEARN_BUCKETS}
     ps = params(state)
     applied = {"system": {b: round(blend_scale(state, m), 2) for b, m in lead.items()},
                "cell": {b: round(scale_for(ps["cell"], m), 2) for b, m in lead.items()}}
-    return {"user": [{k: u[k] for k in keep if u.get(k) is not None} for u in lr.get("user") or []
-                     if not u.get("undone")][-LIGHT_USER_KEEP:],
-            "applied": applied, "thr": thresholds.current(state)}
+    return {"user": _shown(lr.get("user") or []), "applied": applied, "thr": thresholds.current(state)}
+
+
+def _shown(user):
+    """הדיווחים לתצוגה. לחיצות מהאתר הציבורי (5.7) על אותו גשם הן שורה אחת: n = כמה, last = מתי האחרונה"""
+    out, web = [], None
+    for u in user:
+        if u.get("undone"):
+            continue
+        if u.get("pub") and web and parse_ts(u["t"]) - parse_ts(web["last"]) <= timedelta(minutes=USER_CONTINUE_MIN):
+            web.update(n=web["n"] + 1, last=u["t"])
+            continue
+        out.append({k: u[k] for k in ("t", "kind", "src", "radar_lag", "pub") if u.get(k) is not None})
+        if u.get("pub"):
+            web = out[-1]
+            web.update(n=1, last=u["t"])
+    return out[-LIGHT_USER_KEEP:]
 
 
 def missing(state):

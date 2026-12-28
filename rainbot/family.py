@@ -1,8 +1,8 @@
-"""30.11: דיווחי משפחה - כפתור "יורד גשם עכשיו" בדף docs/report.html, מנותק מהבוט בטלגרם.
+"""30.11: דיווחי משפחה - כפתור "יורד גשם עכשיו" בדף docs/report.html, מנותק מהבוט בטלגרם. 5.7: גם מהאתר הציבורי.
 
 הדף שולח כל לחיצה לטופס Google (קוד אישי + השעה בטלפון). הבוט קורא בכל ריצה את גיליון התשובות
 כ-CSV (FAMILY_CSV_URL) ומעביר ללמידה רק לחיצות עם קוד שמופיע ב-FAMILY_CODES. שני הסודות ב-GitHub;
-בלעדיהם הכל כבוי. שמות וקודים לא נכתבים בשום מקום ציבורי (הריפו, הלוג והאתר).
+בלעדיהם הכל כבוי. שמות וקודים של המשפחה לא נכתבים בשום מקום ציבורי (הריפו, הלוג והאתר).
 
 כללים:
 - לחיצה אחת לכל קוד כל FAMILY_RATE_MIN דקות. השאר נזרקות.
@@ -11,20 +11,30 @@
   או שעברו 90 דקות מהדיווח האחרון.
 - לחיצה בודדת כשהמכ"ם לא ראה גשם עד FAMILY_NEAR_KM ק"מ ממתינה עד שעוד מישהו מאשר (עד 20 דקות).
 - רק "גשם". "יבש" (התראת שווא) נשאר רק בטלגרם, כי המשפחה לא מקבלת התראות.
+- 5.7: לחיצה באתר הציבורי (PUBLIC_REPORT_CODE) נספרת לפי אותם כללים, פעם ב-PUBLIC_RATE_MIN דקות לכל מכשיר. היא מסומנת pub,
+  כדי שיהיה אפשר לראות את הלחיצות האלה בנפרד, ולבטל אותן אם יתברר שהן מזיקות.
+
+הטופס פתוח לכל מי שמכיר את הכתובת שלו, ולכן: שורה שלא נראית כמו לחיצה נזרקת, נקראות רק השורות האחרונות, ותקלה בקריאה
+לא משנה כלום במצב ולא עוצרת את ההתראות.
 """
 import csv
 import io
 import re
 from datetime import datetime, timedelta
+from urllib.parse import parse_qs, quote, urlsplit
 
 import requests
 
 from . import config, learn
 from .config import TZ, USER_CONTINUE_MIN, USER_SAME_EVENT_MIN
+from .learn_state import guarded, newest
 from .storage import parse_ts
 
 MAX_AGE_MIN = 120
-SEEN_KEEP = 400
+NEWEST_ROWS = 300
+SEEN_KEEP = 400         # יותר מ-NEWEST_ROWS: לחיצה שנקראה לא נקראת שוב
+CELL_MAX = 40           # "קוד.מכשיר" או שעה. תא ארוך יותר לא הגיע מהדף שלנו
+CLIENT_TIME = re.compile(r"[tT]?([0-9]{12,14})")        # הדף שולח "t1764531600000"
 DRY_GAP_MIN = 30        # כמו LEARN_DRY_MIN: יבש מעל הבית כך הרבה זמן = הלחיצה הבאה היא גשם חדש
 CLOCK_TOLERANCE_MIN = 10
 TS_FORMATS = ("%d/%m/%Y %H:%M:%S", "%d.%m.%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%m/%d/%Y %H:%M:%S")
@@ -68,18 +78,19 @@ def parse_rows(text, codes, now):
     """CSV של גיליון התשובות -> [(key, מדווח, t)]. עמודה 1: חותמת הזמן של Google, ואז קוד ושעה בטלפון
     (מילישניות), בכל סדר. הקוד הוא "קוד" או "קוד.מכשיר" (הדף מוסיף מזהה אקראי לכל טלפון), והמדווח
     הוא כל המחרוזת. שורה בלי קוד מוכר נזרקת"""
-    rows = list(csv.reader(io.StringIO(text or "")))
     out = []
-    for r in rows[1:]:
+    for r in csv.reader(io.StringIO(text or "")):       # גם הכותרת, כשיש: אין בה קוד מוכר
         if not r:
             continue
         sheet_t = _sheet_time(r[0], now)
         code, client_t = None, None
         for cell in r[1:]:
             c = cell.strip()
-            ms = c[1:] if c[:1] in ("t", "T") else c      # הדף שולח "t1764531600000"
-            if ms.isdigit() and len(ms) >= 12:
-                client_t = datetime.fromtimestamp(int(ms) / 1000, TZ)
+            if len(c) > CELL_MAX:
+                continue
+            ms = CLIENT_TIME.fullmatch(c)
+            if ms:
+                client_t = datetime.fromtimestamp(int(ms[1]) / 1000, TZ)
             elif c.lower().split(".")[0] in codes:
                 code = c.lower()    # 30.11: קישור אחד לכולם = "קוד.מכשיר". כל מכשיר נספר כאדם נפרד
         if code is None:
@@ -126,46 +137,61 @@ def _radar_quiet(state, t):
     return km is None or km > config.FAMILY_NEAR_KM
 
 
-def _confirm(lr, t, first):
-    lr["user"] = (lr["user"] + [{"t": t.isoformat(timespec="seconds"), "kind": "rain", "src": "family",
-                                 "evaluated": True, "same_as": first.isoformat(timespec="seconds")}])[-100:]
+def _confirm(lr, t, first, pub=False):
+    lr["user"] = newest(lr["user"] + [{"t": t.isoformat(timespec="seconds"), "kind": "rain", "src": "family", **_mark(pub),
+                                       "evaluated": True, "same_as": first.isoformat(timespec="seconds")}])
+
+
+def _is_public(code):
+    return bool(config.PUBLIC_REPORT_CODE) and code.split(".")[0] == config.PUBLIC_REPORT_CODE.lower()
+
+
+def _mark(pub):
+    return {"pub": True} if pub else {}
+
+
+def _who(code):
+    """מי לחץ: המכשיר. אותו טלפון בכפתור של המשפחה ובאתר הציבורי הוא אדם אחד, ולא יכול לאשר את עצמו"""
+    return code.partition(".")[2] or code
 
 
 def report(state, code, t, alert_times=()):
-    """לחיצה אחת. מחזיר: onset / radar_already / confirm / pending / rate / old"""
+    """לחיצה אחת. מחזיר: onset / radar_already / confirm / pending / rate"""
     fam = state.setdefault("family", {})
     lr = learn._learn(state)
-    last = parse_ts((fam.get("last") or {}).get(code))
-    if last and timedelta(0) <= t - last < timedelta(minutes=config.FAMILY_RATE_MIN):
+    pub, who = _is_public(code), _who(code)
+    last = parse_ts((fam.get("last") or {}).get(who))
+    if last and timedelta(0) <= t - last < timedelta(minutes=config.PUBLIC_RATE_MIN if pub else config.FAMILY_RATE_MIN):
         return "rate"
-    fam.setdefault("last", {})[code] = t.isoformat(timespec="seconds")
+    fam.setdefault("last", {})[who] = t.isoformat(timespec="seconds")
     fam["count"] = fam.get("count", 0) + 1
     fam["last_t"] = max(fam.get("last_t") or "", t.isoformat(timespec="seconds"))
 
     pend = fam.get("pending")
     pt = parse_ts(pend.get("t")) if pend else None
-    if pend and pend.get("code") != code and abs((t - pt).total_seconds()) <= USER_CONTINUE_MIN * 60:
-        first, second = min(pt, t), max(pt, t)       # שני אנשים: הלחיצה הראשונה היא ההתחלה
+    if pend and _who(pend.get("code") or "") != who and abs((t - pt).total_seconds()) <= USER_CONTINUE_MIN * 60:
+        # שני אנשים: הלחיצה הראשונה היא ההתחלה
+        (first, a), (second, b) = sorted([(pt, _is_public(pend.get("code") or "")), (t, pub)], key=lambda x: x[0])
         fam.pop("pending")
-        what = _submit(state, lr, first, alert_times)
-        _confirm(lr, second, first)
+        what = _submit(state, lr, first, alert_times, a)
+        _confirm(lr, second, first, b)
         return what
     ok, first = _new_rain_ok(state, lr, t)
     if not ok:
         if first is not None:
-            _confirm(lr, t, first)
+            _confirm(lr, t, first, pub)
         return "confirm"
     if not lr.get("wet") and _radar_quiet(state, t):
         fam["pending"] = {"t": t.isoformat(timespec="seconds"), "code": code}
         return "pending"
-    return _submit(state, lr, t, alert_times)
+    return _submit(state, lr, t, alert_times, pub)
 
 
-def _submit(state, lr, t, alert_times):
+def _submit(state, lr, t, alert_times, pub=False):
     what = learn.user_report(state, "rain", t, alert_times)
     for u in reversed(lr["user"]):
         if u.get("t") == t.isoformat(timespec="seconds") and u.get("kind") == "rain":
-            u["src"] = "family"
+            u.update(src="family", **_mark(pub))
             break
     for ev in reversed(lr.get("events", [])):
         if ev.get("by") == "user" and ev.get("onset") == t.isoformat(timespec="minutes"):
@@ -183,46 +209,60 @@ def expire(state, now):
     return False
 
 
+def newest_url(url):
+    """5.7: רק השורות האחרונות בגיליון. הוא גדל בכל לחיצה, וכל אחד יכול לשלוח לטופס. עמודה A = חותמת הזמן של Google"""
+    parts = urlsplit(url)
+    if not parts.path.endswith("/gviz/tq") or "tq" in parse_qs(parts.query):
+        return url
+    return f"{url}{'&' if parts.query else '?'}tq={quote(f'select * order by A desc limit {NEWEST_ROWS}')}"
+
+
 def fetch_csv(url):
-    try:
-        r = requests.get(url, timeout=(5, 15))
-    except requests.RequestException as e:
-        print(f"דיווחי משפחה: {type(e).__name__}")
-        return None
-    if r.status_code != 200:
+    """הגיליון כ-CSV, או None. אם Google לא מקבל את הבקשה המקוצרת, קוראים את כולו כמו עד 5.6"""
+    for u in dict.fromkeys((newest_url(url), url)):
+        try:
+            r = requests.get(u, timeout=(5, 15))
+        except requests.RequestException as e:
+            print(f"דיווחי משפחה: {type(e).__name__}")
+            return None
+        r.encoding = "utf-8"
+        if r.status_code == 200 and not r.text.startswith("{"):       # שגיאה בבקשה מוחזרת כ-JSON
+            return r.text
         print(f"דיווחי משפחה: {r.status_code}")
-        return None
-    r.encoding = "utf-8"
-    return r.text
+    return None
 
 
 def poll(state, now, alert_times=(), fetch=None):
     """קורא לחיצות חדשות מהגיליון ומעביר ללמידה. מחזיר רשימת תוצאות (בלי קודים), או [] אם כבוי"""
-    codes = parse_codes(config.FAMILY_CODES)
+    codes = parse_codes(config.FAMILY_CODES) | parse_codes(config.PUBLIC_REPORT_CODE)
     if not (config.FAMILY_CSV_URL and codes):
         return []
     text = (fetch or fetch_csv)(config.FAMILY_CSV_URL)
     if text is None:
         return []
+    return guarded(state, "דיווחי משפחה", _read, state, text, codes, now, alert_times) or []
+
+
+def _read(state, text, codes, now, alert_times):
     fam = state.setdefault("family", {})
-    seen = set(fam.get("seen", []))
-    new = []
-    for key, code, t in parse_rows(text, codes, now):
-        if key in seen:
-            continue
-        seen.add(key)
-        fam["seen"] = (fam.get("seen", []) + [key])[-SEEN_KEEP:]
-        if not (timedelta(minutes=-5) <= now - t <= timedelta(minutes=MAX_AGE_MIN)):
-            new.append("old")
-            continue
-        new.append((code, t))
-    done = []
-    for item in sorted((x for x in new if x != "old"), key=lambda x: x[1]):
-        done.append(report(state, item[0], item[1], alert_times))
-    done += [x for x in new if x == "old"]
+    seen, done = set(fam.get("seen", [])), []
+    # 5.7: שורה ישנה לא נרשמת ב-seen. כשהיו בגיליון יותר מ-400 שורות, הישנות דחקו ממנו את החדשות, ולחיצה נקראה שוב בכל ריצה
+    rows = [x for x in parse_rows(text, codes, now) if timedelta(minutes=-5) <= now - x[2] <= timedelta(minutes=MAX_AGE_MIN)]
+    for key, code, t in sorted(rows, key=lambda x: x[2]):
+        if key not in seen:
+            seen.add(key)
+            fam["seen"] = (fam.get("seen", []) + [key])[-SEEN_KEEP:]
+            done.append(report(state, code, t, alert_times))
+    # רק מה שצריך לכלל "פעם בכמה דקות". באתר הציבורי כל טלפון הוא שורה חדשה
+    fam["last"] = {k: v for k, v in (fam.get("last") or {}).items() if now - parse_ts(v) <= timedelta(minutes=MAX_AGE_MIN)}
     if expire(state, now):
         done.append("pending_expired")
     return done
+
+
+def button():
+    """הקוד הגלוי שהאתר הציבורי שולח, או None: כבוי, או שאין לבוט מאיפה לקרוא. בלעדיו האתר לא מראה את הכפתור"""
+    return config.PUBLIC_REPORT_CODE or None if config.FAMILY_CSV_URL else None
 
 
 def public(state):

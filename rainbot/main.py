@@ -178,13 +178,13 @@ def log_row(row, full):
 
 
 def read_reports(state, now):
-    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ומהאתר האישי (5.6), ולחיצות המשפחה (30.11), בלי קודים"""
+    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ומהאתר האישי (5.6), ולחיצות המשפחה (30.11) והאתר הציבורי (5.7), בלי קודים"""
     alert_times = lambda: [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
     site = mirror.safe("reports")          # ברקע, בזמן שטלגרם והמשפחה נקראים
     fb = feedback.poll(state, now, alert_times())
     fam = family.poll(state, now, alert_times())
     if fam:
-        fb = (fb or []) + [("family", x) for x in fam]
+        fb = (fb or []) + [("family", x) for x in dict.fromkeys(fam)]       # 5.7: כל תוצאה פעם אחת, גם כשלחצו עשרות באתר
     if fb:
         # 2.12: דיווח "גשם" שהגיע באיחור מוחק מקרה "התראת שווא" של אותו זמן מלמידת הספים
         thresholds.drop_rainy_negatives(state)

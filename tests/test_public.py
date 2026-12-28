@@ -37,7 +37,7 @@ def paths(x, at=""):
 
 class PublicFileTests(unittest.TestCase):
     ALLOWED = {"updated", "radar", "radar_src", "radar_down_since", "ims_down_since", "rain_ended_at", "nearest15_km",
-               "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance",
+               "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance", "report",
                "now", "now.state", "now.since", "now.told_at", "now.upd", "now.cancelled_at", "now.eta", "now.eta.mid",
                "now.eta.lo", "now.eta.hi", "now.eta.close", "now.eta.conf", "now.eta.nearby",
                "nowcast", "nowcast.dur", "watch", "watch.eta", "watch.front_km", "trend", "trend[].t", "trend[].n15",
@@ -67,6 +67,18 @@ class PublicFileTests(unittest.TestCase):
         return {"stage": "early", "src": "cells", "eta": [20, 40], "eta_mid": 30, "score": 7, "peak_dbz": 41.0, "front_km": 16.8,
                 "motion_used": {"speed": 42.0, "vx": 40.0, "vy": 8.0}, "trend": "up", "forecast_agree": True, "boost": 1.1,
                 "nowcast": {"p": 0.85, "eta": [20, 40], "dur": 45, "blocks": []}, "conf": {"level": "high", "why": [SECRET]}}
+
+    def test_report_button_code(self):
+        """5.7: רק הקוד הגלוי של האתר. הסודות של המשפחה לא יוצאים"""
+        out, _ = self.publish(None, self.state(), False)
+        self.assertNotIn("report", out)                                      # אין גיליון לקרוא ממנו: אין כפתור
+        with mock.patch.object(config, "FAMILY_CSV_URL", "https://example.invalid/" + SECRET), \
+                mock.patch.object(config, "FAMILY_CODES", "fam" + SECRET + "7"):
+            out, full = self.publish(None, self.state(), False)
+            self.assertEqual(out["report"], config.PUBLIC_REPORT_CODE)
+            self.assertNotIn(SECRET, json.dumps(out, ensure_ascii=False))
+            with mock.patch.object(config, "PUBLIC_REPORT_CODE", ""):
+                self.assertNotIn("report", self.publish(None, self.state(), False)[0])
 
     def test_alert_state_has_only_public_fields(self):
         out, full = self.publish(self.res(), self.state(), True)

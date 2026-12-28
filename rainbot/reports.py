@@ -5,7 +5,7 @@ from datetime import timedelta
 from .config import (LEARN_MATCH_MIN, LEARN_WINDOW_MIN, NOW_CLEAR_FRAMES_MIN, REPORT_LIVE_MAX_MIN, REPORT_RADAR_LATE_MIN,
                      USER_CONTINUE_MIN, USER_MATCH_MIN)
 from .learn import _alerts_for, _errors, _evaluate, _refit, now_alert_times, params
-from .learn_state import _learn, _user_rain_before
+from .learn_state import _learn, _user_rain_before, newest
 from .storage import parse_ts
 
 UNDO_MAX_H = 12
@@ -31,7 +31,7 @@ def user_report(state, kind, t, alert_times=()):
     lr = _learn(state)
     entry = {"t": t.isoformat(timespec="seconds"), "kind": kind}
     prev_rain = _user_rain_before(lr, t)
-    lr["user"] = (lr["user"] + [entry])[-100:]
+    lr["user"] = newest(lr["user"] + [entry])
     if kind == "rain" and prev_rain is not None and not lr.get("wet") and _same_rain(state, prev_rain, t):
         # 29.11: "גשם" שני ב-17:58 אחרי "גשם" ב-17:43 נספר כהתחלה חדשה (ופספוס שני). זה אותו גשם
         entry["evaluated"] = True
@@ -102,7 +102,7 @@ def timed_report(state, t, now, alert_times=(), exact=True, **extra):
         what = _same_event(state, lr, i, t, entry, alert_times, exact) if i is not None \
             else "radar_already" if _radar_rain(state, t) else "saved"
     entry.update(extra)
-    lr["user"] = sorted(lr["user"], key=lambda u: parse_ts(u.get("t")) or t)[-100:]     # מי שקורא אותה הולך מהסוף אחורה
+    lr["user"] = newest(sorted(lr["user"], key=lambda u: parse_ts(u.get("t")) or t))     # מי שקורא אותה הולך מהסוף אחורה
     return what
 
 

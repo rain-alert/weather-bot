@@ -7,16 +7,15 @@
 התשובה נכתבת למסמך רק אחרי שהמצב של הבוט נשמר (main.save). ריצה שנפלה באמצע תקרא את הדיווח שוב, ודיווח שכבר נכנס
 לא ייכנס פעמיים: state["site"]["seen"] = {המזהה של המסמך: התוצאה}
 """
-import copy
 from datetime import timedelta
 
 from . import wave
 from .config import REPORT_MAX_AGE_H, TZ, USER_CONTINUE_MIN
+from .learn_state import guarded
 from .reports import timed_report, undo_report
 from .storage import parse_ts
 
 KEEP = 60
-TOUCHED = ("learn", "wave", "wave_log")       # מה שדיווח יכול לשנות במצב
 
 
 def poll(state, now, alert_times=(), docs=()):
@@ -28,7 +27,7 @@ def poll(state, now, alert_times=(), docs=()):
     undone = {d.get("of") for _, d in docs if d.get("kind") == "undo"}
     for key, d in docs:
         if key not in seen:
-            seen[key] = _guarded(state, key, d, now, alert_times, undone)
+            seen[key] = guarded(state, "דיווח מהאתר האישי", _one, state, key, d, now, alert_times, undone) or "failed"
             out.append(seen[key])
         answers[key] = seen[key]
     # דיווח שהמצב שלו השתנה: בוטל (מהאתר או ב"בטל" בטלגרם), או שדיווח אחר על אותו גשם הוא עכשיו ההתחלה. גם המסמך מתעדכן
@@ -44,17 +43,8 @@ def poll(state, now, alert_times=(), docs=()):
     return out
 
 
-def _guarded(state, key, d, now, alert_times, undone):
-    """דיווח שלא נקלט בגלל תקלה לא משאיר חצי שינוי, ולא עוצר את ההתראות"""
-    before = copy.deepcopy({k: state[k] for k in TOUCHED if k in state})
-    try:
-        return _undo(state, d, now) if d.get("kind") == "undo" else _rain(state, key, d, now, alert_times, key in undone)
-    except Exception as e:  # noqa: BLE001
-        print(f"דיווח מהאתר האישי: {type(e).__name__}: {e}")
-        for k in TOUCHED:
-            state.pop(k, None)
-        state.update(before)
-        return "failed"
+def _one(state, key, d, now, alert_times, undone):
+    return _undo(state, d, now) if d.get("kind") == "undo" else _rain(state, key, d, now, alert_times, key in undone)
 
 
 def _rain(state, key, d, now, alert_times, cancelled):

@@ -144,7 +144,6 @@ function renderNow(s) {
   }
   f = f.filter(x => x[1]);
   setState(tone, title, sub);
-  $('liveTxt').innerHTML = tone === 'stale' ? 'לא מעודכן' : `<span class="sr">עודכן </span>${ago(age)}`;
   $('facts').innerHTML = f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
   $('facts').hidden = f.length < 2;
   $('warn').hidden = tone === 'stale' || !backup;
@@ -152,6 +151,7 @@ function renderNow(s) {
   drawEta();
   drawSky();
   if (window.drawRadar) window.drawRadar(s);
+  if (window.drawReport) window.drawReport(s);
 }
 
 // ------------------------------------------------------------------ טעינה ורענון
@@ -164,7 +164,6 @@ async function loadStatus() {
   // קובץ ישן מהמטמון לא מחליף מצב חדש שכבר מוצג
   if (s && (!S || Date.parse(s.updated) >= Date.parse(S.updated))) S = s;
   if (S) return renderNow(S);
-  $('liveTxt').textContent = 'לא מעודכן';
   setState('stale', 'אין חיבור', 'מנסים שוב…');
 }
 setInterval(() => { if (!document.hidden && Date.now() - loadedAt > 40000) loadStatus(); }, 10000);
