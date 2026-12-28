@@ -39,7 +39,8 @@ jobs:
           python-version: '3.12'
           cache: pip
 
-      - run: pip install -r requirements.txt
+      # 5.8: ההצפנה של ההתראות לטלפונים נבדקת עם cryptography, כמו בבוט החי
+      - run: pip install -r requirements.txt -r requirements-private.txt
 
       - name: Unit tests
         run: python -m unittest discover -s tests -v

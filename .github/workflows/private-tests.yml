@@ -7,6 +7,7 @@ on:
       - 'private/**'
       - 'rainbot/mirror.py'
       - 'rainbot/private_store.py'
+      - 'rainbot/push.py'
       - 'rainbot/site_reports.py'
       - 'rainbot/reports.py'
       - 'rainbot/storage.py'

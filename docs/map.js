@@ -1,4 +1,4 @@
-// המפות: רקע אחד לשתיהן (OpenFreeMap בעברית), מפת המכ"ם בעמוד "עכשיו", ומפת הסיכוי לגשם בעמוד "ערים" (cityMap, מצוירת מ-forecast.js)
+// המפות: הרקע (OpenFreeMap בעברית) ומפת המכ"ם בעמוד "עכשיו"
 'use strict';
 const Maps = (() => {
   const loadJs = u => new Promise((ok, bad) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });

@@ -37,7 +37,7 @@ def paths(x, at=""):
 
 class PublicFileTests(unittest.TestCase):
     ALLOWED = {"updated", "radar", "radar_src", "radar_down_since", "ims_down_since", "rain_ended_at", "nearest15_km",
-               "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance", "report",
+               "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance", "report", "push",
                "now", "now.state", "now.since", "now.told_at", "now.upd", "now.cancelled_at", "now.eta", "now.eta.mid",
                "now.eta.lo", "now.eta.hi", "now.eta.close", "now.eta.conf", "now.eta.nearby",
                "nowcast", "nowcast.dur", "watch", "watch.eta", "watch.front_km", "trend", "trend[].t", "trend[].n15",

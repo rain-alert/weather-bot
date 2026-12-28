@@ -80,7 +80,7 @@ def facts(res, on):
 
 # 5.3: כל מה שהאתר הציבורי מקבל. שדה חדש ב-status לא מגיע לציבור עד שמוסיפים אותו כאן
 PUBLIC = ("updated", "radar", "radar_src", "radar_down_since", "ims_down_since", "rain_ended_at", "nearest15_km",
-          "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance", "report")
+          "front_km", "heading", "speed", "home_dbz", "intensity_trend", "chance", "report", "push")
 PUBLIC_IN = {"now": ("state", "since", "told_at", "upd", "cancelled_at"), "nowcast": ("dur",), "watch": ("eta", "front_km"),
              "frames": ("bounds",)}
 PUBLIC_ETA = ("mid", "lo", "hi", "close", "conf", "nearby")
@@ -88,7 +88,8 @@ PUBLIC_ETA = ("mid", "lo", "hi", "close", "conf", "nearby")
 
 def public(status):
     """public.json: מצב ההתראה עכשיו, בלי הודעות, היסטוריה, למידה, דיווחים, שלבים פנימיים או בריאות המקורות.
-    report: הקוד הגלוי של כפתור הדיווח באתר (config.PUBLIC_REPORT_CODE), לא של המשפחה"""
+    report: הקוד הגלוי של כפתור הדיווח באתר (config.PUBLIC_REPORT_CODE), לא של המשפחה.
+    push: המפתח הציבורי של ההתראות לטלפונים (push.py)"""
     pick = lambda d, keys: {k: d[k] for k in keys if d.get(k) is not None} if d else None
     out = pick(status, PUBLIC)
     out.update({k: pick(status.get(k), keys) for k, keys in PUBLIC_IN.items()})

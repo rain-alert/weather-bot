@@ -27,6 +27,16 @@ class PublicSite(unittest.TestCase):
         for word in ("messages.json", "memory.json", "learning.json", "status.json", "firestore", "firebase", "rain-private", "season.json", "memory_seed"):
             self.assertNotIn(word, code.lower(), word)
 
+    def test_push_only_writes(self):
+        """5.8: ההרשמה להתראות היא המקום היחיד שבו האתר פונה למסד. היא רק כותבת, ורק לאוסף push"""
+        code = read("push.js")
+        self.assertEqual(re.findall(r"https://[^`'\s]+", code), ["https://firestore.googleapis.com/v1/${DB}:commit"])
+        self.assertEqual(len(re.findall(r"\bfetch\(", code)), 1)
+        self.assertEqual(set(re.findall(r"\$\{DB\}/(\w+)", code)), {"push"})
+        self.assertNotIn("firestore", read("sw.js"))
+        for name in ("index.html", "app.js", "forecast.js", "map.js", "report.js"):
+            self.assertNotIn("rain-private", read(name), name)
+
     def test_reads_what_the_bot_publishes(self):
         """כל שדה שהאתר קורא מ-public.json באמת נמצא בו, והמצבים שהדפדפן נבדק עליהם בנויים רק מהשדות האלה"""
         code = read("app.js") + read("map.js")

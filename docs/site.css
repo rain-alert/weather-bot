@@ -8,14 +8,11 @@
   --glass:rgba(255,255,255,.13);--glass2:rgba(255,255,255,.26);--water:#8ccaff;--water2:#4f9bea;
   /* המפות: בהירות ביום וכהות בלילה */
   --paper:#fff;--pink:#0b1c30;--pmute:#4d6177;--sea:#0b5cb3;--onsea:#fff;
-  /* סולם הסיכוי לגשם: גוון אחד, מבהיר לכהה. נבדק לניגודיות ולעיוורון צבעים */
-  --p0:#e3ebf4;--p1:#82b4f4;--p2:#4a90ec;--p3:#2563c9;--p4:#173b85;--pedge:#fff;--p0edge:#7d92a8;
   --r:26px;--gap:12px;--gut:12px;--strip:max(190px,30vw);color-scheme:dark;
   transition:--sky 1s,--card 1s
 }
 :root[data-night=true]{
-  --paper:#16263b;--pink:#e9f0f8;--pmute:#a3b5c8;--sea:#8cc0ff;--onsea:#06182c;
-  --p0:#22364b;--p1:#2f62b8;--p2:#4f8fea;--p3:#8bbcf7;--p4:#d6e7ff;--pedge:#0a1420;--p0edge:#6f8499
+  --paper:#16263b;--pink:#e9f0f8;--pmute:#a3b5c8;--sea:#8cc0ff;--onsea:#06182c
 }
 
 *{box-sizing:border-box}
@@ -270,29 +267,38 @@ body[data-s=now] .state{font-size:2.2rem;line-height:1.1;padding-block:8px}
 .ml b{text-align:end;white-space:nowrap}
 .ml .dry b{font-weight:400;color:var(--dim)}
 
-/* ------------------------------------------------------------ ערים */
-.citymap{color:var(--pink);background:var(--paper)}
-#cityMap{height:min(480px,58vh);min-height:380px;background:var(--paper)}
-.sw{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-inline:6px 4px;border:1px solid transparent}
-.sw.s0{background:var(--p0);border-color:var(--p0edge)}.sw.s1{background:var(--p1)}.sw.s2{background:var(--p2)}.sw.s3{background:var(--p3)}.sw.s4{background:var(--p4)}
-.cdot{fill-opacity:1;stroke:var(--pedge);stroke-opacity:1;cursor:pointer;transition:stroke-width .12s}
-.cdot:hover{stroke-width:3}
-.cdot.s0{fill:var(--p0);stroke:var(--p0edge)}.cdot.s1{fill:var(--p1)}.cdot.s2{fill:var(--p2)}.cdot.s3{fill:var(--p3)}.cdot.s4{fill:var(--p4)}
-.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--paper);color:var(--pink);box-shadow:0 8px 24px -8px rgba(4,20,44,.5)}
-.leaflet-popup-content-wrapper{border-radius:18px}
-.leaflet-popup-content{margin:12px 18px;font:inherit;font-size:1rem;line-height:1.35}
-.leaflet-container a.cpop{display:grid;color:inherit;text-decoration:none;text-align:center}
-.cpop b{font-size:1.15rem}
-.leaflet-tooltip{font:600 .95rem Rubik,sans-serif;border:0;border-radius:12px;padding:6px 12px;background:#0b1c30;color:#fff;box-shadow:none;direction:rtl}
-.leaflet-tooltip-top:before{border-top-color:#0b1c30}
-.cl li{position:relative}
-.cl li+li{border-top:1px solid var(--line)}
-.cl a{display:grid;grid-template-columns:minmax(0,1fr) 44px 58px 40px;align-items:center;gap:10px;min-height:58px;padding:2px 18px;text-decoration:none;font-size:1.08rem}
-.cl a>b:first-child{font-weight:600}
-.cl .ct{text-align:end;font-variant-numeric:tabular-nums}
-.cl .rm{position:absolute;inset-inline-end:0;top:50%;translate:0 -50%;width:44px;height:44px;border:0;background:none;color:var(--dim);font-size:1.5rem;line-height:1}
-.cl li:has(.rm) a{padding-inline-end:46px}
-.add{width:100%;min-height:56px;border:0;border-top:1px solid var(--line);background:none;font-size:1.06rem;font-weight:600}
+/* ------------------------------------------------------------ הגדרות */
+.set{display:grid;gap:var(--gap)}
+.push h3{padding:18px 20px 12px;font-size:1.4rem;line-height:1.2}
+.setrow{width:100%;min-height:60px;padding:4px 20px;border:0;background:none;display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:1.08rem;text-align:start}
+.setrow+.setrow{border-top:1px solid var(--line)}
+.setrow>button{min-height:48px;padding:0;border:0;background:none;display:flex;align-items:center;gap:6px;font-weight:600}
+.pushbox{padding:0 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;font-size:1.06rem}
+.pushbox h4{margin:0;font-size:1.5rem;line-height:1.2;outline:0}
+#pushT{outline:0}
+.pushbox .btn{width:100%;font-size:1.08rem}
+.pushbox .yes{background:#fff;color:#0b2c55;font-weight:700}
+.pushbox .fine{font-size:.92rem;color:var(--dim)}
+.pushbox ol{margin:0;padding-inline-start:24px;display:grid;gap:10px}
+.pushbox ol svg{width:22px;height:22px;vertical-align:-5px}
+.pushbox .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pushbox .two .btn{padding:0 8px;white-space:normal;line-height:1.2}
+.pushbox .good{color:var(--dim)}
+.pref{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;cursor:pointer}
+.pref b{display:block;font-weight:600;line-height:1.3}.pref small{font-size:.92rem;color:var(--dim)}
+.pref input{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:32px;margin:0;border-radius:999px;background:rgba(3,14,34,.4);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55);position:relative;cursor:pointer;transition:background .18s}
+.pref input::after{content:"";position:absolute;top:4px;inset-inline-start:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:inset-inline-start .18s,background .18s}
+.pref input:checked{background:#fff}.pref input:checked::after{inset-inline-start:24px;background:#1f66cf}
+.hoursbox{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-bottom:4px}
+.wdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.wdays button{min-height:44px;padding:0;border:0;border-radius:14px;background:var(--fill);font-weight:600}
+.wdays button[aria-pressed=true]{background:#fff;color:#0b2c55}
+.times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.times label{display:flex;align-items:center;gap:8px}
+.times input{flex:1;min-width:0;height:48px;padding:0 10px;border:0;border-radius:14px;background:#fff;color:#0b1c30;color-scheme:light;text-align:center}
+.times input::-webkit-calendar-picker-indicator{display:none}
+.pushmsg{min-height:1.5em;margin:10px 20px 18px;text-align:center;color:var(--dim)}
+.pushmsg:empty{min-height:0;margin-top:0}
 
 /* ------------------------------------------------------------ חלוניות, ותחתית העמוד */
 .dlg{width:min(520px,calc(100vw - 24px));max-height:min(660px,calc(100dvh - 32px));padding:0;border:0;border-radius:30px;background:var(--card);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 40px 100px rgba(2,12,30,.6);overflow:hidden}
@@ -361,7 +367,7 @@ footer{padding:26px 20px calc(96px + env(safe-area-inset-bottom));text-align:cen
 footer button{border:0;background:none;padding:6px 8px;margin:-6px -2px;text-decoration:underline;text-underline-offset:.18em}
 
 @media (hover:hover){
-  .day>button:hover,.cl a:hover,.add:hover,.fold summary:hover,.locres button:hover{background:rgba(255,255,255,.07)}
+  .day>button:hover,button.setrow:hover,.fold summary:hover,.locres button:hover{background:rgba(255,255,255,.07)}
   .seg button:not(:disabled,[aria-pressed=true]):hover{background:var(--card)}
   .wd:hover .tube{box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
 }
@@ -380,7 +386,7 @@ footer button{border:0;background:none;padding:6px 8px;margin:-6px -2px;text-dec
   .top .tabs a:hover{background:rgba(3,18,44,.26)}
   .top .tabs a[aria-current=page]{background:#fff;color:#0b2c55;font-weight:700}
   .tell{height:44px;padding:0 18px 0 20px;font-size:1rem}.tell .more{display:inline}
-  .hero{grid-template-columns:minmax(var(--gut),1fr) minmax(0,460px) minmax(0,640px) minmax(var(--gut),1fr);column-gap:0}
+    .hero{grid-template-columns:minmax(var(--gut),1fr) minmax(0,460px) minmax(0,640px) minmax(var(--gut),1fr);column-gap:0}
   .hero>.sky{grid-area:1/1/-1/-1}
   .say{padding:108px 0 calc(var(--strip)*.8);padding-inline-end:36px}
   .place{font-size:1.6rem;max-width:none}
@@ -409,8 +415,7 @@ footer button{border:0;background:none;padding:6px 8px;margin:-6px -2px;text-dec
   .verdict{padding:28px 30px 18px}
   .verdict .facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
   .verdict .tube{width:62px;height:104px}
-  .city-grid{grid-template-columns:minmax(0,6fr) minmax(0,5fr);align-items:start}
-  #cityMap{height:min(720px,82vh)}
+  .set{max-width:calc(560px + var(--gut)*2)}
   footer{padding-bottom:34px;font-size:.88rem}
 }
 @media (max-width:920px){

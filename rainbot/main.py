@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import requests
 
-from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror,
+from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror, push,
                radar_pics, season, shadow, site_reports, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, LOG_ROWS, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
@@ -478,9 +478,10 @@ def publish(state, res, d, now, act, summary):
     for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
         telegram.send_telegram(messages.learned_message(what, kind))
     save(state)
-    to_private(state, storage.write_status(res, summary, state, radar_time, now,
-                                           sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")),
-                                           alerts.qualifies(res)), now)
+    status = storage.write_status(res, summary, state, radar_time, now,
+                                  sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")), alerts.qualifies(res))
+    push.safe("step", status, state.get("last_now_alert"), now)      # 5.8: הטלפונים שנרשמו באתר
+    to_private(state, status, now)
 
 
 def system_notices(state, out, now, radar_ok):
@@ -618,6 +619,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not a.dry_run:
         mirror.start()          # 5.2: האתר הפרטי. בלי הסוד FIREBASE_KEY לא קורה כלום
+        push.start()            # 5.8: התראות לטלפונים, מאותו מסד
     try:
         if a.test_telegram:
             sys.exit(test_telegram())
@@ -625,4 +627,5 @@ def main(argv=None):
             sys.exit(storm_loop(a.storm))
         sys.exit(run(a.dry_run, a.png, a.save_frames))
     finally:
+        push.safe("flush")
         mirror.safe("flush")
