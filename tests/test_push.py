@@ -232,6 +232,7 @@ class Send(unittest.TestCase):
         self.assertNotIn(GOOGLE, [u for u, _ in p.http.sent])
         self.assertEqual([(w.get("delete") or w["update"]["name"]) for w in p.store.writes], ["db/push/new", "db/push/dead"])
         self.assertEqual(p.store.writes[0]["currentDocument"], {"exists": True})
+        self.assertEqual([c.args[0] for c in self.said.call_args_list], [f"התראות לטלפונים: הודעת אישור לא נשלחה ({c})" for c in (410, 503)])
 
     def test_no_key_yet(self):
         p = self.make({"a": phone(APPLE)}, key=False)

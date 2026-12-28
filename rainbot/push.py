@@ -316,6 +316,8 @@ class Push:
                     self.store.commit([{**self.store.write(f"push/{i}", {"new": False}, merge=True), "currentDocument": {"exists": True}}])
                 except RuntimeError:
                     pass                          # ביטל את הרישום בינתיים
+            if not (isinstance(code, int) and code < 300):      # רק הקוד: היומן ציבורי
+                print(f"התראות לטלפונים: הודעת אישור לא נשלחה ({code})")
 
     def drop(self, ids):
         for k in range(0, len(ids), 400):

@@ -251,8 +251,12 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       };
       const visit = async (o, name) => {
         const p = await open('#settings', {now, data: {status: {'public.json': states(now).quiet[0]}}, ...o.page});
-        p.sent = []; p.net = true;
-        await p.route('https://firestore.googleapis.com/**', r => { p.sent.push([r.request().url(), r.request().postDataJSON().writes[0]]); return p.net ? r.fulfill({json: {}}) : r.abort(); });
+        p.sent = []; p.net = true; p.docs = new Set();
+        await p.route('https://firestore.googleapis.com/**', r => {                 // כמו המסד: עדכון חלקי של רישום שלא קיים נדחה
+          const w = r.request().postDataJSON().writes[0]; if (!p.net) { p.sent.push([r.request().url(), w]); return r.abort(); }
+          if (w.updateMask && !p.docs.has(w.update.name)) return r.fulfill({status: 403, json: {}});
+          p.sent.push([r.request().url(), w]); w.delete ? p.docs.delete(w.delete) : p.docs.add(w.update.name); return r.fulfill({json: {}});
+        });
         if (o.fake) { await p.addInitScript(fake, {perm: 'default', answer: 'granted', ...o.fake}); await p.reload(); await p.waitForSelector('#pushCard'); }
         p.at = async (x, what) => ok(`${name}: ${what}`, await p.waitForFunction(y => document.getElementById('pushCard').dataset.step === y, x).then(() => true, () => false), await p.getAttribute('#pushCard', 'data-step'));
         p.saved = async n => { for (let i = 0; i < 40 && p.sent.length < n; i++) { await p.clock.runFor(100); await new Promise(r => setTimeout(r, 25)); } return p.sent.length; };
@@ -270,7 +274,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
           ok('התראות: רק מה שכתוב בפרטיות', JSON.stringify(rest) === JSON.stringify({night: false, shabbat: false, days: '', from: '480', to: '1020', endpoint: 'https://web.push.apple.com/phone-one', new: true}) && p256dh.length === 87 && auth.length === 22, JSON.stringify(f));
           ok('התראות: המפתח של הבוט', await p.evaluate(k => btoa(String.fromCharCode(...PUSH_FAKE.key)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === k, PUSH));
           await p.click('[data-do=mute]'); await p.at('set', 'הגדרות'); await p.saved(2);
-          ok('התראות: השתקה בלילה נשמרה', p.sent.length === 2 && flat(p.sent[1][1]).night === true && flat(p.sent[1][1]).new === false && await p.isChecked('[data-k=night]'), JSON.stringify(p.sent[1]));
+          ok('התראות: השתקה בלילה נשמרה, והודעת האישור עדיין תישלח', p.sent.length === 2 && flat(p.sent[1][1]).night === true && !('new' in flat(p.sent[1][1])) && p.sent[1][1].updateMask.fieldPaths.length === 8 && !p.sent[1][1].updateMask.fieldPaths.includes('new') && await p.isChecked('[data-k=night]'), JSON.stringify(p.sent[1]));
           await p.check('[data-k=shabbat]'); await p.check('[data-k=hours]'); await p.click('[data-day="0"]'); await p.fill('[data-t=from]', '07:30'); await p.fill('[data-t=to]', '16:15'); for (let n = 3; n < 9 && flat(p.sent.at(-1)[1]).to !== '975'; n++) await p.saved(n);
           const s = flat(p.sent.at(-1)[1]); ok('התראות: שבת, ימים ושעות', s.shabbat === true && s.days === '1234' && s.from === '450' && s.to === '975', JSON.stringify(s));
           for (const w of [320, 375, 430]) {
@@ -288,7 +292,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
           ok('התראות: מה שלא נשמר נשלח בפתיחה הבאה', p.sent.length === 1 && flat(p.sent[0][1]).shabbat === false, JSON.stringify(p.sent));
           await p.evaluate(() => { PUSH_FAKE.url = 'https://web.push.apple.com/phone-two'; sessionStorage.setItem('fake', JSON.stringify(PUSH_FAKE)); });
           p.sent.length = 0; await p.reload(); await p.waitForSelector('#pushCard'); await p.saved(2);
-          ok('התראות: הכתובת התחלפה, והישנה נמחקה', p.sent[0][1].update.name.endsWith(sha('https://web.push.apple.com/phone-two')) && p.sent[1][1].delete.endsWith(id), JSON.stringify(p.sent));
+          ok('התראות: הכתובת התחלפה, והישנה נמחקה', p.sent[0][1].update.name.endsWith(sha('https://web.push.apple.com/phone-two')) && !p.sent[0][1].updateMask && flat(p.sent[0][1]).new === false && p.sent[1][1].delete.endsWith(id), JSON.stringify(p.sent));
           p.sent.length = 0; await p.click('[data-do=off]'); await p.at('off', 'בוטל');
           ok('התראות: הרישום נמחק', p.sent.length === 1 && p.sent[0][1].delete.endsWith('/push/' + sha('https://web.push.apple.com/phone-two')) && await p.evaluate(() => PUSH_FAKE.url === null && localStorage.getItem('push') === 'null'), JSON.stringify(p.sent));
           const x = states(now + 5 * 60000).quiet[0]; delete x.push; p.data.status['public.json'] = x; await p.clock.setSystemTime(now + 5 * 60000); await p.clock.runFor(60000);
