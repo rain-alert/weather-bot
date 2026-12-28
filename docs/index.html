@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <link rel="stylesheet" href="vendor/fonts/rubik.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="site.css?v=7.3">
+<link rel="stylesheet" href="site.css?v=7.4">
 </head>
 <body data-s="load">
 <a class="skip" href="#main">דלג לתוכן הראשי</a>
@@ -36,6 +36,7 @@
       <span>גשם בגבעת שמואל</span>
     </h1>
     <nav class="tabs" aria-label="ניווט ראשי" data-nav></nav>
+    <button class="bell" id="bell" type="button" aria-haspopup="dialog" aria-label="התראות גשם" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10.5a6 6 0 0 1 12 0c0 4.6 2 6 2 6H4s2-1.4 2-6z"/><path d="M10 20.2a2.3 2.3 0 0 0 4 0"/></svg></button>
     <button class="tell" id="tell" type="button" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5a8.5 8.5 0 0 1 17 0z" fill="currentColor"/><path d="M12 12.5V18a2.2 2.2 0 0 1-4.4 0M12 2.5V4"/></svg><span>דיווח<span class="more"> על גשם</span></span></button>
   </div>
 </header>
@@ -172,14 +173,22 @@
   </section>
 </dialog>
 
+<!-- התראות גשם לטלפון (push.js). הפעמון מופיע רק כשהבוט שולח התראות -->
+<dialog class="dlg push" id="pushDlg" aria-labelledby="pushT">
+  <div class="dlghead"><h2 id="pushT" tabindex="-1">התראות גשם</h2>
+    <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="pushbox" id="pushBox"></div>
+  <p class="pushmsg" id="pushMsg" role="status"></p>
+</dialog>
+
 <dialog class="dlg" id="aboutDlg" aria-labelledby="abT">
   <div class="dlghead"><h2 id="abT">אודות ותנאי שימוש</h2>
     <button class="iconbtn" type="button" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <!-- הקרדיטים וההבהרות כאן ובתחתית הם תנאי של הרישיונות. לפני שמשנים אותם: notes/ARCHITECTURE.md, "מה חייב להישאר כתוב" -->
   <dl class="about">
-    <div><dt>תנאי שימוש</dt><dd>אתר פרטי, ולא שירות רשמי. המידע ניתן כמו שהוא, והוא עלול להיות שגוי, חסר או מאוחר. לא מסתמכים עליו כשיש סכנה לאדם או לרכוש. השימוש באחריותך בלבד, ומפעיל האתר לא אחראי לנזק שייגרם ממנו.</dd></div>
+    <div><dt>תנאי שימוש</dt><dd>אתר פרטי, ולא שירות רשמי. המידע ניתן כמו שהוא, והוא עלול להיות שגוי, חסר או מאוחר. גם התראה יכולה לטעות, לאחר או לא להגיע. לא מסתמכים עליו כשיש סכנה לאדם או לרכוש. השימוש באחריותך בלבד, ומפעיל האתר לא אחראי לנזק שייגרם ממנו.</dd></div>
     <div><dt>במזג אוויר מסוכן</dt><dd>פועלים לפי <a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> ו<a href="https://www.oref.org.il" rel="noopener">פיקוד העורף</a>.</dd></div>
-    <div><dt>פרטיות</dt><dd>חוץ מדיווח על גשם, האתר לא אוסף מידע, ואין בו עוגיות. דיווח נשלח רק כשלוחצים, דרך <bdi lang="en">Google Forms</bdi>, ומשמש רק לשיפור ההתראות. יש בו השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום. המיקום שלך נשאר במכשיר, והמקומות שבחרת נשמרים רק בדפדפן. החברות שמהן נטענים הדף, המפה והתחזית רואות כתובת IP, כמו בכל אתר: <bdi lang="en">GitHub</bdi>, <bdi lang="en">OpenFreeMap</bdi>, <bdi lang="en">Open-Meteo</bdi>. בדיווח גם <bdi lang="en">Google</bdi>.</dd></div>
+    <div><dt>פרטיות</dt><dd>חוץ מדיווח על גשם ומהרשמה להתראות, האתר לא אוסף מידע, ואין בו עוגיות. דיווח נשלח רק כשלוחצים, דרך <bdi lang="en">Google Forms</bdi>, ומשמש רק לשיפור ההתראות. יש בו השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום. בהרשמה להתראות נשמרים אצל <bdi lang="en">Google</bdi> כתובת ומפתחות שהדפדפן יצר בשביל ההתראות, ושעות ההשתקה שבחרת, בלי שם ובלי מיקום. כשמבטלים הם נמחקים. ההתראה עצמה מגיעה דרך החברה של הדפדפן: <bdi lang="en">Apple</bdi>, <bdi lang="en">Google</bdi>, <bdi lang="en">Mozilla</bdi> או <bdi lang="en">Microsoft</bdi>. המיקום שלך נשאר במכשיר, והמקומות שבחרת נשמרים רק בדפדפן. החברות שמהן נטענים הדף, המפה והתחזית רואות כתובת IP, כמו בכל אתר: <bdi lang="en">GitHub</bdi>, <bdi lang="en">OpenFreeMap</bdi>, <bdi lang="en">Open-Meteo</bdi>. בדיווח ובהתראות גם <bdi lang="en">Google</bdi>.</dd></div>
     <div><dt>מכ״ם, טמפרטורות ותחזית רשמית</dt><dd><a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי הישראלי</a>. השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו. מכ״ם גיבוי: <a href="https://www.rainviewer.com" rel="noopener" lang="en">RainViewer</a>.</dd></div>
     <div><dt>מודלים</dt><dd><a href="https://open-meteo.com" rel="noopener" lang="en">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.he" rel="noopener" lang="en">CC BY 4.0</a>), מהנתונים של <span lang="en" dir="ltr">ECMWF, DWD, NOAA, Météo-France, ECCC, CMA</span> ושל <span lang="en" dir="ltr">Met Office, © Crown copyright</span> (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.he" rel="noopener" lang="en">CC BY-SA 4.0</a>). הסיכוי, הכמויות והשעות הם חישוב של האתר מהנתונים האלה, ומותר להשתמש בהם ברישיון CC BY-SA 4.0.</dd></div>
     <div><dt>מפה</dt><dd><span lang="en" dir="ltr"><a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">© OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap</a></span></dd></div>
@@ -194,11 +203,12 @@
 </footer>
 <noscript><p style="text-align:center">הדף צריך JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
-<script src="rain.js?v=7.3"></script>
-<script src="scene.js?v=7.3"></script>
-<script src="app.js?v=7.3"></script>
-<script src="map.js?v=7.3"></script>
-<script src="report.js?v=7.3"></script>
-<script src="forecast.js?v=7.3"></script>
+<script src="rain.js?v=7.4"></script>
+<script src="scene.js?v=7.4"></script>
+<script src="app.js?v=7.4"></script>
+<script src="map.js?v=7.4"></script>
+<script src="report.js?v=7.4"></script>
+<script src="push.js?v=7.4"></script>
+<script src="forecast.js?v=7.4"></script>
 </body>
 </html>

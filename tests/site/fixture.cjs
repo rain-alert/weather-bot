@@ -2,6 +2,7 @@
 const fs = require('fs'), path = require('path');
 const DOCS = path.join(__dirname, '..', '..', 'docs');
 const SPARE = JSON.parse(fs.readFileSync(path.join(DOCS, 'spare.json'), 'utf8'));
+const PUSH = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';       // מפתח מהדוגמה שבתקן
 const HOUR = 3600e3, TZ = 'Asia/Jerusalem';
 const day = new Intl.DateTimeFormat('en-CA', {timeZone: TZ}), clock = new Intl.DateTimeFormat('he-IL', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false});
 
@@ -45,7 +46,7 @@ function states(now) {
   const iso = m => new Date(now + m * 60000).toISOString(), t = Math.floor(now / 1000) - 480, eta = (lo, mid, hi, o) => ({lo: iso(lo), mid: iso(mid), hi: iso(hi), close: false, conf: 'high', ...o});
   const pics = t => ({bounds: [[29.44687, 31.76629], [34.5319, 37.86481]], list: Array.from({length: 13}, (_, k) => ({t: t - 300 * (12 - k), file: `radar_${t - 300 * (12 - k)}.png`}))});
   const trend = (a, b) => Array.from({length: 24}, (_, i) => ({t: iso(-120 + 5 * i), n15: a == null ? null : a + (b - a) * i / 23}));
-  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: pics(t), report: 'web1'};
+  const base = {updated: iso(-2), radar: iso(-9), radar_src: 'ims', trend: trend(null), frames: pics(t), report: 'web1', push: PUSH};
   const wet = {home_dbz: 34, intensity_trend: 'up', chance: .84, nearest15_km: 17.3, front_km: 16.8, heading: 78, speed: 42, nowcast: {dur: 45}, trend: trend(62, 17)}, told = {told_at: iso(-12), upd: iso(-2)};
   // שם: [הקובץ, הכותרת הצפויה, מילים שחייבות להופיע, מילים שאסור]
   const all = {
@@ -68,4 +69,4 @@ function states(now) {
   };
   return Object.fromEntries(Object.entries(all).map(([k, [x, ...rest]]) => [k, [{...base, ...x}, ...rest]]));
 }
-module.exports = {forecast, states, midnights, SPARE, PLACES};
+module.exports = {PUSH, forecast, states, midnights, SPARE, PLACES};

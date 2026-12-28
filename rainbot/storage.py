@@ -116,6 +116,8 @@ def write_status(res, summary, state, radar_time, now, sources=None, active=Fals
     from . import family            # 30.11: מספר הלחיצות ושעת האחרונה, בלי שמות או קודים
     status["family"] = family.public(state)
     status["report"] = family.button()
+    from . import push              # 5.8: המפתח הציבורי של ההתראות לטלפונים. בלעדיו אין פעמון באתר
+    status["push"] = push.public_key()
     ended, last = parse_ts(state.get("rain_ended_at")), parse_ts(state.get("last_alert"))
     if ended and (last is None or ended > last):
         status["rain_ended_at"] = state["rain_ended_at"]

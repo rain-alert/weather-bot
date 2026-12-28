@@ -152,6 +152,7 @@ function renderNow(s) {
   drawSky();
   if (window.drawRadar) window.drawRadar(s);
   if (window.drawReport) window.drawReport(s);
+  if (window.drawPush) window.drawPush(s);
 }
 
 // ------------------------------------------------------------------ טעינה ורענון

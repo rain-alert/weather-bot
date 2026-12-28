@@ -136,6 +136,19 @@ class Store:
         r.raise_for_status()
         return [(x["document"]["name"].rsplit("/", 1)[1], _fields(x["document"])) for x in r.json() if x.get("document")]
 
+    def all(self, collection, cap):
+        """כל המסמכים באוסף, עד cap: [(מזהה, מסמך)]"""
+        out, page = [], None
+        while len(out) < cap:
+            r = self.call("GET", f"{self.base}/{self.root}/{collection}", params={"pageSize": 300, **({"pageToken": page} if page else {})})
+            r.raise_for_status()
+            d = r.json()
+            out += [(x["name"].rsplit("/", 1)[1], _fields(x)) for x in d.get("documents", [])]
+            page = d.get("nextPageToken")
+            if not page:
+                break
+        return out[:cap]
+
 
 def from_env(env=os.environ):
     """החיבור לפי משתני הסביבה, או None כשהאתר הפרטי לא מוגדר"""

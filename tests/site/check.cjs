@@ -2,7 +2,7 @@
 // התחזית, הערים, הדיווח על גשם, החלפת שעון, צופה מחו"ל, תחזית שלא התעדכנה, וכשאין תחזית בכלל.
 //   npm i --no-save playwright && npx playwright install chromium && node tests/site/check.cjs
 const {chromium, devices} = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
-const {forecast, states, SPARE} = require('./fixture.cjs');
+const {forecast, states, SPARE, PUSH} = require('./fixture.cjs');
 const DOCS = path.join(__dirname, '..', '..', 'docs'), TYPE = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json'};
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const DATA = {};                                            // שם הבדיקה -> {status: {...}, forecast: {...}}
@@ -235,7 +235,7 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       ok('תחתית: ייתכנו טעויות', foot.includes('לא רשמי. ייתכנו טעויות, והשימוש באחריותך'), foot);
       await p.click('#about');
       const t = await seen(p, '#aboutDlg'), links = await p.$$eval('#aboutDlg a', x => x.map(a => a.href));
-      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'חוץ מדיווח על גשם, האתר לא אוסף מידע', 'דרך Google Forms, ומשמש רק לשיפור ההתראות', 'השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום', 'כתובת IP', 'בדיווח גם Google', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
+      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'חוץ מדיווח על גשם ומהרשמה להתראות, האתר לא אוסף מידע', 'גם התראה יכולה לטעות, לאחר או לא להגיע', 'בהרשמה להתראות נשמרים אצל Google כתובת ומפתחות שהדפדפן יצר בשביל ההתראות, ושעות ההשתקה שבחרת, בלי שם ובלי מיקום. כשמבטלים הם נמחקים', 'Apple, Google, Mozilla או Microsoft', 'דרך Google Forms, ומשמש רק לשיפור ההתראות', 'השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום', 'כתובת IP', 'בדיווח ובהתראות גם Google', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
       for (const x of ['https://ims.gov.il', 'https://www.oref.org.il', 'https://www.rainviewer.com', 'https://open-meteo.com', 'licenses/by/4.0', 'licenses/by-sa/4.0', 'https://openfreemap.org', 'https://openmaptiles.org', 'https://www.openstreetmap.org/copyright', 'pikud-haoref-api', 'LICENSE']) ok(`אודות: קישור ל-${x}`, links.some(l => l.includes(x)), links.join(' '));
       ok('אודות: קובץ הרישיון קיים', (await p.request.get(links.find(l => l.endsWith('.LICENSE')))).ok());
       await p.click('#aboutDlg [data-close]');
@@ -248,6 +248,95 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
       await p.evaluate(() => { location.hash = 'cities'; }); await p.waitForSelector('#cityMap .cityname');
       ok('ערים: הקרדיט של מפת הגיבוי', (await seen(p, '#citySrc')) === 'Natural Earth' && (await p.$$('#cityMap .cdot')).length === 4, await seen(p, '#citySrc'));
       await p.end('קרדיטים');
+    },
+    // הפעמון: הרשמה, השאלה על הלילה, הגדרות, ביטול. הדפדפן של הבדיקה לא מחובר לשרת התראות, ולכן ההרשמה עצמה מדומה
+    async push() {
+      const API = 'https://firestore.googleapis.com/v1/projects/rain-private/databases/(default)/documents:commit', now = Date.parse('2026-12-28T20:00:00+02:00');
+      const fake = o => {
+        const st = window.PUSH_FAKE = {asked: 0, url: null, ...JSON.parse(sessionStorage.getItem('fake') || JSON.stringify(o))}, save = () => sessionStorage.setItem('fake', JSON.stringify(st));
+        const raw = n => Uint8Array.from({length: n}, (_, i) => i + 4).buffer, sub = () => st.url && {endpoint: st.url, options: {applicationServerKey: st.key ? Uint8Array.from(st.key).buffer : null}, getKey: k => raw(k === 'auth' ? 16 : 65), unsubscribe: async () => { st.url = null; save(); return true; }};
+        window.Notification = class { static get permission() { return st.perm; } static async requestPermission() { st.asked++; st.perm = st.answer; save(); return st.perm; } };
+        PushManager.prototype.getSubscription = async () => sub();
+        PushManager.prototype.subscribe = async x => { if (!x.userVisibleOnly) throw Error('userVisibleOnly'); st.key = [...x.applicationServerKey]; st.url = 'https://web.push.apple.com/' + (st.next || 'phone-one'); save(); return sub(); };
+      };
+      const visit = async (o, name) => {
+        const p = await open('', {now, data: {status: {'public.json': states(now).quiet[0]}}, ...o.page});
+        p.sent = []; p.net = true;
+        await p.route('https://firestore.googleapis.com/**', r => { p.sent.push([r.request().url(), r.request().postDataJSON().writes[0]]); return p.net ? r.fulfill({json: {}}) : r.abort(); });
+        if (o.fake) { await p.addInitScript(fake, {perm: 'default', answer: 'granted', ...o.fake}); await p.reload(); await p.waitForSelector('#bell'); }
+        p.at = async (x, what) => ok(`${name}: ${what}`, await p.waitForFunction(y => document.getElementById('pushDlg').dataset.step === y, x).then(() => true, () => false), await p.getAttribute('#pushDlg', 'data-step'));
+        p.saved = async n => { for (let i = 0; i < 40 && p.sent.length < n; i++) { await p.clock.runFor(100); await new Promise(r => setTimeout(r, 25)); } return p.sent.length; };
+        return p;
+      };
+      const flat = w => Object.fromEntries(Object.entries(w.update.fields).map(([k, v]) => [k, Object.values(v)[0]])), sha = x => require('crypto').createHash('sha256').update(x).digest('hex');
+      await Promise.all([
+        (async () => {
+          const p = await visit({fake: {}}, 'התראות');
+          for (const h of ['forecast', 'cities']) { await p.click(`.bottom [data-tab=${h}]`); await p.waitForSelector(`#v-${h}:not([hidden])`); ok(`התראות: אין פעמון בעמוד ${h}`, !(await p.isVisible('#bell'))); }
+          await p.click('.bottom [data-tab=now]'); await p.click('#bell'); await p.at('off', 'עוד לא נרשם');
+          ok('התראות: לא שואלים ולא שולחים לפני לחיצה', !p.sent.length && await p.evaluate(() => !PUSH_FAKE.asked) && !(await p.evaluate(() => navigator.serviceWorker.getRegistration())));
+          await p.click('[data-do=on]'); await p.at('night', 'שאלה על הלילה');
+          const [[url, w]] = p.sent, f = flat(w), {p256dh, auth, ...rest} = f, id = sha('https://web.push.apple.com/phone-one');
+          ok('התראות: נרשם במקום הנכון', p.sent.length === 1 && url === API && w.update.name.endsWith('/push/' + id) && !w.updateMask && JSON.stringify(w.updateTransforms) === '[{"fieldPath":"at","setToServerValue":"REQUEST_TIME"}]', JSON.stringify(w));
+          ok('התראות: רק מה שכתוב בפרטיות', JSON.stringify(rest) === JSON.stringify({night: false, shabbat: false, days: '', from: '480', to: '1020', endpoint: 'https://web.push.apple.com/phone-one', new: true}) && p256dh.length === 87 && auth.length === 22, JSON.stringify(f));
+          ok('התראות: המפתח של הבוט', await p.evaluate(k => btoa(String.fromCharCode(...PUSH_FAKE.key)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === k, PUSH));
+          await p.click('[data-do=mute]'); await p.at('set', 'הגדרות'); await p.saved(2);
+          ok('התראות: השתקה בלילה נשמרה', p.sent.length === 2 && flat(p.sent[1][1]).night === true && flat(p.sent[1][1]).new === false && await p.isChecked('[data-k=night]'), JSON.stringify(p.sent[1]));
+          await p.check('[data-k=shabbat]'); await p.check('[data-k=hours]'); await p.click('[data-day="0"]'); await p.fill('[data-t=from]', '07:30'); await p.fill('[data-t=to]', '16:15'); for (let n = 3; n < 9 && flat(p.sent.at(-1)[1]).to !== '975'; n++) await p.saved(n);
+          const s = flat(p.sent.at(-1)[1]); ok('התראות: שבת, ימים ושעות', s.shabbat === true && s.days === '1234' && s.from === '450' && s.to === '975', JSON.stringify(s));
+          for (const w of [320, 375, 430]) {
+            await p.setViewportSize({width: w, height: 700});
+            const out = await p.evaluate(() => { const box = document.getElementById('pushDlg').getBoundingClientRect(); return [...document.querySelectorAll('#pushDlg *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < box.left - 1 || r.right > box.right + 1); }).length + ' ' + [...document.querySelectorAll('.pref')].filter(e => e.scrollHeight > e.clientHeight + 1).length; });
+            const head = await p.evaluate(() => { const [a, b, c] = ['#bell', '#tell', '#t-now'].map(s => { const n = document.querySelector(s), g = document.createRange(); g.selectNodeContents(n); return s === '#t-now' ? g.getBoundingClientRect() : n.getBoundingClientRect(); }); return [a, b].every(r => r.right <= c.left || r.left >= c.right || r.bottom <= c.top); });
+            ok(`התראות: רוחב ${w}`, out === '0 0' && head, out + ' ' + head);
+          }
+          ok('התראות: כתוב שנשמר', await p.waitForFunction(() => document.getElementById('pushMsg').textContent === 'נשמר').then(() => true, () => false));
+          await p.click('#pushDlg [data-close]'); ok('התראות: הפעמון מלא', await p.getAttribute('#bell', 'data-on') === 'true' && /פועלות/.test(await p.getAttribute('#bell', 'aria-label')));
+          p.sent.length = 0; await p.reload(); await p.click('#bell'); await p.at('set', 'נשמר אחרי טעינה');
+          ok('התראות: ההגדרות נשמרו', await p.inputValue('[data-t=from]') === '07:30' && await p.isChecked('[data-k=shabbat]') && await p.getAttribute('[data-day="0"]', 'aria-pressed') === 'false' && !p.sent.length, JSON.stringify(p.sent));
+          p.net = false; await p.uncheck('[data-k=shabbat]'); await p.saved(1);
+          ok('התראות: אין חיבור', await p.waitForFunction(() => document.getElementById('pushMsg').textContent.startsWith('לא נשמר')).then(() => true, () => false));
+          p.net = true; p.sent.length = 0; await p.reload(); await p.waitForSelector('#bell'); await p.saved(1);
+          ok('התראות: מה שלא נשמר נשלח בפתיחה הבאה', p.sent.length === 1 && flat(p.sent[0][1]).shabbat === false, JSON.stringify(p.sent));
+          await p.evaluate(() => { PUSH_FAKE.url = 'https://web.push.apple.com/phone-two'; sessionStorage.setItem('fake', JSON.stringify(PUSH_FAKE)); });
+          p.sent.length = 0; await p.reload(); await p.waitForSelector('#bell'); await p.saved(2);
+          ok('התראות: הכתובת התחלפה, והישנה נמחקה', p.sent[0][1].update.name.endsWith(sha('https://web.push.apple.com/phone-two')) && p.sent[1][1].delete.endsWith(id), JSON.stringify(p.sent));
+          p.sent.length = 0; await p.click('#bell'); await p.click('[data-do=off]'); await p.at('off', 'בוטל');
+          ok('התראות: הרישום נמחק', p.sent.length === 1 && p.sent[0][1].delete.endsWith('/push/' + sha('https://web.push.apple.com/phone-two')) && await p.evaluate(() => PUSH_FAKE.url === null && localStorage.getItem('push') === 'null'), JSON.stringify(p.sent));
+          await p.click('#pushDlg [data-close]');
+          const x = states(now + 5 * 60000).quiet[0]; delete x.push; p.data.status['public.json'] = x; await p.clock.setSystemTime(now + 5 * 60000); await p.clock.runFor(60000);
+          ok('התראות: הבוט כיבה, והפעמון נעלם', await p.waitForSelector('#bell', {state: 'hidden'}).then(() => true, () => false));
+          await p.end('התראות');
+        })(),
+        (async () => {
+          const p = await visit({fake: {answer: 'denied'}, page: {phone: false}}, 'סירוב');
+          await p.click('#bell'); await p.click('[data-do=on]'); await p.at('blocked', 'מסביר איך לאשר'); ok('סירוב: לא נשלח כלום', !p.sent.length);
+          await p.end('סירוב');
+          const q = await visit({fake: {}, page: {phone: false}}, 'אין חיבור'); q.net = false;
+          await q.click('#bell'); await q.click('[data-do=on]'); await q.at('off', 'אפשר לנסות שוב'); ok('אין חיבור: לא מסומן כפעיל', (await seen(q, '#pushMsg')).startsWith('ההרשמה לא הצליחה') && await q.getAttribute('#bell', 'data-on') === 'false');
+          await q.end('אין חיבור');
+        })(),
+        (async () => {                                       // אייפון בספארי, לפני שהוסיפו למסך הבית: אין שם התראות בכלל
+          const p = await visit({}, 'אייפון');
+          await p.addInitScript(() => { delete window.PushManager; delete window.Notification; }); await p.reload(); await p.click('#bell'); await p.at('install', 'הסבר על מסך הבית');
+          ok('אייפון: השלבים', /שיתוף.*הוספה למסך הבית.*לוחצים שוב על הפעמון/.test(await seen(p, '#pushBox')), await seen(p, '#pushBox'));
+          await p.end('אייפון');
+        })(),
+        (async () => {                                       // מה שרץ בטלפון כשהאתר סגור: ההתראה עצמה, כמו שהבוט בונה אותה
+          const full = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {channel: 'chromium'});      // הדפדפן המלא: בגרסה הקלה אין התראות
+          const c = await full.newContext(), p = await c.newPage(), cdp = await c.newCDPSession(p);
+          await c.grantPermissions(['notifications'], {origin: base.slice(0, -1)});
+          await p.route(u => !u.href.startsWith(base), r => r.abort());
+          const reg = new Promise(done => cdp.on('ServiceWorker.workerRegistrationUpdated', e => e.registrations[0] && done(e.registrations[0].registrationId)));
+          await cdp.send('ServiceWorker.enable'); await p.goto(base);
+          await p.evaluate(() => navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready));
+          const data = JSON.stringify({web_push: 8030, notification: {title: 'גשם בעוד כ-25 דקות', body: 'בגבעת שמואל, בסביבות 20:51', navigate: 'https://rain-alert.github.io/weather-bot/#now', lang: 'he', dir: 'rtl', tag: 'rain'}});
+          const got = async (d, n) => { await cdp.send('ServiceWorker.deliverPushMessage', {origin: base.slice(0, -1), registrationId: await reg, data: d}); for (let i = 0; i < 40; i++) { const x = await p.evaluate(() => navigator.serviceWorker.ready.then(r => r.getNotifications()).then(l => l.map(n => [n.title, n.body, n.tag, n.dir]))); if (JSON.stringify(x).includes(n)) return x; await p.waitForTimeout(50); } return null; };
+          ok('התראה: מוצגת כמו שנשלחה', JSON.stringify(await got(data, '20:51')) === JSON.stringify([['גשם בעוד כ-25 דקות', 'בגבעת שמואל, בסביבות 20:51', 'rain', 'rtl']]));
+          const next = await got(data.replace('20:51', '21:10'), '21:10'); ok('התראה: חדשה מחליפה ישנה', next && next.length === 1, JSON.stringify(next));
+          await full.close();
+        })()
+      ]);
     },
     // הכפתור "דיווח": רק כשהבוט קורא את הדיווחים. קודם שואלים, נשלח רק מה שכתוב ב"פרטיות", ואז חסימה ל-15 דקות
     async report() {

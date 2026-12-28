@@ -13,6 +13,7 @@ import requests
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 from private_bundle import bundle  # noqa: E402
+from rainbot import push  # noqa: E402
 from rainbot.private_store import Store  # noqa: E402
 
 RULES = os.path.join(HERE, "..", "private", "firestore.rules")
@@ -49,6 +50,13 @@ def owner_uid(s):
         return None
     s.commit([s.write("config/owner", {"uid": google[0]["localId"]})])
     return google[0]["localId"]
+
+
+def push_key(s):
+    """המפתח שחותם על ההתראות לטלפונים. נוצר פעם אחת בלבד: מפתח חדש היה מבטל את כל הרישומים"""
+    if not s.get("config/push"):
+        s.commit([{**s.write("config/push", push.new_key()), "currentDocument": {"exists": False}}])
+    say(bool((s.get("config/push") or {}).get("public")), "מפתח ההתראות לטלפונים מוכן")
 
 
 def rules_text(uid):
@@ -160,6 +168,7 @@ def main():
     try:
         uid = owner_uid(s)
         deploy_rules(s, uid)
+        push_key(s)
         s.commit([s.write(probe, {"x": 1})])
         say(s.get(probe) == {"x": 1}, "הבוט כותב וקורא")
         api = "https://firestore.googleapis.com/v1/" + s.root
@@ -167,8 +176,12 @@ def main():
         b = requests.post(f"{api}:commit", json={"writes": [s.write(probe, {"x": 2})]}, timeout=15)
         c = requests.get(f"{api}/messages", timeout=15)
         d = requests.post(f"{api}/reports", json={"fields": {"kind": {"stringValue": "rain"}}}, timeout=15)
-        say({x.status_code for x in (a, b, c, d)} == {403},
-            f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code}, דיווח {d.status_code} (צריך 403)")
+        e = requests.get(f"{api}/push", timeout=15)
+        f = requests.post(f"{api}/push", json={"fields": {"endpoint": {"stringValue": "https://example.com/x"}}}, timeout=15)
+        g = requests.get(f"{api}/config/push", timeout=15)
+        say({x.status_code for x in (a, b, c, d, e, f, g)} == {403},
+            f"בלי כניסה: קריאה {a.status_code}, כתיבה {b.status_code}, רשימה {c.status_code}, דיווח {d.status_code}, "
+            f"רשימת הטלפונים {e.status_code}, רישום לא תקין {f.status_code}, המפתח {g.status_code} (צריך 403)")
         s.commit([s.drop(probe)])
         check_access(s, uid)
         upload_seeds(s)
