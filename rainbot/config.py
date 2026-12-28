@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-VERSION = "5.5-beta"
+VERSION = "5.6-beta"
 TZ = ZoneInfo("Asia/Jerusalem")
 
 # ------------------------------------------------------------------ סביבה
@@ -305,6 +305,11 @@ USER_MATCH_MIN = 30          # דיווח שלך עד 30 דקות מהתחלת �
 USER_CONTINUE_MIN = 20       # 30.11: "גשם" שני עד 20 דקות אחרי הקודם = אותו גשם. אחרי זה רק אם המכ"ם
                              # ראה גשם מעל הבית ב-15 הדקות שלפני (אחרת הייתה הפוגה, וזה גשם חדש)
 USER_SAME_EVENT_MIN = 90     # 29.11: "גשם" שני עד 90 דקות אחרי הקודם (בלי "יבש" ביניהם) = אותו גשם, לא התחלה חדשה
+
+# 5.6: דיווח מהאתר האישי, על עכשיו או על שעה שעברה (site_reports.py, reports.timed_report)
+REPORT_LIVE_MAX_MIN = 120    # כמו בטלגרם. דיווח על שעה ישנה יותר נכנס למדד הרשמי ולזיכרון, ולא לתיקון של זמני ההגעה
+REPORT_RADAR_LATE_MIN = 15   # שעה שנתת מזיזה התחלה שהמכ"ם ראה עד 15 דקות קדימה, כמו במדד הרשמי (scorecard.onsets)
+REPORT_MAX_AGE_H = 45        # המדד הרשמי בודק יומיים אחורה, ו-3 השעות הראשונות שלהם הן רק חימום
 
 # 30.11: דיווחי משפחה (family.py, docs/report.html). שני הסודות ב-GitHub; בלעדיהם כבוי
 FAMILY_CSV_URL = os.environ.get("FAMILY_CSV_URL")   # גיליון התשובות של טופס Google כ-CSV

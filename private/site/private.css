@@ -134,7 +134,7 @@ table.acc td{padding:8px;border-bottom:1px solid var(--line)}
   #v-messages:not([hidden]){height:calc(100dvh - 128px - env(safe-area-inset-bottom));margin:-18px}
   .tgbar{margin:0;border-radius:0;border-width:0 0 1px;box-shadow:none;padding:9px 12px;width:100%;max-width:none}
   .chat{border-radius:0;border:0;max-width:none}
-  .chat-head,.chat-foot{display:none}
+  .chat-head,.chat-foot span{display:none}
   #mfind{display:grid}
   .find{display:none}.find.open{display:flex}
   .priv{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
@@ -165,8 +165,30 @@ table.acc td{padding:8px;border-bottom:1px solid var(--line)}
 .msg dt{color:var(--mute)}.msg dd{margin:0;font-weight:600}
 .newline{display:flex;align-items:center;gap:10px;color:var(--bad);font-size:.78rem;font-weight:700;margin:8px 0}
 .newline::before,.newline::after{content:"";flex:1;height:1px;background:currentColor;opacity:.5}
-.jump{position:absolute;inset-block-end:58px;inset-inline-start:16px;border:0;border-radius:999px;background:var(--accent);color:var(--card);padding:9px 15px;font-size:.85rem;font-weight:600;cursor:pointer;box-shadow:var(--shadow);z-index:3}
+.jump{position:absolute;inset-block-end:72px;inset-inline-start:16px;border:0;border-radius:999px;background:var(--accent);color:var(--card);padding:9px 15px;font-size:.85rem;font-weight:600;cursor:pointer;box-shadow:var(--shadow);z-index:3}
 .morebtn{align-self:center;cursor:pointer;margin-bottom:6px;min-height:34px}
+.chat-foot .btn{flex:none;min-height:44px;font-size:.95rem}
+@media (max-width:859px){.chat-foot{padding:8px 12px}.chat-foot .btn{flex:1}}
+/* הדיווחים מהאתר: מה הבוט ענה, וביטול */
+.msg .got{display:block;margin-top:3px;font-size:.8rem;color:var(--mute)}
+.msg .end{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:2px}
+.msg .end time{margin:0}
+.msg .end button{border:0;background:none;padding:6px 0;margin-inline-end:auto;color:var(--accent);font-size:.82rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.msg.off{opacity:.65;text-decoration:line-through}.msg.off small,.msg.off time,.msg.off .who{text-decoration:none}
+.rep{width:min(94vw,420px);padding:22px 20px 18px}
+.rep h2{justify-content:center;margin:0 0 16px;font-size:1.25rem}
+.when{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.when input{position:absolute;opacity:0;pointer-events:none}
+.when span{display:grid;place-items:center;height:100%;min-height:64px;padding:8px 4px;border-radius:14px;border:2px solid var(--line);background:var(--card2);font-weight:600;line-height:1.3;cursor:pointer}
+.when :checked+span{border-color:var(--accent);background:var(--accent);color:var(--card)}
+.when :focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.rep p{margin:14px 0 0}
+.rep [data-on] label{display:block;margin-bottom:6px;font-size:.88rem;color:var(--mute)}
+.rep select,.rep input[type=time]{width:100%;min-height:50px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font:600 1.1rem Rubik,sans-serif;text-align:center;text-align-last:center}
+.rep .sum{min-height:1.5em;font-weight:600}
+.rep .err{color:var(--bad);font-weight:600}.rep .err:empty{display:none}
+.rep .act{display:flex;gap:8px}.rep .act .btn{min-height:50px;font-size:1.02rem}.rep .act .btn:first-child{flex:1}
+.hero .btn{position:relative;margin-top:16px;min-height:44px}
 dialog{border:0;border-radius:18px;padding:12px;background:var(--card);color:var(--ink);max-width:min(96vw,980px)}
 dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog img{display:block;max-width:100%;max-height:80vh;border-radius:12px;margin:0 auto 10px}

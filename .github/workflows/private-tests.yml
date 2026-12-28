@@ -7,6 +7,8 @@ on:
       - 'private/**'
       - 'rainbot/mirror.py'
       - 'rainbot/private_store.py'
+      - 'rainbot/site_reports.py'
+      - 'rainbot/reports.py'
       - 'rainbot/storage.py'
       - 'scripts/private_*.py'
       - '.github/workflows/private-tests.yml'

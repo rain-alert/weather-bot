@@ -49,7 +49,7 @@ export function state(D) {
   const cur = ORDER.indexOf(step), last = D.rows[D.rows.length - 1];
   let h = `<div class="grid now-grid"><div class="grid"><section class="card hero" data-s="${step || 'stale'}"><p class="state">${esc(title)}</p><p class="stsub">${esc(sub)}</p>` +
     (cur >= 0 ? `<ol class="steps">${['שקט', 'בדרך', 'קרוב', 'עכשיו'].map((x, i) => `<li class="${i === cur ? 'on' : cur > 0 && i > 0 && i < cur ? 'past' : ''}"${i === cur ? ' aria-current="step"' : ''}>${x}</li>`).join('')}</ol>` : '') +
-    `<dl class="facts">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl><p class="meta">נבדק ב-${bdi(at(s.updated))} (${ago(age)})${s.radar ? ` · המכ״ם נמדד ב-${bdi(at(s.radar))}` : ''}${last && !s.stage ? ` · ${esc(holdText(last.hold))}` : ''}</p></section>`;
+    `<dl class="facts">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${bdi(v)}</dd></div>`).join('')}</dl><p class="meta">נבדק ב-${bdi(at(s.updated))} (${ago(age)})${s.radar ? ` · המכ״ם נמדד ב-${bdi(at(s.radar))}` : ''}${last && !s.stage ? ` · ${esc(holdText(last.hold))}` : ''}</p><button class="btn ghost" type="button" data-report>☔ יורד אצלך? לדווח</button></section>`;
   h += `<section class="card"><h2>כמה קרוב הגשם <span class="sub">שעתיים אחרונות</span></h2>${trend(s.trend || [])}</section></div><div class="grid">`;
   h += `<section class="card"><h2>מקורות המידע</h2><ul class="slist">${sources(s, D.engine)}</ul></section>`;
   h += `<section class="card info"><h2>שלבי ההתראה</h2><dl>

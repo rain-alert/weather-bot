@@ -262,6 +262,14 @@ def _alerts_for(lr, onset, alert_times, skip=()):
             and (floor is None or t > floor) and t.isoformat(timespec="seconds") not in skip]
 
 
+def _errors(samples):
+    """כמה טעו החיזויים של אירוע אחד"""
+    errs = [s["err"] for s in samples if 10 <= s["pred"] <= 60]
+    return {"n": len(samples), "err_med": round(statistics.median(errs), 1) if errs else None,
+            "abs_err_med": round(statistics.median([abs(e) for e in errs]), 1) if errs else None,
+            "inside": round(float(np.mean([s["inside"] for s in samples])), 2) if samples else None}
+
+
 def _evaluate(lr, onset, alert_times, skip=(), rep=False):
     samples = []
     matched = []
@@ -274,6 +282,7 @@ def _evaluate(lr, onset, alert_times, skip=(), rep=False):
             continue        # כנראה חיזוי של מערכת אחרת
         obs = (onset - made).total_seconds() / 60.0
         samples.append({"m": x["m"], "src": x["src"], "obs": round(obs, 1), "pred": x["lead"], "raw": x["raw"],
+                        "lo": x["lo"], "hi": x["hi"],
                         "err": round(obs - x["lead"], 1), "inside": x["lo"] - 3 <= obs <= x["hi"] + 3,
                         "alert": x.get("alert"), **({"unc": True} if x.get("unc") else {}),
                         **({"meth": x["meth"]} if x.get("meth") else {}),
@@ -289,11 +298,7 @@ def _evaluate(lr, onset, alert_times, skip=(), rep=False):
     before = params({"learn": lr})
     _refit(lr, onset=onset)
     after = params({"learn": lr})
-    errs = [s["err"] for s in samples if 10 <= s["pred"] <= 60]
-    ev = {"onset": onset.isoformat(timespec="minutes"), "n": len(samples),
-          "err_med": round(statistics.median(errs), 1) if errs else None,
-          "abs_err_med": round(statistics.median([abs(e) for e in errs]), 1) if errs else None,
-          "inside": round(float(np.mean([s["inside"] for s in samples])), 2) if samples else None,
+    ev = {"onset": onset.isoformat(timespec="minutes"), **_errors(samples),
           "alert_lead": lead_alert,
           "scale": [round(before["system"]["eta_scale"], 3), round(after["system"]["eta_scale"], 3)],
           "spread": [round(before["system"]["spread"], 3), round(after["system"]["spread"], 3)]}

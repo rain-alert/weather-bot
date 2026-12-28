@@ -55,6 +55,10 @@ def decode(v):
     return x
 
 
+def _fields(doc):
+    return {k: decode(v) for k, v in doc.get("fields", {}).items()}
+
+
 class Store:
     """חיבור אחד לריצה. emulator = כתובת של אמולטור מקומי (לבדיקות), ואז אין צורך במפתח"""
 
@@ -122,7 +126,15 @@ class Store:
         if r.status_code == 404:
             return None
         r.raise_for_status()
-        return {k: decode(v) for k, v in r.json().get("fields", {}).items()}
+        return _fields(r.json())
+
+    def find(self, collection, field, value, limit=30):
+        """המסמכים שהשדה הזה בהם שווה לערך: [(מזהה, מסמך)]"""
+        query = {"from": [{"collectionId": collection}], "limit": limit,
+                 "where": {"fieldFilter": {"field": {"fieldPath": field}, "op": "EQUAL", "value": encode(value)}}}
+        r = self.call("POST", f"{self.base}/{self.root}:runQuery", json={"structuredQuery": query})
+        r.raise_for_status()
+        return [(x["document"]["name"].rsplit("/", 1)[1], _fields(x["document"])) for x in r.json() if x.get("document")]
 
 
 def from_env(env=os.environ):

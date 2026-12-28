@@ -12,7 +12,7 @@ import numpy as np
 import requests
 
 from . import (alerts, brain, confidence, family, feedback, forecast, ims, ims_radar, learn, live, memory, messages, mirror,
-               radar_pics, season, shadow, sources, stability, storage, telegram, thresholds, timing, wave)
+               radar_pics, season, shadow, site_reports, sources, stability, storage, telegram, thresholds, timing, wave)
 from .analysis import analyze
 from .config import (BACKUP_MIN_NC_P, AGE_AWARE_STAGE, HISTORY_FILE, IMS_RADAR_ENABLED, LOG_ROWS, MAX_FRAME_AGE_MIN, OUT_DIR, RADAR_PRIMARY, RESUME_NEARBY,
                      STALE_ALERT_MIN, STATUS_PUBLISH, STORM_HOLD_MIN, STORM_MIN_RUN_GAP_S,
@@ -140,7 +140,7 @@ def run(dry_run=False, png=None, save_frames=None):
                    "last": state.get("last_radar")}
         log_row(summary, dry_run)
         if not dry_run:
-            storage.save_state(state)
+            save(state)
             storage.append_history(summary)
         return 0
     res = analyze_frame(state, d, dry_run)
@@ -178,8 +178,9 @@ def log_row(row, full):
 
 
 def read_reports(state, now):
-    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ולחיצות המשפחה (30.11), בלי קודים"""
+    """הדיווחים שלך מטלגרם ("גשם" / "יבש", 3.2) ומהאתר האישי (5.6), ולחיצות המשפחה (30.11), בלי קודים"""
     alert_times = lambda: [storage.parse_ts(a.get("t")) for a in state.get("alerts", [])]
+    site = mirror.safe("reports")          # ברקע, בזמן שטלגרם והמשפחה נקראים
     fb = feedback.poll(state, now, alert_times())
     fam = family.poll(state, now, alert_times())
     if fam:
@@ -189,7 +190,19 @@ def read_reports(state, now):
         thresholds.drop_rainy_negatives(state)
         if any(x[1] in ("onset", "radar_already") for x in fb):
             wave.reported(state, now)
+    mine = site_reports.poll(state, now, alert_times(), site() if site else ())
+    if mine:
+        thresholds.drop_rainy_negatives(state)
+        fb = (fb or []) + [("site", x) for x in mine]
     return fb
+
+
+def save(state):
+    """שומר את המצב, ורק אז מסמן באתר האישי שהדיווחים ממנו טופלו"""
+    answers = state.pop("_answers", None)
+    storage.save_state(state)
+    if answers:
+        mirror.safe("answer", answers)
 
 
 def collect(state, now, dry_run=False):
@@ -223,7 +236,7 @@ def no_radar(state, now, d, out, health, dry_run):
                "fc_prob": (d["fsum"] or {}).get("prob"), "ims_mm": (d["gauge"] or {}).get("mm"), "extra": out.sent}
     log_row(summary, dry_run)
     if not dry_run:
-        storage.save_state(state)
+        save(state)
         storage.append_history(summary)
         to_private(state, storage.write_status(None, {}, state, storage.parse_ts(state.get("last_radar")), now,
                                                sources_status(False, None, d["fsum"], d["gauge"], d.get("gauges"))), now)
@@ -464,7 +477,7 @@ def publish(state, res, d, now, act, summary):
     season.update(state, now, rows)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
     for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
         telegram.send_telegram(messages.learned_message(what, kind))
-    storage.save_state(state)
+    save(state)
     to_private(state, storage.write_status(res, summary, state, radar_time, now,
                                            sources_status(True, d["age"], d["fsum"], d["gauge"], d.get("gauges")),
                                            alerts.qualifies(res)), now)

@@ -12,11 +12,12 @@ export const dayName = d => {
   const k = dayKey(d);
   return k === dayKey(new Date()) ? 'היום' : k === dayKey(new Date(Date.now() - 864e5)) ? 'אתמול' : F.day.format(d);
 };
-// חצות בישראל של התאריך הזה, גם בשעון קיץ
-export const dayStart = key => {
-  for (const off of ['+02:00', '+03:00']) { const d = new Date(`${key}T00:00:00${off}`); if (dayKey(d) === key && hm(d) === '00:00') return d; }
-  return new Date(`${key}T00:00:00+02:00`);
+// השעה הזאת בישראל בתאריך הזה, גם בשעון קיץ
+export const atTime = (key, time) => {
+  for (const off of ['+02:00', '+03:00']) { const d = new Date(`${key}T${time}:00${off}`); if (dayKey(d) === key && hm(d) === time) return d; }
+  return new Date(`${key}T${time}:00+02:00`);
 };
+export const dayStart = key => atTime(key, '00:00');
 export const ago = m => m < 1 ? 'עכשיו' : m === 1 ? 'לפני דקה' : m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : `לפני ${Math.round(m / 1440)} ימים`;
 export const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
