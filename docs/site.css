@@ -364,6 +364,7 @@ body[data-s=now] .state{font-size:2.2rem;line-height:1.1;padding-block:8px}
 }
 
 footer{padding:26px 20px calc(96px + env(safe-area-inset-bottom));text-align:center;font-size:.8rem;line-height:1.7;color:var(--dim)}
+footer p{text-wrap:balance}
 footer button{border:0;background:none;padding:6px 8px;margin:-6px -2px;text-decoration:underline;text-underline-offset:.18em}
 
 @media (hover:hover){

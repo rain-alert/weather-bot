@@ -223,11 +223,11 @@ const seen = (p, s) => p.innerText(s).then(t => t.replace(/\s+/g, ' ').trim()); 
     // מה שהרישיונות דורשים, וההבהרה שתחזית יכולה לטעות. הפירוט: notes/ARCHITECTURE.md, "מה חייב להישאר כתוב"
     async credits() {
       const p = await open(''), foot = await seen(p, 'footer');
-      ok('תחתית: המקורות, והשירות אינו אחראי ואינו צד לפרסום', /השירות המטאורולוגי הישראלי \(אינו אחראי למידע ואינו צד לפרסומו\).*Open-Meteo/.test(foot), foot);
-      ok('תחתית: ייתכנו טעויות', foot.includes('לא רשמי. ייתכנו טעויות, והשימוש באחריותך'), foot);
+      ok('תחתית: המקורות, והשירות אינו אחראי ואינו צד לפרסום', /השירות המטאורולוגי \(אינו אחראי למידע ואינו צד לפרסומו\).*Open-Meteo/.test(foot), foot);
+      ok('תחתית: השם, הגרסה והקישור לתנאים', /^\s*G Weather [\d.]+ · אודות ותנאי שימוש/.test(foot), foot);
       await p.click('#about');
       const t = await seen(p, '#aboutDlg'), links = await p.$$eval('#aboutDlg a', x => x.map(a => a.href));
-      for (const x of ['ולא שירות רשמי', 'השימוש באחריותך בלבד', 'חוץ מדיווח על גשם ומהרשמה להתראות, האתר לא אוסף מידע', 'גם התראה יכולה לטעות, לאחר או לא להגיע', 'בהרשמה להתראות נשמרים אצל Google כתובת ומפתחות שהדפדפן יצר בשביל ההתראות, ושעות ההשתקה שבחרת, בלי שם ובלי מיקום. כשמבטלים הם נמחקים', 'Apple, Google, Mozilla או Microsoft', 'דרך Google Forms, ומשמש רק לשיפור ההתראות', 'השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום', 'כתובת IP', 'בדיווח ובהתראות גם Google', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
+      for (const x of ['אתר פרטי, ולא שירות רשמי', 'עלול להיות שגוי, חסר או מאוחר', 'השימוש באחריותך בלבד', 'חוץ מדיווח על גשם ומהרשמה להתראות, האתר לא אוסף מידע', 'גם התראה יכולה לטעות, לאחר או לא להגיע', 'בהרשמה להתראות נשמרים אצל Google כתובת ומפתחות שהדפדפן יצר בשביל ההתראות, ושעות ההשתקה שבחרת, בלי שם ובלי מיקום. כשמבטלים הם נמחקים', 'Apple, Google, Mozilla או Microsoft', 'דרך Google Forms, ומשמש רק לשיפור ההתראות', 'השעה ומזהה אקראי שנשמר בדפדפן, בלי שם ובלי מיקום', 'כתובת IP', 'בדיווח ובהתראות גם Google', 'השירות אינו אחראי למידע או לשימוש בו, ואינו צד לפרסומו', 'ECMWF, DWD, NOAA, Météo-France, ECCC, CMA', 'Met Office, © Crown copyright', 'ברישיון CC BY-SA 4.0']) ok(`אודות: ${x}`, t.includes(x), t);
       for (const x of ['https://ims.gov.il', 'https://www.oref.org.il', 'https://www.rainviewer.com', 'https://open-meteo.com', 'licenses/by/4.0', 'licenses/by-sa/4.0', 'https://openfreemap.org', 'https://openmaptiles.org', 'https://www.openstreetmap.org/copyright', 'pikud-haoref-api', 'LICENSE']) ok(`אודות: קישור ל-${x}`, links.some(l => l.includes(x)), links.join(' '));
       ok('אודות: קובץ הרישיון קיים', (await p.request.get(links.find(l => l.endsWith('.LICENSE')))).ok());
       await p.click('#aboutDlg [data-close]');
