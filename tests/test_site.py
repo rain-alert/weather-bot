@@ -50,11 +50,11 @@ class PublicSite(unittest.TestCase):
             self.assertLessEqual(paths(s), PublicFileTests.ALLOWED)
 
     def test_one_version(self):
-        """1.0: מספר אחד לבוט ולאתר. הוא כתוב ב"אודות", ואותו מספר מרענן את הקבצים שהדפדפן שמר"""
+        """1.0: מספר אחד לבוט ולאתר. הוא כתוב בתחתית כל עמוד, ואותו מספר מרענן את הקבצים שהדפדפן שמר"""
         from rainbot.config import VERSION
         page = read("index.html")
         self.assertEqual(set(re.findall(r"\?v=([\w.]+)", page)), {VERSION})
-        self.assertIn(f">G Weather {VERSION}</bdi></dd>", page)
+        self.assertIn(f"<footer>\n  <p><bdi lang=\"en\">G Weather {VERSION}</bdi>", page)
 
     def test_one_name(self):
         """השם כתוב בחמישה מקומות: הכותרת, ראש העמוד, מסך הבית (אייפון ואנדרואיד), כותרת הלשונית והתראה בלי כותרת"""
