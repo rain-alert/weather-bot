@@ -49,6 +49,23 @@ class PublicSite(unittest.TestCase):
         for s in states:
             self.assertLessEqual(paths(s), PublicFileTests.ALLOWED)
 
+    def test_one_version(self):
+        """1.0: מספר אחד לבוט ולאתר. הוא כתוב ב"אודות", ואותו מספר מרענן את הקבצים שהדפדפן שמר"""
+        from rainbot.config import VERSION
+        page = read("index.html")
+        self.assertEqual(set(re.findall(r"\?v=([\w.]+)", page)), {VERSION})
+        self.assertIn(f">G Weather {VERSION}</bdi></dd>", page)
+
+    def test_one_name(self):
+        """השם כתוב בחמישה מקומות: הכותרת, ראש העמוד, מסך הבית (אייפון ואנדרואיד), כותרת הלשונית והתראה בלי כותרת"""
+        page, manifest = read("index.html"), json.loads(read("manifest.webmanifest"))
+        self.assertEqual({manifest["name"], manifest["short_name"]}, {"G Weather"})
+        self.assertEqual(manifest["start_url"], "./index.html")     # הזהות של האתר המותקן בטלפון. שינוי = אפליקציה חדשה
+        for text in ("<title>G Weather</title>", 'web-app-title" content="G Weather"', ">G Weather</span>"):
+            self.assertIn(text, page)
+        self.assertIn("const SITE = 'G Weather'", read("app.js"))
+        self.assertIn("|| 'G Weather'", read("sw.js"))
+
     def test_every_file_exists(self):
         """כל קובץ שהדף, העיצוב או הקוד מבקשים באמת נמצא"""
         page, css, scene, wx = read("index.html"), read("site.css"), read("scene.js"), read("forecast.js")

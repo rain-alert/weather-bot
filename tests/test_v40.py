@@ -35,7 +35,7 @@ def diag(age, at, ft=1796600000, err=None):
 
 class VersionTests(unittest.TestCase):
     def test_version(self):
-        self.assertRegex(VERSION, r"^\d+\.\d+(\.\d+)?-beta$")
+        self.assertRegex(VERSION, r"^\d+\.\d+(\.\d+)?$")
 
 
 class SourceRoleTests(unittest.TestCase):

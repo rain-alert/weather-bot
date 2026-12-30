@@ -8,7 +8,7 @@ self.addEventListener('push', e => {
   if (!e.data && e.notification) return;                   // אייפון חדש: הטלפון מציג את ההתראה בעצמו
   let n = {};
   try { n = e.data.json().notification || {}; } catch (x) { /* חייבים להציג משהו, אחרת הטלפון מבטל את ההרשאה */ }
-  e.waitUntil(self.registration.showNotification(n.title || 'גשם בגבעת שמואל', {
+  e.waitUntil(self.registration.showNotification(n.title || 'G Weather', {
     body: n.body || '', lang: 'he', dir: 'rtl', tag: n.tag || 'rain', renotify: true,        // התראה חדשה מחליפה את הקודמת
     icon: 'icons/icon-192.png', badge: 'icons/badge-96.png'
   }));
