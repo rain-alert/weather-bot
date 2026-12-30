@@ -48,7 +48,7 @@ document.querySelectorAll('[data-nav]').forEach(n => {
   n.innerHTML = TABS.map(([k, label, ic]) => `<a href="#${k}" data-tab="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg><span>${label}</span></a>`).join('');
 });
 let TAB = 'now', STATE_TITLE = '';
-const SITE = 'גשם בגבעת שמואל', TITLES = {forecast: 'תחזית לשבוע', ask: 'ירד גשם?', settings: 'הגדרות'};
+const SITE = 'G Weather', TITLES = {forecast: 'תחזית לשבוע', ask: 'ירד גשם?', settings: 'הגדרות'};
 const setTitle = () => { document.title = `${TAB === 'now' ? STATE_TITLE : TITLES[TAB]}${TAB === 'now' && !STATE_TITLE ? '' : ' · '}${SITE}`; };
 let S = null;                          // הקובץ האחרון של הבוט
 const SHOW = {};                       // מה כל לשונית מציירת כשנכנסים אליה

@@ -157,7 +157,7 @@ function liveLine() {
   document.querySelector('.live').dataset.on = D.online && !stale;
   $('liveTxt').textContent = !D.online ? 'מתחבר…' : stale ? `הבוט לא מעודכן · ${age == null ? '' : ago(age)}` : 'בזמן אמת';
   $('liveTxt').title = s ? `הבדיקה האחרונה של הבוט: ${hm(new Date(s.updated))}` : '';
-  if (s) $('ver').innerHTML = `בוט התראות גשם · גרסה ${bdi(s.version || '-')} · <a href="${esc(PUBLIC_SITE)}">האתר הציבורי</a>`;
+  if (s) $('ver').innerHTML = `<bdi lang="en">G Weather</bdi> · גרסה ${bdi(s.version || '-')} · <a href="${esc(PUBLIC_SITE)}">האתר הציבורי</a>`;
 }
 setInterval(liveLine, 20000);
 
@@ -272,7 +272,7 @@ const Messages = {
   changed(fresh) {
     const away = TAB !== 'messages' || document.hidden;
     if (fresh) { this.unseen += fresh; if (!away && this.bottom()) this.unseen = 0; }
-    document.title = this.unseen ? `(${this.unseen}) הודעות חדשות · בוט הגשם` : 'בוט הגשם · האתר האישי';
+    document.title = this.unseen ? `(${this.unseen}) הודעות חדשות · G Weather` : 'G Weather · האתר האישי';
     document.querySelectorAll('[data-tab=messages] .cnt').forEach(x => { x.hidden = !this.unseen || TAB === 'messages'; x.textContent = this.unseen; });
     if (TAB === 'messages') this.draw();
   },
