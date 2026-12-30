@@ -43,7 +43,7 @@ def live_state(t, arr, stage="imminent", **kw):
 
 class VersionTest(unittest.TestCase):
     def test_version(self):
-        self.assertRegex(VERSION, r"^\d+\.\d+(\.\d+)?-beta$")
+        self.assertRegex(VERSION, r"^\d+\.\d+(\.\d+)?$")
 
 
 class HeaderTests(unittest.TestCase):

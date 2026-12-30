@@ -49,6 +49,13 @@ class PublicSite(unittest.TestCase):
         for s in states:
             self.assertLessEqual(paths(s), PublicFileTests.ALLOWED)
 
+    def test_one_version(self):
+        """1.0: מספר אחד לבוט ולאתר. הוא כתוב ב"אודות", ואותו מספר מרענן את הקבצים שהדפדפן שמר"""
+        from rainbot.config import VERSION
+        page = read("index.html")
+        self.assertEqual(set(re.findall(r"\?v=([\w.]+)", page)), {VERSION})
+        self.assertIn(f"<dt>גרסה</dt><dd>{VERSION}</dd>", page)
+
     def test_every_file_exists(self):
         """כל קובץ שהדף, העיצוב או הקוד מבקשים באמת נמצא"""
         page, css, scene, wx = read("index.html"), read("site.css"), read("scene.js"), read("forecast.js")
