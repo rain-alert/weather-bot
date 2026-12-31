@@ -31,7 +31,7 @@ def read_rows(now, state=None):
         with open(config.HISTORY_FILE) as f:
             for line in f:
                 r = json.loads(line)
-                if (r.get("t") or "") >= first:
+                if r.get("t") and r["t"] >= first:
                     rows.append(r)
     except (OSError, ValueError, TypeError):
         pass
