@@ -199,15 +199,17 @@ def summarize(cards, n_alerts=0, false=(), rep=(), cancels=0, wrong=(), n_msgs=0
 
 
 def score(rows, reports, start=None, end=None, msgs=None):
-    """המדד המלא בין start ל-end. msgs: הודעות מהרצה חוזרת, במקום אלה שבשורות"""
+    """המדד המלא בין start ל-end. msgs: הודעות מהרצה חוזרת, במקום אלה שבשורות.
+    גל שהתחיל מיד אחרי start מקבל גם את ההתראות שיצאו לפני start: בלעדיהן הוא נראה כמו גשם בלי התראה"""
     ser = series(rows)
     rain, dry = reports_of(reports)
     tz = _ts(rows[-1]["t"]).tzinfo if rows else None
     inside = lambda t: (start is None or t >= start) and (end is None or t <= end)
-    ons = [o for o in onsets(ser, rain, dry, tz) if inside(o["t"])]
-    msgs = [m for m in (messages(rows) if msgs is None else msgs) if inside(m["t"])]
-    cards, used = per_wave(ons, msgs)
-    false, rep, wrong = false_alerts(msgs, used, ser, rain), repeats(msgs, ser), wrong_cancels(msgs, ser, rain)
+    every, known = onsets(ser, rain, dry, tz), [m for m in (messages(rows) if msgs is None else msgs) if end is None or m["t"] <= end]
+    ons, msgs = [o for o in every if inside(o["t"])], [m for m in known if inside(m["t"])]
+    cards, used = per_wave(ons, known, max((o["t"] for o in every if start is not None and o["t"] < start), default=None))
+    false, wrong = false_alerts(msgs, used, ser, rain), wrong_cancels(msgs, ser, rain)
+    rep = [t for t in repeats(known, ser) if start is None or _ts(t) >= start.replace(second=0, microsecond=0)]
     out = summarize(cards, sum(m["k"] == "alert" for m in msgs), false, rep, sum(m["k"] == "cancel" for m in msgs),
                     wrong, len(msgs))
     out.update(cards=cards, false_list=false, repeat_list=rep, wrong_list=wrong)

@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from . import autopsy, brain, scorecard, thresholds
 from .config import EVENTS_KEEP, EXAMPLES_PER_GROUP
-from .season import PENDING_H, SINCE, WARMUP_H
+from .season import PENDING_H, SINCE, window_start
 from .storage import parse_ts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -180,7 +180,7 @@ def update(state, now, rows):
     """אחרי כל ריצה: בודק מחדש את היומיים האחרונים, לומד אם משהו השתנה, ומריץ את המבחן. מחזיר [(מה קרה, דבר)]"""
     mem = state.setdefault("mem", {})
     if rows:
-        start = max(parse_ts(rows[0]["t"]) + timedelta(hours=WARMUP_H), parse_ts(SINCE))
+        start = window_start(rows)
         events, groups = build(rows, ((state.get("learn") or {}).get("user")) or [], now, start)
         old = lambda x: parse_ts(x["t"]) < start
         mem["events"] = ([e for e in mem.get("events") or [] if old(e)] + events)[-EVENTS_KEEP:]

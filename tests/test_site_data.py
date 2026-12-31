@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from rainbot import config, learn, season, storage, view, wave  # noqa: E402
+from rainbot import config, learn, memory, season, storage, view, wave  # noqa: E402
 from rainbot.config import TZ  # noqa: E402
 
 T0 = datetime(2026, 12, 28, 10, 0, tzinfo=TZ)
@@ -102,6 +102,40 @@ class SeasonTests(unittest.TestCase):
                  for r in self.rows(wet=(999, 999), alert=None)]
         season.update(st, at(200) + timedelta(days=4), later)
         self.assertEqual(season.public(st)["waves"], 1)
+
+    def test_wave_keeps_its_alert_when_the_window_passes_it(self):
+        """31.12: ההתראה יצאה מהחלון לפני הגשם שלה, והגל נשמר לתמיד כ"בלי התראה". 13 מ-20 גלים נרשמו כך"""
+        st, rows = {}, self.rows()
+        for k in range(len(rows) - 20):         # החלון זז תמונה אחת בכל פעם, עד שעבר גם את הגשם
+            season.update(st, at(200), rows[k:])
+        p = season.public(st)
+        self.assertEqual((p["waves"], p["cards"][0]["lead"], p["alerts"], p["false"]), (1, 33, 1, 0))
+        mem = {}
+        for k in range(len(rows) - 20):
+            memory.update(mem, at(200), rows[k:])
+        self.assertEqual([(e["k"], e["lead"]) for e in mem["mem"]["events"]], [("wave", 33)])
+
+    def test_same_minute_is_counted_once(self):
+        """גל ב-60:50 וחלון שמתחיל ב-60:20: הגל נספר פעם אחת"""
+        st = {"season": {"v": season.RECOUNT, "cards": [{"t": at(60).isoformat(timespec="minutes"), "lead": 5}]}}
+        rows = self.rows(start=-120)
+        rows[0]["t"] = (at(60) - timedelta(hours=season.WARMUP_H) + timedelta(seconds=20)).isoformat(timespec="seconds")
+        season.update(st, at(200), rows)
+        self.assertEqual(season.public(st)["waves"], 1)
+
+    def test_old_count_is_fixed_once_from_the_whole_log(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "HISTORY_FILE", os.path.join(d, "h.jsonl")):
+            with open(config.HISTORY_FILE, "w") as f:
+                f.writelines(json.dumps(r) + "\n" for r in self.rows())
+            later, st = at(200) + timedelta(hours=60), {"season": {"cards": []}}
+            self.assertEqual(len(season.read_rows(later, st)), len(self.rows()))
+            season.update(st, later)
+            self.assertEqual(season.read_rows(later, st), [])
+            self.assertEqual(season.public(st)["cards"][0]["lead"], 33)
+
+    def test_totals_are_the_official_ones(self):
+        self.assertEqual(season.totals({}), {"false": 59, "missed": 16})
+        self.assertEqual(season.totals({"season": {"cards": [{"lead": None}, {"lead": 5}], "false": ["x"]}}), {"false": 60, "missed": 17})
 
     def test_fresh_alert_is_not_yet_false(self):
         st, rows = {}, self.rows(wet=(999, 999), alert=190)
