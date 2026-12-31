@@ -2,6 +2,7 @@
 import statistics
 from datetime import timedelta
 
+from . import season
 from .config import LEARN_CARDS_MAX, LEARN_WINDOW_MIN
 from .learn_state import _learn
 from .storage import parse_ts
@@ -160,8 +161,9 @@ def summary_lines(state):
             name, unit = names[ch["k"]]
             fmt = (lambda v: f"{v:.0f}{unit}") if ch["k"] == "nearby_dbz" else (lambda v: f"{round(v * 100)}%")
             lines.append(f"• {name} עודכן: {fmt(ch['from'])} ← {fmt(ch['to'])}")
-    if lr.get("false_alarms") or lr.get("misses"):
-        lines.append(f"• התראות שווא העונה: {lr.get('false_alarms', 0)} · פספוסים: {lr.get('misses', 0)}")
+    n = season.totals(state)         # המדד הרשמי, אותם מספרים כמו באתר האישי. הספירה של הלמידה מחמירה מדי
+    if n and (n["false"] or n["missed"]):
+        lines.append(f"• התראות שווא העונה: {n['false']} · פספוסים: {n['missed']}")
     return lines
 
 

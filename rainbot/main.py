@@ -473,7 +473,7 @@ def publish(state, res, d, now, act, summary):
     state["last_near"] = {"km": res["diag"].get("nearest_km"), "raw_km": res["diag"].get("nearest15_km"),
                           "t": radar_iso}   # לדיווחי משפחה (3.4: גם המרחק בשדה הגולמי)
     storage.append_history(summary)
-    rows = season.read_rows(now)
+    rows = season.read_rows(now, state)
     season.update(state, now, rows)       # 5.0: הסטטיסטיקה של האתר, מהמדד הרשמי
     for what, kind in memory.safe(memory.update, state, now, rows) or []:       # 5.1: זיכרון האירועים
         telegram.send_telegram(messages.learned_message(what, kind))
