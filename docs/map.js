@@ -75,10 +75,32 @@ const Maps = (() => {
   wide.onAdd = () => {
     const b = L.DomUtil.create('button', 'wide'), name = () => { b.textContent = far() ? 'גבעת שמואל' : 'כל הארץ'; };
     b.type = 'button'; b.dir = 'rtl'; name(); map.on('zoomend', name);
-    L.DomEvent.disableClickPropagation(b);
     b.onclick = () => far() ? map.setView(at, NEAR) : map.fitBounds(COUNTRY, {paddingTopLeft: [0, 30], paddingBottomRight: [0, 64]});
-    return b;
+    const box = L.DomUtil.create('div', 'mapbtns');
+    box.append(fullBtn, b);
+    L.DomEvent.disableClickPropagation(box);
+    return box;
   };
+  // מסך מלא: הכרטיס עצמו נפתח על כל המסך (site.css, .mapfull). סוגרים בכפתור, ב-Escape או ב"חזרה" של הטלפון
+  const root = document.documentElement, card = $('map').closest('.mapcard'), fullBtn = L.DomUtil.create('button', 'fullbtn');
+  const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const isFull = () => root.classList.contains('mapfull');
+  let back = 0;
+  function full(on) {
+    if (on) back = scrollY;
+    card.parentElement.style.minHeight = on ? `${card.parentElement.offsetHeight}px` : '';                     // הדף שמתחת לא קופץ
+    root.classList.toggle('mapfull', on);
+    // כל מה שמתחת למפה לא נגיש במקלדת ולקורא מסך
+    for (let x = card; x !== document.body; x = x.parentElement) [...x.parentElement.children].forEach(y => { if (y !== x && !/^(SCRIPT|DIALOG)$/.test(y.tagName)) y.inert = on; });
+    fullBtn.innerHTML = icon(on ? 'M6 6l12 12M18 6 6 18' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
+    fullBtn.setAttribute('aria-label', on ? 'יציאה ממסך מלא' : 'מפת המכ״ם במסך מלא');
+    if (!on && back) scrollTo({top: back, behavior: 'instant'});
+  }
+  fullBtn.type = 'button';
+  fullBtn.onclick = () => { if (isFull()) history.back(); else { history.pushState({mapfull: 1}, ''); full(true); } };
+  addEventListener('popstate', () => { if (isFull()) full(false); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && isFull()) history.back(); });
+  full(false);
   wide.addTo(map);
   L.marker(at, {interactive: false, keyboard: false, icon: L.divIcon({className: 'home', iconSize: [18, 18]})}).addTo(map);
   map.ready.then(() => { $('mapSrc').innerHTML = `<a href="https://ims.gov.il" rel="noopener">השירות המטאורולוגי</a> · <span lang="en" dir="ltr">${Maps.credit()}</span>`; });
